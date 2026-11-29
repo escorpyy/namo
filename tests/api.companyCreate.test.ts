@@ -25,7 +25,7 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
   });
   afterAll(async () => {
     for (const id of made) {
-      for (const t of ["GeneralLedgerSetup", "GeneralLedger", "AccountSubGroup"]) {
+      for (const t of ["PurchaseTerm", "SalesTerm", "GeneralLedgerSetup", "GeneralLedger", "AccountSubGroup"]) {
         if (t === "AccountSubGroup") await db.execute(sql`delete from "AccountSubGroup" where "accountGroupId" in (select id from "AccountGroup" where "companyId" = ${id})`);
         else await db.execute(sql`delete from ${sql.identifier(t)} where "companyId" = ${id}`);
       }
@@ -61,7 +61,20 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
     // no group or sub group is left without a ledger
     expect(await rows(sql`select g.code from "AccountGroup" g where g."companyId" = ${id} and not exists (select 1 from "GeneralLedger" l where l."accountGroupId" = g.id)`)).toEqual([]);
     expect(await rows(sql`select s.code from "AccountSubGroup" s join "AccountGroup" g on g.id = s."accountGroupId" where g."companyId" = ${id} and not exists (select 1 from "GeneralLedger" l where l."accountSubGroupId" = s.id)`)).toEqual([]);
-    for (const t of ["Party", "PurchaseTerm", "SalesTerm", "Product"]) expect(await count(t, id)).toBe(0);
+    for (const t of ["Party", "Product"]) expect(await count(t, id)).toBe(0);
+    for (const [table, kind, expected] of [
+      ["PurchaseTerm", "purchase-terms", ["PT001 Discount DEDUCTIVE NONE GL010", "PT002 Input VAT ADDITIVE INPUT_VAT GL003", "PT003 Import Input VAT ADDITIVE IMPORT_INPUT_VAT GL004"]],
+      ["SalesTerm", "sales-terms", ["ST001 Discount DEDUCTIVE NONE GL007", "ST002 Output VAT ADDITIVE OUTPUT_VAT GL005"]],
+    ] as const) {
+      const terms = await rows(sql`select t.code, t.name, t.nature, t."vatTreatment" v, l.code gl, t."isProductwise" p, t."isMandatory" m from ${sql.identifier(table)} t join "GeneralLedger" l on l.id = t."generalLedgerId" where t."companyId" = ${id} order by t.code`);
+      expect(terms.map((t) => `${t.code} ${t.name} ${t.nature} ${t.v} ${t.gl}`)).toEqual(expected);
+      expect(terms.some((t) => t.p || t.m)).toBe(false); // header terms, picked by the user
+      // each one is valid to the term master itself: saving it unchanged is accepted
+      for (const row of (await call("GET", `/api/masters/${kind}?companyId=${id}`)).body as any[]) {
+        const saved = await call("PUT", `/api/masters/${kind}/${row.id}`, { ...row, defaultValue: Number(row.defaultValue), companyId: id });
+        expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      }
+    }
     const setup = await rows(sql`select s.role, l.code from "GeneralLedgerSetup" s join "GeneralLedger" l on l.id = s."generalLedgerId" where s."companyId" = ${id}`);
     expect(setup).toHaveLength(12);
     expect(Object.fromEntries(setup.map((s) => [s.role, s.code]))).toMatchObject({ CASH_BOOK: "GL001", PROFIT_AND_LOSS: "GL006", SALES_ACCOUNT: "GL007", INPUT_VAT: "GL003" });

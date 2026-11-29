@@ -343,10 +343,36 @@ export async function seedGlSetup(tx: Tx, companyId: number, scope: ChartScope =
   }
 }
 
+// The billing terms a new company starts with, all bill-level (header) terms: a discount, and VAT. None is "always shown", so a document
+// carries only the ones the user picks. Discount comes first (sequence 10) and VAT works on the running total, so VAT is on the net amount.
+export async function seedDefaultTerms(tx: Tx, companyId: number) {
+  const setup = await tx.select({ role: S.generalLedgerSetup.role, id: S.generalLedgerSetup.generalLedgerId })
+    .from(S.generalLedgerSetup).where(eq(S.generalLedgerSetup.companyId, companyId));
+  const ledger = (role: GlRoleKey) => {
+    const id = setup.find((r) => r.role === role)?.id;
+    if (!id) throw new Error(`Default terms: GL Setup has no ledger for ${role}.`);
+    return id;
+  };
+  const header = { companyId, category: "GENERAL" as const, isProductwise: false, defaultCalcType: "PERCENT" as const };
+  const discount = { ...header, name: "Discount", nature: "DEDUCTIVE" as const, sequence: 10, defaultValue: "0", calcBase: "ITEM_VALUE" as const };
+  const vat = { ...header, nature: "ADDITIVE" as const, defaultValue: "13", calcBase: "RUNNING_TOTAL" as const };
+  await tx.insert(S.purchaseTerm).values([
+    { ...discount, code: "PT001", generalLedgerId: ledger("PURCHASE_ACCOUNT") },
+    { ...vat, code: "PT002", name: "Input VAT", sequence: 90, vatTreatment: "INPUT_VAT", generalLedgerId: ledger("INPUT_VAT") },
+    { ...vat, code: "PT003", name: "Import Input VAT", sequence: 95, vatTreatment: "IMPORT_INPUT_VAT", generalLedgerId: ledger("IMPORT_INPUT_VAT") },
+  ]).onConflictDoNothing();
+  await tx.insert(S.salesTerm).values([
+    { ...discount, code: "ST001", generalLedgerId: ledger("SALES_ACCOUNT") },
+    { ...vat, code: "ST002", name: "Output VAT", sequence: 90, vatTreatment: "OUTPUT_VAT", generalLedgerId: ledger("OUTPUT_VAT") },
+  ]).onConflictDoNothing();
+}
+
 // One call for a new (or existing) company: chart of accounts first, then the GL Setup that points into it.
 export async function seedCompanyDefaults(tx: Tx, companyId: number, scope: ChartScope = "FULL") {
   await seedChartOfAccounts(tx, companyId, scope);
   await seedGlSetup(tx, companyId, scope);
+  // The demo seed (FULL) has its own, richer set of terms.
+  if (scope === "MANDATORY") await seedDefaultTerms(tx, companyId);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
