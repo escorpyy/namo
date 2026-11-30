@@ -36,8 +36,9 @@ const lineNet = (basic: string, terms: string) => {
   return new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((toPaise(basic || "0") + signedTerms) / 100);
 };
 
-function lineColumns(kind: LineKind, showAlt: boolean, showLoc: boolean, showBatch: boolean, showExpiry: boolean, showLink: boolean, showTerms: boolean, expanded = true): ColKey[] {
+function lineColumns(kind: LineKind, showAlt: boolean, showLoc: boolean, showBatch: boolean, showExpiry: boolean, showLink: boolean, showTerms: boolean, expanded = true, showMore = false): ColKey[] {
   const cols: ColKey[] = ["n", "p"];
+  if (kind === "bill" && showMore) cols.push("more"); // location, batch, expiry: next to the product, only when a line needs it
   void showAlt; // the alternate qty and unit columns are always there (blank for a product without alternate units)
   cols.push("aq", "au", "q", "u", "r", "amt");
   if (kind === "sales") { // product, quantity, rate, amount, then the line's terms and net when the screen offers them, then where the stock comes from
@@ -46,8 +47,8 @@ function lineColumns(kind: LineKind, showAlt: boolean, showLoc: boolean, showBat
     return cols;
   }
   if (kind === "bill") {
-    if (showTerms) cols.push("terms", "net"); // line terms, then the net amount, then "More" (location, batch, expiry) which is always shown
-    if (expanded) { cols.push("more"); if (showLink) cols.push("link"); } // "More" and "Linked to" fold away behind the arrow at the right edge
+    if (showTerms) cols.push("terms", "net"); // line terms, then the net amount
+    if (expanded && showLink) cols.push("link"); // "Linked to" folds away behind the arrow at the right edge
     cols.push("rm");
     return cols;
   }
@@ -82,7 +83,7 @@ interface Props {
   onOpenTerms?: (index: number, continueAfterApply?: () => void) => void;
   termSummary?: (index: number) => { amount: string; count: number };
   fill?: boolean;
-  /** bill lines: start with the "More" and "Linked to" columns open when this browser has no saved choice (default: folded) */
+  /** bill lines: start with the "Linked to" column open when this browser has no saved choice (default: folded) */
   defaultMoreOpen?: boolean;
   /** Entry Control: columns the company has hidden on this screen */
   hideCols?: ColKey[];
@@ -95,11 +96,17 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
   const hasTerms = (kind === "bill" || kind === "sales") && !!onOpenTerms && !hideCols?.includes("terms"); // a per-line "Term Amount" cell that opens the terms dialog
   const hasMore = kind === "bill" || kind === "sales"; // the "More" cell: location, batch, expiry
   const stockish = kind === "challan" || kind === "bill"; // order and sales lines have no location, batch or expiry columns
-  // bill lines: the "More" and "Linked to" columns are folded away until the arrow at the right edge opens them (remembered in this browser)
+  // bill lines: the "Linked to" column is folded away until the arrow at the right edge opens it (remembered in this browser)
   const [moreOpen, setMoreOpen] = useState(() => { try { const saved = localStorage.getItem("namo.bill.lines.more"); return saved === null ? !!defaultMoreOpen : saved === "1"; } catch { return !!defaultMoreOpen; } });
   const toggleMore = () => setMoreOpen((open) => { try { localStorage.setItem("namo.bill.lines.more", open ? "0" : "1"); } catch { /* storage is optional */ } return !open; });
-  // a problem inside a folded column must be visible: open it
-  useEffect(() => { if (kind === "bill" && !moreOpen && Object.keys(errors).some((k) => errors[k] && k.endsWith(".more"))) setMoreOpen(true); }, [errors]); // eslint-disable-line react-hooks/exhaustive-deps
+  // bill lines: "More" appears only when a line has something to enter there (batch or expiry, or a location other than the product's
+  // default one), or when saving found a problem in it
+  const needsMore = (row: LineRow) => {
+    const p = products.get(row.productId);
+    return !!p && (p.tracksBatch || p.tracksExpiry || (p.type === "STOCK" && (!p.defaultLocationId || row.locationId !== String(p.defaultLocationId))));
+  };
+  const showMore = kind === "bill" && (lines.some(needsMore) || Object.keys(errors).some((k) => errors[k] && k.endsWith(".more")));
+  const hasLink = lines.some((row) => !!row.link);
   const layout = useMemo(() => {
     const showAlt = !hideCols?.includes("aq");
     let showLoc = false, showBatch = false, showExpiry = false, showLink = false;
@@ -112,9 +119,9 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
       if (stockish && row.link) showLink = true;
     }
     if (stockish && lines.some((row) => row.link)) showLink = true;
-    const cols = lineColumns(kind, showAlt, showLoc, showBatch, showExpiry, showLink, hasTerms, kind === "sales" || moreOpen).filter((c) => !hideCols?.includes(c));
+    const cols = lineColumns(kind, showAlt, showLoc, showBatch, showExpiry, showLink, hasTerms, kind === "sales" || moreOpen, showMore).filter((c) => !hideCols?.includes(c));
     return { cols, showAlt, showLoc, showBatch, showExpiry, showLink, template: cols.map((c) => COL_SIZE[c]).join(" "), heads: cols.map((c) => (currency && (c === "r" || c === "amt") ? `${COL_HEAD[c]} (${currency})` : kind === "bill" && c === "net" ? "Basic Amount" : COL_HEAD[c])) };
-  }, [kind, lines, products, onOpenTerms, currency, moreOpen, hideCols]);
+  }, [kind, lines, products, onOpenTerms, currency, moreOpen, showMore, hideCols]);
 
   const patch = (i: number, p: Partial<LineRow>) => { onChange(lines.map((l, k) => (k === i ? { ...l, ...p } : l))); clearError(...Object.keys(errors).filter((k) => k.startsWith(`L.${i}.`)), "lines"); };
   const pick = (i: number, id: string) => {
@@ -202,8 +209,8 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
 
   return (
     <div className={`lg-card lg-grid group relative ${fill ? "flex min-h-0 flex-col" : ""}`}>
-      {kind === "bill" && (
-        <button type="button" tabIndex={-1} onClick={toggleMore} aria-expanded={moreOpen} aria-label={moreOpen ? "Hide More and Linked to columns" : "Show More and Linked to columns"} title={moreOpen ? "Hide More / Linked to" : "Show More / Linked to"}
+      {kind === "bill" && hasLink && (
+        <button type="button" tabIndex={-1} onClick={toggleMore} aria-expanded={moreOpen} aria-label={moreOpen ? "Hide the Linked to column" : "Show the Linked to column"} title={moreOpen ? "Hide Linked to" : "Show Linked to"}
           className="absolute right-0 top-0 z-[60] grid h-8 w-6 place-items-center border-l border-slate-200 bg-slate-100/90 text-slate-600 opacity-0 transition-opacity hover:bg-cobalt-50 hover:text-cobalt-700 focus-visible:opacity-100 group-hover:opacity-100">
           {moreOpen ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
         </button>
@@ -229,6 +236,20 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
             const errMsgs = Object.entries(errors).filter(([k, v]) => k.startsWith(`L.${i}.`) && v).map(([, v]) => v!);
             if (quantityPrecisionError && !errMsgs.includes(quantityPrecisionError)) errMsgs.push(quantityPrecisionError);
             const qtyShown = useAlt ? derivedQty(l, p) : l.qty;
+            const moreCell = hasMore && layout.cols.includes("more") && (() => {
+              // "More": location, batch and expiry of the line in one cell; Enter or a click opens the dialog (like the line's terms)
+              const isStock = p?.type === "STOCK", tracked = !!p && (isStock || p.tracksBatch || p.tracksExpiry);
+              const locCode = l.locationId ? lookups.locations.find((x) => String(x.id) === l.locationId)?.code ?? "" : "";
+              const parts = [locCode, l.batchNo.trim(), l.expiryDate].filter(Boolean);
+              const badMore = ["more", "lc", "b", "mf", "ex"].some(bad);
+              const text = parts.join(" · ");
+              return (
+                <button type="button" data-field={`L.${i}.more`} disabled={!tracked || (off && !hasBatch(l))} onClick={() => setBatchFor(i)} aria-label={`More details: ${text || "none"}`} title={tracked ? `${text || "Location, batch and expiry"} (Enter)` : "Nothing more for this product"}
+                  className={`${cls("more", "")} truncate text-left ${!tracked ? "" : badMore ? "text-rose-700" : text ? "font-medium text-slate-800" : "text-cobalt-700"}`}>
+                  {tracked ? (text || (isStock ? "Add location…" : "Add…")) : ""}
+                </button>
+              );
+            })();
             return (
               <div key={l.key} data-row={i} className={`border-b border-slate-100 transition-colors ${rowSel === i ? "bg-cobalt-50 ring-2 ring-inset ring-cobalt-700" : errMsgs.length ? "bg-rose-50" : "hover:bg-slate-50/80"}`}
                 onMouseDown={(e) => {
@@ -241,8 +262,9 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                 <div style={{ gridTemplateColumns: layout.template }} data-selected={rowSel === i} className="xl-row">
                   <button type="button" className="xl-rowhead" {...gridRows.rowHeadProps(i)}>{i + 1}</button>
                   <MasterReferencePicker fieldName={`L.${i}.p`} label="Product" required scopeKey="products" createMaster={{ key: "products" }} contextKey={contextKey} placeholder="Choose product…" value={l.productId} hasError={bad("p")} options={productOpts} disabled={off || (lockProducts && !!l.link)} onChange={(v) => pick(i, v)} onCommit={afterCombo} />
-                  {layout.showAlt && (<><input data-field={`L.${i}.aq`} disabled={off || altUnavailable} inputMode="decimal" autoComplete="off" value={l.altQty} placeholder="" onChange={decOnly(QTY, (v) => patch(i, { altQty: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("aq", `text-right tabular-nums ${altUnavailable ? "!bg-slate-100 !text-slate-400 opacity-50" : ""}`)} aria-label="Alternate quantity" /><MasterReferencePicker fieldName={`L.${i}.au`} label="Alternate unit" scopeKey="product-units" createMaster={{ key: "product-units" }} contextKey={contextKey} placeholder={altOpts.length ? "Choose unit" : ""} value={l.altUnitId} hasError={bad("au")} options={altOpts} disabled={off || altUnavailable} className={altUnavailable ? "!bg-slate-100 !text-slate-400 opacity-50" : ""} onChange={(v) => patch(i, { altUnitId: v })} onCommit={afterCombo} /></>)}
-                  <input data-field={`L.${i}.q`} disabled={off || !p || useAlt} inputMode="decimal" autoComplete="off" value={useAlt ? trimDec(qtyShown) : l.qty} onChange={decOnly(QTY, (v) => patch(i, { qty: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("q", `text-right tabular-nums ${useAlt ? "bg-slate-100" : ""}`)} aria-label="Quantity" />
+                  {kind === "bill" && moreCell}
+                  {layout.showAlt && (<><input data-field={`L.${i}.aq`} disabled={off || altUnavailable} inputMode="decimal" autoComplete="off" value={l.altQty} placeholder="" onChange={decOnly(QTY, (v) => patch(i, { altQty: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("aq", "text-right tabular-nums")} aria-label="Alternate quantity" /><MasterReferencePicker fieldName={`L.${i}.au`} label="Alternate unit" scopeKey="product-units" createMaster={{ key: "product-units" }} contextKey={contextKey} placeholder={altOpts.length ? "Choose unit" : ""} value={l.altUnitId} hasError={bad("au")} options={altOpts} disabled={off || altUnavailable} onChange={(v) => patch(i, { altUnitId: v })} onCommit={afterCombo} /></>)}
+                  <input data-field={`L.${i}.q`} disabled={off || !p || useAlt} inputMode="decimal" autoComplete="off" value={useAlt ? trimDec(qtyShown) : l.qty} onChange={decOnly(QTY, (v) => patch(i, { qty: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("q", "text-right tabular-nums")} aria-label="Quantity" />
                   {p && !p.baseUnitId
                     ? <MasterReferencePicker fieldName={`L.${i}.u`} label="Unit" required scopeKey="product-units" createMaster={{ key: "product-units" }} contextKey={contextKey} placeholder="Choose unit" value={l.unitId} hasError={bad("u")} options={unitOpts} disabled={off} onChange={(v) => patch(i, { unitId: v })} onCommit={afterCombo} />
                     : <span data-readonly="true" className="text-[12px] text-slate-600" title="Base unit">{p?.baseUnitId ? unitCode.get(p.baseUnitId) : ""}</span>}
@@ -259,20 +281,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                   {kind !== "bill" && layout.showLoc && (
                     <MasterReferencePicker fieldName={`L.${i}.lc`} label="Location" required={p?.type === "STOCK"} scopeKey="locations" createMaster={{ key: "locations" }} contextKey={contextKey} placeholder={p?.type === "STOCK" ? "Choose location" : "—"} value={l.locationId} hasError={bad("lc")} options={locOpts} disabled={off || p?.type !== "STOCK"} onChange={(v) => patch(i, { locationId: v })} onCommit={afterCombo} />
                   )}
-                  {hasMore && layout.cols.includes("more") && (() => {
-                    // "More": location, batch and expiry of the line in one cell; Enter or a click opens the dialog (like the line's terms)
-                    const isStock = p?.type === "STOCK", tracked = !!p && (isStock || p.tracksBatch || p.tracksExpiry);
-                    const locCode = l.locationId ? lookups.locations.find((x) => String(x.id) === l.locationId)?.code ?? "" : "";
-                    const parts = [locCode, l.batchNo.trim(), l.expiryDate].filter(Boolean);
-                    const badMore = ["more", "lc", "b", "mf", "ex"].some(bad);
-                    const text = parts.join(" · ");
-                    return (
-                      <button type="button" data-field={`L.${i}.more`} disabled={!tracked || (off && !hasBatch(l))} onClick={() => setBatchFor(i)} aria-label={`More details: ${text || "none"}`} title={tracked ? `${text || "Location, batch and expiry"} (Enter)` : "Nothing more for this product"}
-                        className={`${cls("more", "")} truncate text-left ${!tracked ? "bg-slate-50 text-slate-400" : badMore ? "text-rose-700" : text ? "font-medium text-slate-800" : "text-cobalt-700"}`}>
-                        {tracked ? (text || (isStock ? "Add location…" : "Add…")) : ""}
-                      </button>
-                    );
-                  })()}
+                  {kind !== "bill" && moreCell}
                   {kind !== "bill" && layout.showBatch && (
                     <input data-field={`L.${i}.b`} disabled={off || !p?.tracksBatch} maxLength={50} placeholder={p?.tracksBatch ? "Batch" : "—"} value={l.batchNo} onChange={(e) => patch(i, { batchNo: e.target.value })} onFocus={(e) => e.currentTarget.select()} className={cls("b", !p?.tracksBatch ? "bg-slate-100" : "")} aria-label="Batch no" />
                   )}

@@ -79,9 +79,7 @@ export function BatchDialog({ title, product, isStock, locations, tracksBatch, t
           if (e.key === "Enter" && field && !readOnly) {
             e.preventDefault();
             const index = fields.indexOf(field);
-            if (e.shiftKey) {
-              const message = fieldError(field);
-              if (message) { showFieldError(field, message); return; }
+            if (e.shiftKey) { // going back never checks the field being left
               if (index > 0) {
                 setError(""); setErrorField(null);
                 focusField(fields[index - 1]);

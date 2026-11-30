@@ -200,6 +200,8 @@ export function useDocScreen<F extends object>(cfg: DocConfig<F>, ctx: Ctx, extr
       const nextErrors = { ...previous };
       for (const key of Object.keys(nextErrors).concat(Object.keys(checked))) {
         if (!related(key)) continue;
+        // a line is still being typed: never raise a new problem for it here (saving does); only update or clear one already shown
+        if (!(key in previous) && (key.startsWith("L.") || key === "lines")) continue;
         if (checked[key]) nextErrors[key] = checked[key];
         else delete nextErrors[key];
       }

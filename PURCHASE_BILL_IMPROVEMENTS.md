@@ -105,3 +105,4 @@
 | 2026-11-30 | PB-12/13 | (this patch) | Remarks: Shift+Enter new line; Enter opens header terms (when any exist); applying them lands on Save |
 | 2026-11-30 | PB-14 | (this patch) | Ctrl+Shift+C copies a saved bill into a new draft; Ctrl+Shift+Enter posts (while entering it saves first, then asks to post) |
 | 2026-11-30 | PB-11 | (follow-up) | Header terms key changed from Alt+Shift+T to F8; mentions of Alt+Shift+T above are history |
+| 2026-11-30 | Follow-up | (follow-up) | "More" sits between Product and Alt Qty and shows only when a line needs it (batch, expiry, or a location other than the product's default); no line errors while typing, only on save; blocked fields are no longer dimmed |
