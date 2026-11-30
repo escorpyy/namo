@@ -41,13 +41,13 @@ const HELP: [string, string][] = [
   ["Alt+W", "Close this tab"],
   ["Alt+1 / Alt+2", "Sidebar / the form"],
   ["Alt+Shift+H / S", "Toggle the header / show or hide the Stock panel"],
-  ["Alt+Shift+T", "Open header terms"],
+  ["F8", "Open header terms"],
   ["Ctrl+Shift+C", "Copy this bill into a new draft"],
   ["Ctrl+Shift+Enter", "Post (while entering: save, then post)"],
   ["Shift+Enter (Remarks)", "New line in Remarks; Enter carries on to header terms"],
   ["Post", "Writes the journal voucher; a posted bill cannot be edited, only reversed"],
 ];
-const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line", "Alt+Shift+T: Terms", "Alt+Shift+V: Vendor", "Alt+Shift+L: Lines"];
+const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line", "F8: Terms", "Alt+Shift+V: Vendor", "Alt+Shift+L: Lines"];
 
 export interface BForm {
   numberSeriesId: string; docNumber: string; invoiceDate: string; invoiceType: "LOCAL" | "IMPORT"; purchaseType: string; vendorGLId: string; subLedgerId: string; agentId: string; vendorInvoiceNo: string; vendorInvoiceDate: string;
@@ -179,7 +179,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
 
   const liveLines = f ? f.lines.filter((line) => !isBlankLine(line)).length : 0;
   // No terms set up → no term fields anywhere: the line Term / Basic Amount columns go when there is no productwise term, the footer
-  // "Net terms" (and Alt+Shift+T) when there is no header term. A term already on the document always keeps its place.
+  // "Net terms" (and F8) when there is no header term. A term already on the document always keeps its place.
   const activeTerms = (lk?.terms ?? []).filter((t) => t.isActive);
   const onDoc = (productwise: boolean) => (f?.terms ?? []).some((t) => !isBlankTerm(t) && !!masters.get(t.termId)?.isProductwise === productwise);
   const hasLineTerms = activeTerms.some((t) => t.isProductwise) || onDoc(true);
@@ -344,6 +344,13 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
+      // F8 on its own opens header terms (Chrome on Windows keeps Alt+Shift+T for its toolbar)
+      if (e.key === "F8" && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && hasHeaderTermsRef.current) termsRef.current.open({ scope: "header" });
+        return;
+      }
       if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
       // the physical key (works on any keyboard layout, e.g. Nepali); e.key only when the browser gives no code
       const key = e.code.startsWith("Key") ? e.code.slice(3) : e.key.length === 1 ? e.key.toUpperCase() : "";
@@ -360,12 +367,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         // the vendor field itself (the old selector also matched the Challan box, which comes first)
         const sel = key === "V" ? '[data-field="vendorGLId"]' : '[data-field="L.0.p"]';
         window.setTimeout(() => document.querySelector<HTMLElement>(`${sel}:not(:disabled)`)?.focus(), 50);
-        return;
-      }
-      if (key === "T") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (hasHeaderTermsRef.current) termsRef.current.open({ scope: "header" });
         return;
       }
       if (key === "S") {
@@ -688,11 +689,11 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         <footer className="tape flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 px-5 py-3">
           <div className="min-w-0 flex-1">
             <PurchaseInvoiceTotals compact summaryOnly hideTerms={!hasHeaderTerms} basicAmountOverride={billBasicAmount} preview={invoicePreview} savedDoc={doc} readOnly={ro} hasLines={liveLines > 0}
-              termsAction={<button type="button" data-nav="header-terms" onClick={() => T.open({ scope: "header" })} title={`Alt+Shift+T · ${termsTooltip}`}
-                aria-label={`${ro ? "View terms" : "Net terms"}, ${signedMoney(T.header.amount)}. Alt+Shift+T opens header terms.`}
+              termsAction={<button type="button" data-nav="header-terms" onClick={() => T.open({ scope: "header" })} title={`F8 · ${termsTooltip}`}
+                aria-label={`${ro ? "View terms" : "Net terms"}, ${signedMoney(T.header.amount)}. F8 opens header terms.`}
                 className={`flex flex-col items-start text-left ${termsError ? "text-rose-300 hover:text-rose-200" : "text-white hover:text-brass"}`}>
                 <span className="flex items-center gap-2 text-[12px] font-medium text-white/65">{ro ? "View terms" : "Net terms"}{termsError && <span className="font-semibold text-rose-300">Required</span>}</span>
-                <span className="flex items-center gap-2 text-[15px] font-semibold leading-tight tabular-nums">{signedMoney(T.header.amount)} <span className="kbd">Alt+Shift+T</span></span>
+                <span className="flex items-center gap-2 text-[15px] font-semibold leading-tight tabular-nums">{signedMoney(T.header.amount)} <span className="kbd">F8</span></span>
               </button>} />
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">

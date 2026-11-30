@@ -104,3 +104,4 @@
 | 2026-11-30 | PB-11 | (this patch) | V jumped to Challan (selector matched any combobox); L and G had nothing to act on before the header was done. Keys now read layout-independently. Note: on Windows Chrome, Alt+Shift+T may be taken by the browser (toolbar focus) |
 | 2026-11-30 | PB-12/13 | (this patch) | Remarks: Shift+Enter new line; Enter opens header terms (when any exist); applying them lands on Save |
 | 2026-11-30 | PB-14 | (this patch) | Ctrl+Shift+C copies a saved bill into a new draft; Ctrl+Shift+Enter posts (while entering it saves first, then asks to post) |
+| 2026-11-30 | PB-11 | (follow-up) | Header terms key changed from Alt+Shift+T to F8; mentions of Alt+Shift+T above are history |
