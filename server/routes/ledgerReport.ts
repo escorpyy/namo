@@ -182,18 +182,19 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         COALESCE(ledgerParty."agentId", g."agentId") AS "agentId", a.code AS "agentCode", a.name AS "agentName", COALESCE(pt."subAreaId", g."subAreaId") AS "subAreaId", sa.code AS "subAreaCode", sa.name AS "subAreaName", ar.id AS "areaId", ar.code AS "areaCode", ar.name AS "areaName",
         COALESCE(si."agentId", pb."agentId") AS "invoiceAgentId", invoiceAgent.code AS "invoiceAgentCode", invoiceAgent.name AS "invoiceAgentName"` : attrNone},
         s.code AS "subLedgerCode", s.name AS "subLedgerName", l.debit::text AS debit, l.credit::text AS credit,
-        COALESCE(si."invoiceNumber", ia."assessmentNumber", pb."invoiceNumber", v."voucherNumber") AS "sourceNumber",
-        CASE WHEN si.id IS NOT NULL THEN 'Sales invoice' WHEN ia.id IS NOT NULL THEN 'Import cost assessment' WHEN pb.id IS NOT NULL THEN 'Purchase bill' ELSE 'Journal voucher' END AS "sourceLabel",
-        COALESCE(sp.products, pp.products, '[]'::jsonb) AS products,
-        COALESCE(sp.ids, pp.ids, '[]'::jsonb) AS "productIds",
-        CASE WHEN si.id IS NOT NULL THEN 'sales-invoices' WHEN ia.id IS NOT NULL THEN 'purchase-import-assessments' WHEN pb.id IS NOT NULL THEN 'purchase-bills' ELSE 'journal' END AS "sourceScreen",
-        COALESCE(si.id, ia.id, pb.id, v.id) AS "sourceId"
+        COALESCE(si."invoiceNumber", ia."assessmentNumber", pb."invoiceNumber", rn."noteNumber", v."voucherNumber") AS "sourceNumber",
+        CASE WHEN si.id IS NOT NULL THEN 'Sales invoice' WHEN ia.id IS NOT NULL THEN 'Import cost assessment' WHEN pb.id IS NOT NULL THEN 'Purchase bill' WHEN rn.kind = 'SALES' THEN 'Sales return' WHEN rn.id IS NOT NULL THEN 'Purchase return' ELSE 'Journal voucher' END AS "sourceLabel",
+        COALESCE(sp.products, pp.products, rp.products, '[]'::jsonb) AS products,
+        COALESCE(sp.ids, pp.ids, rp.ids, '[]'::jsonb) AS "productIds",
+        CASE WHEN si.id IS NOT NULL THEN 'sales-invoices' WHEN ia.id IS NOT NULL THEN 'purchase-import-assessments' WHEN pb.id IS NOT NULL THEN 'purchase-bills' WHEN rn.kind = 'SALES' THEN 'sales-returns' WHEN rn.id IS NOT NULL THEN 'purchase-returns' ELSE 'journal' END AS "sourceScreen",
+        COALESCE(si.id, ia.id, pb.id, rn.id, v.id) AS "sourceId"
       FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id = l."journalVoucherId"
       JOIN "GeneralLedger" g ON g.id = l."generalLedgerId" LEFT JOIN "SubLedger" s ON s.id = l."subLedgerId"
       LEFT JOIN "User" u ON u.id = v."postedBy" LEFT JOIN "JournalVoucher" rv ON rv."reversalOfId" = v.id AND rv."isPosted" = true
       LEFT JOIN "SalesInvoice" si ON si."journalVoucherId" = v.id
       LEFT JOIN "PurchaseImportAssessment" ia ON ia."journalVoucherId" = v.id OR ia."reversalVoucherId" = v.id
       LEFT JOIN "PurchaseBill" pb ON pb."journalVoucherId" = v.id OR pb.id = ia."importBillId"
+      LEFT JOIN "ReturnNote" rn ON rn."journalVoucherId" = v.id OR rn."reversalVoucherId" = v.id
       ${grouped ? sql`LEFT JOIN "AccountSubGroup" sg ON sg.id = g."accountSubGroupId" JOIN "AccountGroup" ag ON ag.id = g."accountGroupId"
       LEFT JOIN "Party" ledgerParty ON ledgerParty."generalLedgerId" = g.id
       LEFT JOIN "Party" pt ON pt.id = COALESCE(s."partyId", (SELECT p0.id FROM "Party" p0 WHERE p0."generalLedgerId" = g.id))
@@ -210,6 +211,11 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
           jsonb_agg(p.id) AS ids
         FROM "PurchaseBillLine" pl JOIN "Product" p ON p.id = pl."productId" JOIN "ProductUnit" pu ON pu.id = pl."unitId" LEFT JOIN "ProductUnit" au ON au.id = pl."altUnitId" LEFT JOIN "Location" loc ON loc.id = pl."locationId" WHERE pl."purchaseBillId" = pb.id
       ) pp ON true
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('id', p.id, 'code', p.code, 'description', p.description, 'qty', nl.qty::text, 'unit', pu.code, 'rate', nl.rate::text, 'amount', nl."basicAmount"::text) ORDER BY nl."lineNumber") AS products,
+          jsonb_agg(p.id) AS ids
+        FROM "ReturnNoteLine" nl JOIN "Product" p ON p.id = nl."productId" JOIN "ProductUnit" pu ON pu.id = nl."unitId" WHERE nl."returnNoteId" = rn.id
+      ) rp ON true
       WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear}
         AND v."voucherDate" BETWEEN ${start}::date AND ${end}::date ${idsFilter(ledgerIds, sql`g.id`)} ${subOnLine}
       UNION ALL

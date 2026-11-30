@@ -13,6 +13,7 @@ export const AUDITED_TABLES = [
   "PurchaseBill", "PurchaseBillImportDetail", "PurchaseBillLine", "PurchaseDocumentTerm", "PurchaseDocumentTermAllocation",
   "PurchaseImportAssessment", "PurchaseImportAssessmentAllocation", "PurchaseImportAssessmentLine", "PurchaseImportAssessmentTerm",
   "BillSettlement", "AdvanceApplication", "FiscalYearClose", "FiscalYearCloseVoucher", "SalesDocumentTerm", "SalesInvoice", "SalesInvoiceLine",
+  "ReturnNote", "ReturnNoteLine", "ReturnNoteTerm",
   // masters that decide where an amount posts (migration 0033)
   "PurchaseTerm", "SalesTerm", "GeneralLedger", "AccountSubGroup", "GeneralLedgerSetup", "Product", "StockDetail", "NonStockDetail", "ServiceDetail", "FixedAssetDetail", "BundleDetail",
 ] as const;

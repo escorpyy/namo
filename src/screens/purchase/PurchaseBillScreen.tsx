@@ -1,3 +1,4 @@
+import { DateInput } from "../../components/DateInput";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useEntryControl } from "../../lib/useEntryControl";
 import { Copy, Pencil, PencilRuler, Plus, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
@@ -429,7 +430,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
               ))}
             </tbody>
           </table>
-          <label className="block text-[12px]">Return date (AD, YYYY-MM-DD)<input defaultValue={rt.returnDate} onChange={(e) => { rt.returnDate = e.target.value.trim(); }} className="fld mt-0.5" /></label>
+          <label className="block text-[12px]">Return date ({p.calendar})<DateInput fieldName="returnDate" value={rt.returnDate} onChange={(v) => { rt.returnDate = v; }} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></label>
           {ecReturn("debitNoteNo").show && <label className="block text-[12px]">Vendor's debit / credit note no.{ecReturn("debitNoteNo").mandatory ? " *" : " (optional)"}<input maxLength={30} onChange={(e) => { rt.debitNoteNo = e.target.value; }} className="fld mt-0.5" /></label>}
           {ecReturn("reason").show && <label className="block text-[12px]">Reason{ecReturn("reason").mandatory ? " *" : ""}<input maxLength={200} onChange={(e) => { rt.reason = e.target.value; }} className="fld mt-0.5" /></label>}
         </div>

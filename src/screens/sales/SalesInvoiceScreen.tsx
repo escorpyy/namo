@@ -2,7 +2,7 @@ import { DateCell, FCell, FLabel, Filler, FormTable, RemarksTable, TextInput } f
 import { useEntryControl } from "../../lib/useEntryControl";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import type { OpenRequest } from "../../lib/openRequest";
-import { RotateCcw, Send } from "lucide-react";
+import { RotateCcw, Send, Undo2 } from "lucide-react";
 import { salesInvoiceApi, type PDoc, type PLookups, type SalesLookups } from "../../api";
 import { parseDec } from "../../../shared/decimal";
 import { previewPurchase } from "../../../shared/purchase-preview";
@@ -34,6 +34,7 @@ export interface SalesScreenProps {
   companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; externalMessage: { text: string; n: number } | null;
   openRequest?: OpenRequest | null;
+  onReturnGoods?: (invoiceId: number) => void; // opens a new sales return of this invoice
 }
 
 export interface SForm {
@@ -196,6 +197,7 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
   const actions = doc && (
     <>
       {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={post}><Send size={14} /> Post</button>}
+      {state === "POSTED" && doc.salesType === "GOODS_SALES" && p.onReturnGoods && <button data-nav className="btn" onClick={() => p.onReturnGoods!(doc.id)}><Undo2 size={14} /> Return goods</button>}
       {state === "POSTED" && <button data-nav className="btn" onClick={() => void reverse()}><RotateCcw size={14} /> Reverse</button>}
       {doc.reversalOf && <button data-nav className="btn" onClick={() => p.onOpenDoc?.(doc.reversalOf.id)}>Open {doc.reversalOf.invoiceNumber}</button>}
       {doc.reversedBy && <button data-nav className="btn" onClick={() => p.onOpenDoc?.(doc.reversedBy.id)}>Open {doc.reversedBy.invoiceNumber}</button>}
@@ -203,7 +205,8 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
   );
   const notice = doc && state !== "DRAFT" && (
     <p className="mt-2 border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-800">
-      {state === "POSTED" ? "Posted invoices cannot be edited. To correct one, reverse it and enter a corrected invoice."
+      {state === "POSTED" && doc.returns?.length ? `Goods returned: ${doc.returns.map((r: { noteNumber: string; totalAmount: string }) => `${r.noteNumber} (${money(r.totalAmount)})`).join(", ")}. Reverse those returns before reversing this invoice.`
+        : state === "POSTED" ? "Posted invoices cannot be edited. To correct one, reverse it and enter a corrected invoice."
         : state === "REVERSED" ? `This invoice was reversed by ${doc.reversedBy?.invoiceNumber ?? "a reversal invoice"}.` : `This is a reversal of ${doc.reversalOf?.invoiceNumber ?? "another invoice"}.`}
     </p>
   );

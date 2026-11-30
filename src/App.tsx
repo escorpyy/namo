@@ -25,6 +25,7 @@ import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
 import SalesChallanWorkspace from "./screens/sales/SalesChallanWorkspace";
+import ReturnsScreen from "./screens/returns/ReturnsScreen";
 import PurchaseBillWorkspace from "./screens/purchase/PurchaseBillWorkspace";
 import PurchaseOrderWorkspace from "./screens/purchase/PurchaseOrderWorkspace";
 import PurchaseChallanWorkspace from "./screens/purchase/PurchaseChallanWorkspace";
@@ -59,6 +60,7 @@ export default function App() {
   const [openReq, setOpenReq] = useState<(OpenRequest & { screen: string }) | null>(null);
   const [fromChallan, setFromChallan] = useState<{ id: number; n: number } | null>(null);
   const [salesFromChallan, setSalesFromChallan] = useState<{ id: number; n: number } | null>(null);
+  const [returnFromInvoice, setReturnFromInvoice] = useState<{ id: number; n: number } | null>(null);
   const dirtyRef = useRef(false);
   const dlg = useDialog();
   const shortcutActionRef = useRef<(actionId: string) => void>(() => {});
@@ -177,6 +179,7 @@ export default function App() {
   const navigate = async (id: string) => {
     if (id === screen) return;
     if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
+    setReturnFromInvoice(null);
     setScreen(id);
   };
 
@@ -192,6 +195,7 @@ export default function App() {
   const openSource = async (target: string, docId: number) => {
     if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
     setOpenReq({ screen: target, docId, n: Date.now() });
+    setReturnFromInvoice(null);
     setScreen(target);
   };
   const openRequest = openReq?.screen === screen ? openReq : null;
@@ -214,6 +218,12 @@ export default function App() {
         {/* key: screen ya company badalne par list reload + form reset */}
         {screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
+        ) : screen === "sales-returns" || screen === "purchase-returns" ? (
+          <ReturnsScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "sales-returns" ? "SALES" : "PURCHASE"} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+            openRequest={openRequest} fromInvoice={screen === "sales-returns" ? returnFromInvoice : null} onOpenBill={(id) => void openSource("purchase-bills", id)}
+          />
         ) : screen.startsWith("purchase-") && screen !== "purchase-terms" ? (() => {
           const k = `${screen}:${companyId}:${branchId}:${fyId}`;
           const pp = {
@@ -293,6 +303,7 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}:${fyId}`} fromChallan={salesFromChallan} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
+            onReturnGoods={(id) => { setReturnFromInvoice({ id, n: Date.now() }); dirtyRef.current = false; setScreen("sales-returns"); }}
           />
         ) : screen === "cash-bank" ? (
           <CashBankVoucherWorkspace

@@ -32,7 +32,8 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
   const sales = o.kind === "SALES_INVOICE";
   const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
   const rows = (await db_.execute(sales
-    ? sql`select d.id, d."customerGLId" as gl, d."invoiceNumber" as number, to_char(d."invoiceDate",'YYYY-MM-DD') as date, to_char(d."dueDate",'YYYY-MM-DD') as "dueDate", d."totalAmount"::text as total,
+    ? sql`select d.id, d."customerGLId" as gl, d."invoiceNumber" as number, to_char(d."invoiceDate",'YYYY-MM-DD') as date, to_char(d."dueDate",'YYYY-MM-DD') as "dueDate",
+            (d."totalAmount" - coalesce((select sum(rn."totalAmount") from "ReturnNote" rn where rn."salesInvoiceId" = d.id and rn."reversedAt" is null), 0))::text as total,
             (coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."salesInvoiceId" = d.id and ${live("bs")}), 0)
               + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."salesInvoiceId" = d.id and ${live("aa")}), 0))::text as settled,
             (${asOf}::date - coalesce(d."dueDate", d."invoiceDate")) as late

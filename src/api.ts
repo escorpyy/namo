@@ -420,6 +420,7 @@ export interface SalesInvoiceDoc {
   id: number; companyId: number; branchId: number; invoiceNumber: string; invoiceDate: string; fiscalYear: string; invoiceType: "LOCAL" | "EXPORT"; salesType: "GOODS_SALES" | "SERVICE_SALES";
   customerGLId: number; customerCode: string; customerName: string; subLedgerId: number | null; agentId: number | null;
   dueDays: number; dueDate: string | null; remarks: string | null; isPosted: boolean; state: SalesInvoiceState;
+  returns: { id: number; noteNumber: string; noteDate: string; totalAmount: string }[];
   reversalOfId: number | null; reversedBy: { id: number; invoiceNumber: string } | null;
   basicAmount: string; termAmount: string; totalAmount: string; lines: Record<string, any>[]; terms: Record<string, any>[];
   [key: string]: any;
@@ -435,6 +436,32 @@ export const salesInvoiceApi = {
   remove: (id: number, companyId: number, userId: number) => req<{ result: { id: number; deleted: boolean } }>(`/api/sales/invoices/${id}?${qstr({ companyId, userId })}`, { method: "DELETE" }),
   post: (id: number, companyId: number, userId: number) => req<SalesInvoiceWrite>(`/api/sales/invoices/${id}/post?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId }) }),
   reverse: (id: number, companyId: number, userId: number, reason: string, date?: string) => req<{ result: Record<string, any>; document: SalesInvoiceDoc }>(`/api/sales/invoices/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
+};
+
+export type ReturnKind = "SALES" | "PURCHASE";
+export interface ReturnRow { id: number; source: "NOTE" | "BILL"; noteNumber: string; noteDate: string; partyName: string; against: string | null; totalAmount: string; state: "POSTED" | "REVERSED" }
+export interface ReturnDocumentRow { id: number; number: string; date: string; fiscalYear: string; totalAmount: string }
+export interface ReturnableInvoice {
+  id: number; number: string; date: string; partyGLId: number; totalAmount: string;
+  lines: { id: number; lineNumber: number; code: string; description: string; unit: string; qty: string; rate: string; returnableQty: string }[];
+}
+export interface ReturnTotals { basicAmount: string; termAmount: string; totalAmount: string }
+export interface ReturnNoteDoc extends ReturnTotals {
+  id: number; kind: ReturnKind; noteNumber: string; noteDate: string; partyCode: string; partyName: string; salesInvoiceId: number | null; invoiceNumber: string | null;
+  referenceNo: string | null; referenceDate: string | null; partyNoteNo: string | null; reason: string | null; state: "POSTED" | "REVERSED";
+  voucherNumber: string | null; reversalVoucherNumber: string | null;
+  lines: { id: number; lineNumber: number; code: string; description: string; unit: string; qty: string; rate: string; basicAmount: string; batchNo: string | null }[];
+  terms: { id: number; name: string; nature: "ADDITIVE" | "DEDUCTIVE"; rate: string | null; amount: string }[];
+}
+type ReturnWrite = { result: ReturnTotals & { id: number; noteNumber: string; voucherNumber: string }; document: ReturnNoteDoc };
+export const returnsApi = {
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: ReturnKind; search?: string }) => req<ReturnRow[]>(`/api/returns?${qstr(p)}`),
+  documents: (p: { companyId: number; branchId: number; kind: ReturnKind; partyGLId: number }) => req<ReturnDocumentRow[]>(`/api/returns/documents?${qstr(p)}`),
+  invoice: (id: number, companyId: number) => req<ReturnableInvoice>(`/api/returns/invoices/${id}?companyId=${companyId}`),
+  get: (id: number, companyId: number) => req<ReturnNoteDoc>(`/api/returns/${id}?companyId=${companyId}`),
+  preview: (body: Record<string, unknown>) => req<ReturnTotals>("/api/returns/preview", { method: "POST", body: JSON.stringify(body) }),
+  create: (body: Record<string, unknown>) => req<ReturnWrite>("/api/returns", { method: "POST", body: JSON.stringify(body) }),
+  reverse: (id: number, companyId: number, body: Record<string, unknown>) => req<ReturnWrite>(`/api/returns/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
 };
 
 export interface SalesChallanRow {

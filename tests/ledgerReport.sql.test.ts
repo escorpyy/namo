@@ -25,8 +25,8 @@ describe("ledger report SQL identifiers", () => {
 
 describe("ledger report source record (Ctrl+Enter)", () => {
   it("exposes the screen and id of the source record, chosen in the same order as the label and number", () => {
-    expect(route).toContain(`CASE WHEN si.id IS NOT NULL THEN 'sales-invoices' WHEN ia.id IS NOT NULL THEN 'purchase-import-assessments' WHEN pb.id IS NOT NULL THEN 'purchase-bills' ELSE 'journal' END AS "sourceScreen"`);
-    expect(route).toContain('COALESCE(si.id, ia.id, pb.id, v.id) AS "sourceId"');
+    expect(route).toContain(`CASE WHEN si.id IS NOT NULL THEN 'sales-invoices' WHEN ia.id IS NOT NULL THEN 'purchase-import-assessments' WHEN pb.id IS NOT NULL THEN 'purchase-bills' WHEN rn.kind = 'SALES' THEN 'sales-returns' WHEN rn.id IS NOT NULL THEN 'purchase-returns' ELSE 'journal' END AS "sourceScreen"`);
+    expect(route).toContain('COALESCE(si.id, ia.id, pb.id, rn.id, v.id) AS "sourceId"');
     expect(route).toContain(`'[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id`);
   });
   it("adds the same two trailing columns to both halves of the UNION", () => {

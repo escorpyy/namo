@@ -14,6 +14,7 @@ import { assertMandatory, entryControlsOf, ruleOutcome } from "./entryControl";
 import { assertStockCovers, recordMovements, reverseMovements } from "./stockLedger";
 import { assertLinesMatchSalesType, type SalesType } from "./salesTypes";
 import { billedBySalesChallanLine } from "./salesChallan";
+import { standingReturnsOfInvoice } from "./returnNotes";
 
 type SaveInput = {
   id?: number;
@@ -49,7 +50,7 @@ async function lockInvoice(tx: any, id: number) {
   return invoice;
 }
 
-async function assertCustomerLedger(tx: any, companyId: number, glId: number, subLedgerId: number | null | undefined, requireSub = true) {
+export async function assertCustomerLedger(tx: any, companyId: number, glId: number, subLedgerId: number | null | undefined, requireSub = true) {
   const [gl] = await tx.select().from(S.generalLedger).where(and(eq(S.generalLedger.id, glId), eq(S.generalLedger.companyId, companyId)));
   if (!gl) throw new HttpError(404, "Customer ledger not found in this company.", "customerGLId");
   if (!gl.isActive) throw new HttpError(409, `Ledger ${gl.code} is not active.`, "customerGLId");
@@ -231,6 +232,7 @@ export function getSalesInvoice(id: number, companyId: number) {
       id: invoice.id, companyId: invoice.companyId, branchId: invoice.branchId, invoiceNumber: invoice.invoiceNumber, numberSeriesId: invoice.numberSeriesId,
       invoiceDate: iso(invoice.invoiceDate), fiscalYear: invoice.fiscalYear, invoiceType: invoice.invoiceType, salesType: invoice.salesType, customerGLId: invoice.customerGLId, customerCode: customer[0]?.code ?? "", customerName: customer[0]?.name ?? "",
       subLedgerId: invoice.subLedgerId, subLedgerCode: sub[0]?.code ?? null, subLedgerName: sub[0]?.name ?? null, agentId: invoice.agentId, agentCode: agent[0]?.code ?? null, agentName: agent[0]?.name ?? null,
+      returns: (await standingReturnsOfInvoice(tx, id)).map((r) => ({ id: Number(r.id), noteNumber: String(r.noteNumber), noteDate: String(r.noteDate), totalAmount: String(r.totalAmount) })),
       exportDetail: invoice.invoiceType === "EXPORT" ? Object.fromEntries(EXPORT_COLUMNS.map((k) => { const v = (invoice as any)[k]; return [k, v instanceof Date ? iso(v) : v ?? null]; })) : null,
       salesChallanId: invoice.salesChallanId, dueDays: invoice.dueDays, dueDate: iso(invoice.dueDate), remarks: invoice.remarks, isPosted: invoice.isPosted, postedAt: invoice.postedAt,
       reversalOfId: invoice.reversalOfId, reversalOf: reversalOf[0] ?? null, reversedBy: reversedBy[0] ?? null, state: stateOf(invoice.isPosted, invoice.reversalOfId, reversed),
@@ -426,6 +428,7 @@ export function reverseSalesInvoice(id: number, actor: Actor, opts: WriteOpts & 
     if (!original.isPosted || original.reversalOfId) throw new HttpError(409, "Only an unreversed, posted invoice can be reversed.");
     const [already] = await tx.select({ id: S.salesInvoice.id }).from(S.salesInvoice).where(and(eq(S.salesInvoice.reversalOfId, id), eq(S.salesInvoice.isPosted, true)));
     if (already) throw new HttpError(409, "This invoice has already been reversed.");
+    if ((await standingReturnsOfInvoice(tx, id)).length) throw new HttpError(409, "Reverse this invoice's sales returns first.");
     const date = parseDate(opts.date ?? today(), "date");
     await guardPeriod(tx, original.companyId, [date], opts.lockOverride);
     const fy = await resolveFiscalYear(tx, original.companyId, date, null);

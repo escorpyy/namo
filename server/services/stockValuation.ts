@@ -6,7 +6,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // STOCK VALUATION (closing stock value = balance qty x costing rate), per product by the product's own valuation method:
 //   WEIGHTED_AVERAGE : rate = all purchases and opening stock (qty x cost) / their qty, up to the date.      value = balance x rate
-//   FIFO             : issues (sales, purchase returns) use the oldest receipts first; value = what is left of the newer receipts.
+//   FIFO             : issues (sales, purchase returns; less sales returns) use the oldest receipts first; value = what is left of the newer receipts.
 //   STANDARD_COST    : rate = the product's standard (purchase) rate from the stock master.                  value = balance x rate
 // Receipt cost comes from the purchase side (landed rate, so cost assessments count) or the opening stock rate: see namo.purchase_line_cost.
 // This is the periodic method: sales do not carry a cost, the value is worked out for a date, and
@@ -52,14 +52,17 @@ export async function stockValuation(tx: Tx | typeof db, q: { companyId: number;
     if (!p) continue;
     const balance = list.reduce((a, m) => a + m.qty, ZERO);
     if (balance === ZERO) continue;
-    const missingCost = list.some((m) => m.side && m.qty > ZERO && m.cost === null);
+    // also when nothing was ever bought or opened (e.g. only goods returned from before this system): there is no cost to value them at
+    const missingCost = list.some((m) => m.side && m.qty > ZERO && m.cost === null) || !list.some((m) => m.side && m.qty > ZERO);
     const method = p.method as ValuationRow["method"];
     let value = ZERO;
     if (balance > ZERO) {
       if (method === "FIFO") {
         // receipts in order; everything issued (sales and purchase returns) eats the oldest first
         const layers = list.filter((m) => m.side && m.qty > ZERO).map((m) => ({ qty: m.qty, cost: m.cost ?? ZERO }));
-        let issued = list.reduce((a, m) => a + (m.qty < ZERO ? -m.qty : ZERO), ZERO);
+        // what went out, less what came back (sales returns and reversed sales are not new receipts: they undo an issue)
+        let issued = list.reduce((a, m) => a + (m.qty < ZERO ? -m.qty : !m.side ? -m.qty : ZERO), ZERO);
+        if (issued < ZERO) issued = ZERO;
         for (const l of layers) { const take = issued < l.qty ? issued : l.qty; l.qty -= take; issued -= take; if (issued === ZERO) break; }
         value = layers.reduce((a, l) => a + roundTo(mul(l.qty, l.cost), 2), ZERO);
       } else if (method === "STANDARD_COST") {

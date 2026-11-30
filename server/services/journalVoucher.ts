@@ -70,6 +70,9 @@ async function sourceOf(tx: Tx, id: number): Promise<string | null> {
   const [a] = await tx.select({ n: S.purchaseImportAssessment.assessmentNumber }).from(S.purchaseImportAssessment)
     .where(or(eq(S.purchaseImportAssessment.journalVoucherId, id), eq(S.purchaseImportAssessment.reversalVoucherId, id))).limit(1);
   if (a) return `Import cost assessment ${a.n}`;
+  const [r] = await tx.select({ n: S.returnNote.noteNumber, kind: S.returnNote.kind }).from(S.returnNote)
+    .where(or(eq(S.returnNote.journalVoucherId, id), eq(S.returnNote.reversalVoucherId, id))).limit(1);
+  if (r) return `${r.kind === "SALES" ? "Sales" : "Purchase"} return ${r.n}`;
   return null;
 }
 
@@ -356,7 +359,8 @@ export async function listJournalVouchers(f: JvListFilter) {
       reversed: sql<boolean>`${reversedExists}`,
       source: sql<string | null>`coalesce(
         (select 'Purchase bill ' || b."invoiceNumber" from "PurchaseBill" b where b."journalVoucherId" = ${vid} limit 1),
-        (select 'Import cost assessment ' || a."assessmentNumber" from "PurchaseImportAssessment" a where a."journalVoucherId" = ${vid} or a."reversalVoucherId" = ${vid} limit 1))`,
+        (select 'Import cost assessment ' || a."assessmentNumber" from "PurchaseImportAssessment" a where a."journalVoucherId" = ${vid} or a."reversalVoucherId" = ${vid} limit 1),
+        (select case when n.kind = 'SALES' then 'Sales return ' else 'Purchase return ' end || n."noteNumber" from "ReturnNote" n where n."journalVoucherId" = ${vid} or n."reversalVoucherId" = ${vid} limit 1))`,
     }).from(V).where(and(...where)).orderBy(desc(V.voucherDate), desc(V.id)).limit(limit);
     return {
       total: n,
