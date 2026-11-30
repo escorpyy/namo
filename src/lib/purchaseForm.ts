@@ -180,7 +180,7 @@ export function validateTerms(terms: TermRow[], masters: Map<string, Term>, line
   return e;
 }
 export const dateErr = (label: string, v: string, required = false) =>
-  v === "" ? (required ? `${label} is required.` : undefined) : v.startsWith("?") || !isValidAd(v) ? `${label}: enter a valid date (YYYY-MM-DD).` : undefined;
+  v === "" ? (required ? `${label} is required.` : undefined) : v.startsWith("?") || !isValidAd(v) ? `${label}: enter a valid date (YYYY.MM.DD).` : undefined;
 
 export const dateOrderErr = (start: string, end: string, message: string) =>
   !start || !end || start.startsWith("?") || end.startsWith("?") || !isValidAd(start) || !isValidAd(end) ? undefined : end < start ? message : undefined;

@@ -8,6 +8,8 @@ export interface ReferenceOption {
   value: string;
   label: string;
   short?: string;
+  /** what the field shows once chosen; default is the name alone (codes stay in the list and in search) */
+  display?: string;
   badge?: string;
   code?: string;
   name?: string;
@@ -284,7 +286,8 @@ export function MasterReferencePicker({ fieldName, label, value, selectedSubtext
   };
 
   const activeOption = rows[activeIndex];
-  const currentLabel = current?.label ?? "";
+  // The field shows the chosen record's name only; its code stays visible in the list and searchable.
+  const currentLabel = !current ? "" : current.display ?? (current.value && current.name ? current.name : current.label);
   const currentSubtext = selectedSubtext ?? current?.subtext;
   const invalid = hasError || (required && touched && value === "");
   const clearFilters = () => { setQuery(""); setFindCode(""); setFindName(""); setIncludeInactive(false); setView("all"); searchRef.current?.focus(); };

@@ -5,7 +5,7 @@ import { NumberSeriesDialog } from "../NumberSeriesDialog";
 
 // The document number box of a purchase form. For a NEW document it offers the series the user may use (default first) and, by the
 // series' mode, shows the number that will be given (Automatic), lets the user overtype the suggestion (Suggested) or asks for a number (Manual).
-// A saved document just shows its number. With no series set up the box says "(next number)" and the old numbering applies.
+// A saved document just shows its number. With no series set up the old numbering applies and the box shows that next number, read-only.
 
 interface Props {
   label: string; documentType: string; companyId: number; branchId: number; fyCode: string; userId: number;
@@ -21,6 +21,7 @@ export function NumberField({ label, documentType, companyId, branchId, fyCode, 
   const [asking, setAsking] = useState(false);
   const [numberWarning, setNumberWarning] = useState("");
   const [checking, setChecking] = useState(false);
+  const [legacyNext, setLegacyNext] = useState("");
   const isNew = existingNumber === undefined;
 
   useEffect(() => {
@@ -37,6 +38,15 @@ export function NumberField({ label, documentType, companyId, branchId, fyCode, 
       .catch(() => live && setList([]));
     return () => { live = false; };
   }, [isNew, companyId, documentType, branchId, fyCode, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // no series: the old numbering (highest + 1) gives the number, so show it instead of a placeholder
+  useEffect(() => {
+    setLegacyNext("");
+    if (!isNew || list.length) return;
+    let live = true;
+    numberSeriesApi.legacyNext(documentType, branchId, fyCode).then((r) => live && setLegacyNext(r.next)).catch(() => {});
+    return () => { live = false; };
+  }, [isNew, list.length, documentType, branchId, fyCode]);
 
   // a blank choice means "the default": the first offered series, which is also the one the server uses
   const chosen = seriesId || String(list[0]?.id ?? "");
@@ -70,7 +80,7 @@ export function NumberField({ label, documentType, companyId, branchId, fyCode, 
   // a plain function, not a component: a component type made inside render would remount the input on every keystroke
   const wrap = (children: ReactNode, required?: boolean) => (bare ? children : <Field label={label} required={required}>{children}</Field>);
   if (!isNew || !list.length || readOnly) {
-    return <>{wrap(<input disabled className="fld bg-slate-100 text-slate-600" value={existingNumber ?? ""} placeholder="(next number)" aria-label={label} />)}</>;
+    return <>{wrap(<input disabled className="fld bg-slate-100 text-slate-600" value={existingNumber ?? (list.length ? list.find((x) => String(x.id) === (seriesId || String(list[0]?.id ?? "")))?.next ?? "" : legacyNext)} aria-label={label} title={isNew ? "Given on save" : undefined} />)}</>;
   }
   const auto = cur?.mode === "AUTOMATIC";
   return (

@@ -23,6 +23,8 @@ interface Props {
   basicAmountOverride?: string;
   /** Optional interactive control in place of the compact Net terms value. */
   termsAction?: ReactNode;
+  /** compact strip: leave out "Net terms" (the company has no header terms and none are on the document) */
+  hideTerms?: boolean;
   /** The totals as a small two-column table (label | amount) for a screen that is laid out in tables. */
   table?: boolean;
   /** what the document is called in the explanations ("bill" by default; "invoice" for a sales invoice) */
@@ -35,7 +37,7 @@ const signedMoney = (value: unknown) => {
   return text.startsWith("-") ? `− ${money(text.slice(1))}` : money(text);
 };
 
-export function PurchaseInvoiceTotals({ preview, savedDoc, readOnly, hasLines, compact, summaryOnly, basicAmountOverride, termsAction, table, noun = "bill" }: Props) {
+export function PurchaseInvoiceTotals({ preview, savedDoc, readOnly, hasLines, compact, summaryOnly, basicAmountOverride, termsAction, hideTerms, table, noun = "bill" }: Props) {
   const showSaved = readOnly && !!savedDoc;
   let savedAdditions = "0.00";
   let savedDeductions = "0.00";
@@ -97,7 +99,7 @@ export function PurchaseInvoiceTotals({ preview, savedDoc, readOnly, hasLines, c
   }
 
   if (compact) {
-    const compactEntries = summaryOnly ? entries.filter((entry) => ["Basic amount", "Net terms", "Net amount"].includes(entry.label)) : entries;
+    const compactEntries = (summaryOnly ? entries.filter((entry) => ["Basic amount", "Net terms", "Net amount"].includes(entry.label)) : entries).filter((entry) => !(hideTerms && entry.label === "Net terms"));
     return (
       <section aria-label="Purchase invoice totals" title={message} className="flex flex-wrap items-end gap-x-7 gap-y-2">
         {compactEntries.map((entry) => entry.label === "Net terms" && termsAction ? (

@@ -84,7 +84,7 @@ export function HeaderSummary({ form, invoiceNumber, calendar, readOnly, onEdit 
   return (
     <div>
       <dl>
-        <Row label="Invoice No"><span className="font-mono">{invoiceNumber || "(next number)"}</span></Row>
+        <Row label="Invoice No"><span className="font-mono">{invoiceNumber || "—"}</span></Row>
         <Row label={`Invoice date (${calendar})`}>{date(form.invoiceDate)}</Row>
         <Row label="Type">{form.invoiceType === "IMPORT" ? "Import" : "Local"} · {PURCHASE_TYPE[form.purchaseType] ?? form.purchaseType}</Row>
         <Row label="Vendor invoice">{[form.vendorInvoiceNo, date(form.vendorInvoiceDate)].filter(Boolean).join(" · ")}</Row>

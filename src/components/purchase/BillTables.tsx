@@ -13,6 +13,7 @@ import { NarrationInput } from "../NarrationInput";
 import { Pill, focusStep, formEnterKey, money } from "./Bits";
 import { AgentPicker, SubLedgerPicker, VendorPicker, useVendorOptions, type VendorChange } from "./HeadFields";
 import { NumberField } from "./NumberField";
+import { ChallanField } from "./ChallanPicker";
 import type { BForm } from "../../screens/purchase/PurchaseBillScreen";
 
 // The purchase bill screen is laid out as tables: the header is a label | value grid, the import details are another, and the terms, the
@@ -97,8 +98,8 @@ export interface BillHeaderProps {
   /** goods bills a service bill can be linked to as a cost (already labelled) and the bills they come from */
   costTargets: ComboOption[]; mains: PListRow[];
   onInvoiceType: (type: BForm["invoiceType"]) => void;
-  /** confirmed challans a new goods bill can start from, and what happens when one is picked ("" = cleared) */
-  challanOptions: ComboOption[]; onPickChallan: (id: string) => void;
+  /** confirmed challans (list rows) a new goods bill can start from, and what happens when one is picked ("" = cleared) */
+  challanRows: PListRow[]; onPickChallan: (id: string) => void;
   /** an earlier bill of this vendor with the same vendor invoice number */
   duplicate?: PListRow;
   /** one label-value pair per row (for a narrow side panel) instead of five pairs across */
@@ -130,7 +131,7 @@ export function BillHeaderTable(p: BillHeaderProps) {
   };
   const h1 = field("h1", "Challan", ro || doc || service
     ? <input disabled className="fld" value={links} placeholder="—" aria-label="Linked documents" />
-    : <Combobox fieldName="purchaseChallanId" placeholder="— (none)" value={f.purchaseChallanId} hasError={!!err("purchaseChallanId")} options={p.challanOptions} allowClear onChange={(value) => p.onPickChallan(value)} onCommit={(el, dir) => focusStep(el, dir)} />,
+    : <ChallanField value={f.purchaseChallanId} number={f.challanNo} rows={p.challanRows} vendorGLId={f.vendorGLId} disabled={ro} hasError={!!err("purchaseChallanId")} calendar={cal} onPick={(value) => p.onPickChallan(value)} />,
   { title: "A confirmed challan fills the vendor and the lines", error: err("purchaseChallanId") });
   const h2 = field("h2", "Invoice No", <NumberField bare fieldName="docNumber" label="Invoice No" documentType="PURCHASE_BILL" companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.invoiceNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => patch(c)} />, { span: 2, cellClass: "[&_.fld]:!h-9 [&_.fld]:!text-sm" });
   const h3 = field("h3", `Invoice Date (${cal})`, <DateInput fieldName="invoiceDate" value={f.invoiceDate} calendar={cal} hasError={!!err("invoiceDate")} onBlurField={() => {}} disabled={ro} onChange={(v) => {
@@ -146,7 +147,8 @@ export function BillHeaderTable(p: BillHeaderProps) {
       patch(days ? { ...c, dueDays: String(days), dueDate: f.invoiceDate ? addDaysIso(f.invoiceDate, days) : f.dueDate } : c);
       clearError("vendorGLId", "subLedgerId");
     }} />, { required: true, error: err("vendorGLId"), span: p.wide ? 2 : 1, tableSpan: stacked ? 1 : 3 });
-  const h7 = field("h7", vendor?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (not needed)", <SubLedgerPicker subs={subs} requiresSubLedger={!!vendor?.requiresSubLedger} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} readOnly={ro} error={err("subLedgerId")} contextKey={ctx} onChange={(c) => patch(c)} />, { required: !!vendor?.requiresSubLedger, error: err("subLedgerId"), span: p.wide ? 2 : 1, tableSpan: stacked ? 1 : 5 });
+  // the sub ledger only takes room when the vendor uses sub ledgers (needs one, or has some to pick from)
+  const h7 = !(vendor?.requiresSubLedger || subs.length > 0 || f.subLedgerId) ? null : field("h7", vendor?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (optional)", <SubLedgerPicker subs={subs} requiresSubLedger={!!vendor?.requiresSubLedger} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} readOnly={ro} error={err("subLedgerId")} contextKey={ctx} onChange={(c) => patch(c)} />, { required: !!vendor?.requiresSubLedger, error: err("subLedgerId"), span: p.wide ? 2 : 1, tableSpan: stacked ? 1 : 5 });
   const h8 = !ec("agent").show ? null : field("h8", "Agent", <AgentPicker agents={agents} agentId={f.agentId} readOnly={ro} error={err("agentId")} contextKey={ctx} onChange={(c) => patch(c)} />, { required: ec("agent").mandatory, error: err("agentId") });
   const h9 = field("h9", "Invoice Type", <SelectInput name="invoiceType" label="Invoice Type" disabled={ro} value={f.invoiceType} onChange={(v) => { patch({ invoiceType: v as BForm["invoiceType"] }); p.onInvoiceType(v as BForm["invoiceType"]); }}><option value="LOCAL">Local</option><option value="IMPORT">Import</option></SelectInput>, { span: 2, cellClass: "[&_.fld]:!h-9 [&_.fld]:!text-sm" });
   const h10 = field("h10", "Purchase Type", <SelectInput name="purchaseType" label="Purchase Type" disabled={ro} value={f.purchaseType} onChange={(purchaseType) => { patch({ purchaseType, importCostForBillId: purchaseType.startsWith("SERVICE_PURCHASE_") ? f.importCostForBillId : "" }); clearError("importCostForBillId"); }}>{PURCHASE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</SelectInput>);

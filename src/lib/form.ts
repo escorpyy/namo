@@ -137,7 +137,7 @@ export function validate(def: MasterDef, form: FormState, items: Row[], editingI
       if (isRequired(f, form)) e[f.name] = `${f.label} is required.`;
       continue;
     }
-    if (f.type === "date" && (s.startsWith("?") || !isValidAd(s))) e[f.name] = `${f.label}: enter a valid date (YYYY-MM-DD).`;
+    if (f.type === "date" && (s.startsWith("?") || !isValidAd(s))) e[f.name] = `${f.label}: enter a valid date (YYYY.MM.DD).`;
     if (f.type === "text" && f.max && s.length > f.max) e[f.name] = `${f.label} can be at most ${f.max} characters.`;
     if (f.type === "text" && f.format === "email" && !EMAIL.test(s)) e[f.name] = "Enter a valid email address.";
     if (f.type === "number") { const m = validateNumber(f, s); if (m) e[f.name] = m.includes(f.label) ? m : m; }

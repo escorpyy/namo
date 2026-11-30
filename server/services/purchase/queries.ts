@@ -131,6 +131,9 @@ export async function listPurchaseChallans(f: DocListFilter) {
         vendorGLId: C.vendorGLId, vendorCode: G.code, vendorName: G.name, vendorChallanNo: C.vendorChallanNo, purchaseOrderId: C.purchaseOrderId, orderNumber: O.orderNumber,
         totalQty: sql<string>`(select coalesce(sum(l.qty), 0)::text from "PurchaseChallanLine" l where l."purchaseChallanId" = ${C.id})`,
         totalAmount: sql<string>`(select coalesce(sum(l."basicAmount"), 0)::text from "PurchaseChallanLine" l where l."purchaseChallanId" = ${C.id})`,
+        // billed on bills that still stand (drafts reserve; reversal bills and reversed bills do not count), as in quantities.ts
+        billedQty: sql<string>`(select coalesce(sum(bl.qty), 0)::text from "PurchaseBillLine" bl join "PurchaseBill" b on b.id = bl."purchaseBillId" join "PurchaseChallanLine" l on l.id = bl."challanLineId"
+          where l."purchaseChallanId" = ${C.id} and b."reversalOfId" is null and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = b.id and r."isPosted"))`,
       })
       .from(C).innerJoin(G, eq(G.id, C.vendorGLId)).leftJoin(O, eq(O.id, C.purchaseOrderId)).where(and(...where)).orderBy(desc(C.challanDate), desc(C.id)).limit(capLimit(f.limit));
     return { total: n, rows: rows.map((r) => ({ ...r, challanDate: iso(r.challanDate), totalAmount: amt(r.totalAmount) })) };
@@ -311,6 +314,7 @@ export function purchaseLookups(companyId: number) {
   return snapshot(async (tx) => {
     const [ledgers, subs, agents, products, alts, locations, terms, years, units] = await Promise.all([
       tx.select({ id: S.generalLedger.id, code: S.generalLedger.code, name: S.generalLedger.name, requiresSubLedger: S.generalLedger.requiresSubLedger, isActive: S.generalLedger.isActive,
+        glType: S.generalLedger.glType, isCashOrBank: S.generalLedger.isCashOrBank,
         // the supplier's payment term days (Party master), used to default a bill's due days
         paymentTermDays: sql<number | null>`(select vd."paymentTermDays" from "Party" p inner join "VendorDetail" vd on vd."partyId" = p.id where p."generalLedgerId" = "GeneralLedger"."id")`.as("paymentTermDays"),
       }).from(S.generalLedger).where(eq(S.generalLedger.companyId, companyId)).orderBy(asc(S.generalLedger.code)),

@@ -1,5 +1,6 @@
 import { DateInput } from "../../components/DateInput";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { createPortal } from "react-dom";
 import { useEntryControl } from "../../lib/useEntryControl";
 import { Copy, Pencil, PencilRuler, Plus, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
 import { purchaseApi, type PDoc, type PListRow, type PLookups } from "../../api";
@@ -34,13 +35,16 @@ const HELP: [string, string][] = [
   ["F3 / Ctrl+N", "New bill in a new tab"],
   ["F6", "Add a line"],
   ["Alt+Shift+V / Alt+Shift+L", "Jump to the vendor / to the first line"],
-  ["Alt+Shift+G", "Peek at the vendor ledger; press again or Esc to return"],
+  ["Alt+Shift+G", "Vendor ledger peek window; press again or Esc to close"],
   ["Esc", "Close the vendor-ledger peek; otherwise cancel editing or close the terms dialog"],
   ["Alt+, / Alt+.", "Previous / next tab"],
   ["Alt+W", "Close this tab"],
   ["Alt+1 / Alt+2", "Sidebar / the form"],
   ["Alt+Shift+H / S", "Toggle the header / show or hide the Stock panel"],
   ["Alt+Shift+T", "Open header terms"],
+  ["Ctrl+Shift+C", "Copy this bill into a new draft"],
+  ["Ctrl+Shift+Enter", "Post (while entering: save, then post)"],
+  ["Shift+Enter (Remarks)", "New line in Remarks; Enter carries on to header terms"],
   ["Post", "Writes the journal voucher; a posted bill cannot be edited, only reversed"],
 ];
 const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line", "Alt+Shift+T: Terms", "Alt+Shift+V: Vendor", "Alt+Shift+L: Lines"];
@@ -174,6 +178,14 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   }, [f, lk?.terms, products, foreignOn]);
 
   const liveLines = f ? f.lines.filter((line) => !isBlankLine(line)).length : 0;
+  // No terms set up → no term fields anywhere: the line Term / Basic Amount columns go when there is no productwise term, the footer
+  // "Net terms" (and Alt+Shift+T) when there is no header term. A term already on the document always keeps its place.
+  const activeTerms = (lk?.terms ?? []).filter((t) => t.isActive);
+  const onDoc = (productwise: boolean) => (f?.terms ?? []).some((t) => !isBlankTerm(t) && !!masters.get(t.termId)?.isProductwise === productwise);
+  const hasLineTerms = activeTerms.some((t) => t.isProductwise) || onDoc(true);
+  const hasHeaderTerms = activeTerms.some((t) => !t.isProductwise) || onDoc(false);
+  const hasHeaderTermsRef = useRef(hasHeaderTerms);
+  hasHeaderTermsRef.current = hasHeaderTerms;
   const T = useTermsDialog({
     lines: f?.lines ?? [], terms: f?.terms ?? [], lookups: lk, products, masters, readOnly: ro, saved: !!doc, preview: invoicePreview,
     savedBasic: doc ? str(doc.basicAmount) : undefined, savedNet: doc ? str(doc.totalAmount) : undefined,
@@ -239,11 +251,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     if (s.doc) return;
     purchaseApi.list("challans", { companyId: p.companyId, branchId: p.branchId, fiscalYear: "", status: "CONFIRMED" }).then((r) => setChallans(r.rows)).catch(() => setChallans([]));
   }, [p.companyId, p.branchId, s.doc?.id, s.mode, f?.purchaseChallanId]);
-  const challanOptions = useMemo<ComboOption[]>(() => {
-    const vendor = f?.vendorGLId ?? "";
-    const rows = challans.filter((c) => String(c.id) === f?.purchaseChallanId || !vendor || String(c.vendorGLId) === vendor);
-    return rows.map((c) => ({ value: String(c.id), label: `${c.challanNumber} — ${c.vendorName} (${String(c.challanDate ?? "").slice(0, 10)})${c.orderNumber ? ` · ${c.orderNumber}` : ""}` }));
-  }, [challans, f?.vendorGLId, f?.purchaseChallanId]);
   const pickChallan = async (value: string) => {
     if (!f) return;
     if (!value) { // cleared: the lines stay, but they are no longer tied to a challan
@@ -257,7 +264,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       s.patch(r.fields);
       s.clearError("vendorGLId", "subLedgerId", "lines");
       s.flash(`Filled from challan ${r.number}: check the rates`, "info");
-      window.setTimeout(() => document.querySelector<HTMLElement>('[data-field="invoiceDate"]')?.focus(), 60);
+      window.setTimeout(() => document.querySelector<HTMLElement>('[data-field="docNumber"]:not(:disabled), [data-field="invoiceDate"]')?.focus(), 60);
     } catch (e) { s.flash((e as Error).message, "err"); }
   };
 
@@ -299,47 +306,38 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   // side panels: the header folds to the left edge; the vendor and stock panels to the right edge (the right ones start folded on a narrow window)
   const narrow = typeof window !== "undefined" && window.innerWidth < 1400;
   const [hdrOff, setHdrOff] = useState(false);
-  const [headerFlowPassed, setHeaderFlowPassed] = useState(false);
   const [rightOff, setRightOff] = useRail("bill.vendor", narrow);
   const [rightTab, setRightTab] = useState<"vendor" | "stock">(() => {
     try { return localStorage.getItem("bill.right.tab") === "stock" ? "stock" : "vendor"; }
     catch { return "vendor"; }
   });
   useEffect(() => { try { localStorage.setItem("bill.right.tab", rightTab); } catch { /* storage is optional */ } }, [rightTab]);
+  // The vendor ledger opens as a floating peek window (like the calculator), over the screen; the right panel stays as it is.
   const [ledgerPeek, setLedgerPeek] = useState(false);
-  const ledgerReturnTab = useRef<"vendor" | "stock">("vendor");
-  const ledgerReturnCollapsed = useRef(false);
   const ledgerReturnFocus = useRef<HTMLElement | null>(null);
   const [vendorWidth, setVendorWidth] = useRailWidth("bill.vendor");
   const [stockWidth, setStockWidth] = useRailWidth("bill.stock");
-  const [ledgerWidth, setLedgerWidth] = useRailWidth("bill.ledger");
   const ledgerFiscalYear = lk?.fiscalYears.find((y) => f && y.startDate <= f.invoiceDate && f.invoiceDate <= y.endDate)?.code ?? p.fyCode;
   const closeLedgerPeek = useCallback((restoreFocus: boolean) => {
     setLedgerPeek(false);
-    setRightTab(ledgerReturnTab.current);
-    setRightOff(ledgerReturnCollapsed.current);
     if (restoreFocus) window.requestAnimationFrame(() => {
       const el = ledgerReturnFocus.current;
       if (el?.isConnected) el.focus();
     });
-  }, [setRightOff]);
+  }, []);
   const openLedgerPeek = useCallback(() => {
-    ledgerReturnTab.current = rightTab;
-    ledgerReturnCollapsed.current = rightOff;
     ledgerReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLedgerPeek(true);
-    setRightOff(false);
-  }, [rightTab, rightOff, setRightOff]);
+  }, []);
   const toggleLedgerPeek = useCallback(() => {
     if (ledgerPeek) closeLedgerPeek(true);
     else openLedgerPeek();
   }, [ledgerPeek, closeLedgerPeek, openLedgerPeek]);
   const selectPanel = useCallback((tab: "vendor" | "stock") => {
-    setLedgerPeek(false);
     setRightTab(tab);
     setRightOff(false);
   }, [setRightOff]);
-  useEffect(() => { setHdrOff(!!doc); setHeaderFlowPassed(!!doc); }, [doc?.id]);
+  useEffect(() => { setHdrOff(!!doc); }, [doc?.id]);
   const [focusLine, setFocusLine] = useState(0); // the line the cursor is on drives the stock panel
   const focusProduct = f?.lines[focusLine]?.productId ?? "";
   const productInfo = useProductInfo(p.companyId, p.branchId, focusProduct);
@@ -347,37 +345,39 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
       if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
-      if (e.code === "KeyG") {
+      // the physical key (works on any keyboard layout, e.g. Nepali); e.key only when the browser gives no code
+      const key = e.code.startsWith("Key") ? e.code.slice(3) : e.key.length === 1 ? e.key.toUpperCase() : "";
+      if (key === "G") {
         e.preventDefault();
         e.stopPropagation();
         toggleLedgerPeek();
         return;
       }
-      if (e.code === "KeyV" || e.code === "KeyL") {
+      if (key === "V" || key === "L") {
         e.preventDefault();
         e.stopPropagation();
-        setHdrOff(false);
-        const sel = e.code === "KeyV" ? '[data-field="vendorGLId"], [data-bill-header-field] [role="combobox"]' : '[data-field="L.0.p"]';
+        if (key === "V") setHdrOff(false); // the vendor is in the header; the lines are always on screen
+        // the vendor field itself (the old selector also matched the Challan box, which comes first)
+        const sel = key === "V" ? '[data-field="vendorGLId"]' : '[data-field="L.0.p"]';
         window.setTimeout(() => document.querySelector<HTMLElement>(`${sel}:not(:disabled)`)?.focus(), 50);
         return;
       }
-      if (e.code === "KeyT") {
+      if (key === "T") {
         e.preventDefault();
         e.stopPropagation();
-        termsRef.current.open({ scope: "header" });
+        if (hasHeaderTermsRef.current) termsRef.current.open({ scope: "header" });
         return;
       }
-      if (e.code === "KeyS") {
+      if (key === "S") {
         e.preventDefault();
         e.stopPropagation();
         if (!rightOff && !ledgerPeek && rightTab === "stock") setRightOff(true);
         else selectPanel("stock");
         return;
       }
-      if (e.code !== "KeyH") return;
+      if (key !== "H") return;
       e.preventDefault();
       e.stopPropagation();
-      setHeaderFlowPassed(true);
       setHdrOff((v) => !v);
     };
     document.addEventListener("keydown", onKey, true);
@@ -447,7 +447,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       body: (
         <div className="space-y-2">
           <p>Reverse <b className="font-mono">{doc.invoiceNumber}</b> and open a draft copy of it (same vendor, lines, charges and details) so you can fix what was wrong and post it again.</p>
-          <label className="block text-[12px]">Reversal date (AD, YYYY-MM-DD)<input data-af defaultValue={rv.date} onChange={(e) => { rv.date = e.target.value.trim(); }} className="fld mt-0.5" /></label>
+          <label className="block text-[12px]">Reversal date<DateHolder initial={rv.date} calendar={p.calendar} onChange={(v) => { rv.date = v; }} /></label>
           <label className="block text-[12px]">Reason<input defaultValue="" maxLength={200} onChange={(e) => { rv.reason = e.target.value; }} className="fld mt-0.5" /></label>
         </div>
       ),
@@ -457,10 +457,43 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   // A new draft from this bill (any state): same vendor, lines and charges, dated today, without the vendor invoice no., links or declaration no.
   const canCopy = !!doc && !!lk && state !== "REVERSAL" && state !== "RETURN" && !doc.mainBillId;
   const copyBill = () => { if (doc && lk) p.onNew(copyBillForm(cfg.toForm(doc, lk), cfg.emptyForm(lk).invoiceDate)); };
+  const askPost = () => {
+    if (!doc || state !== "DRAFT") return;
+    s.run({ action: "post", title: "Post bill?", body: <>Post <b className="font-mono">{doc.invoiceNumber}</b> for <b>{money(doc.totalAmount)}</b>? A balanced journal voucher is written and the bill can no longer be edited or deleted — only reversed.</>, button: "Post", done: (d, r) => `Posted ${d.invoiceNumber}${d.journalVoucher ? ` (voucher ${d.journalVoucher.voucherNumber})` : ""}${r.warnings?.length ? ` — check: ${r.warnings.join(" ")}` : ""}` });
+  };
+  // Ctrl+Shift+Enter while entering: save first, then ask to post once the saved draft is back
+  const postAfterSave = useRef(false);
+  const shortcutRef = useRef({ askPost, copyBill, canCopy, ro, save: s.save, busy: !!s.dialog || T.isOpen || !!importDlg });
+  shortcutRef.current = { askPost, copyBill, canCopy, ro, save: s.save, busy: !!s.dialog || T.isOpen || !!importDlg };
+  useEffect(() => {
+    if (postAfterSave.current && ro && doc && !s.dirty) { postAfterSave.current = false; askPost(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ro, doc, s.dirty]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.repeat || e.isComposing) return;
+      const r = shortcutRef.current;
+      if (r.busy || (e.target as HTMLElement | null)?.closest?.('[aria-modal="true"]')) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (r.ro) r.askPost();
+        else { postAfterSave.current = true; void r.save().then((ok) => { if (!ok) postAfterSave.current = false; }); }
+      } else if (e.code === "KeyC") {
+        // a copy of the saved bill as a new draft; selected text in a field still copies with Ctrl+C
+        if (!r.ro || !r.canCopy) return;
+        e.preventDefault();
+        e.stopPropagation();
+        r.copyBill();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
   const actions = doc && (
     <>
-      {canCopy && <button data-nav className="btn" onClick={copyBill}><Copy size={14} /> Copy</button>}
-      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={() => s.run({ action: "post", title: "Post bill?", body: <>Post <b className="font-mono">{doc.invoiceNumber}</b> for <b>{money(doc.totalAmount)}</b>? A balanced journal voucher is written and the bill can no longer be edited or deleted — only reversed.</>, button: "Post", done: (d, r) => `Posted ${d.invoiceNumber}${d.journalVoucher ? ` (voucher ${d.journalVoucher.voucherNumber})` : ""}${r.warnings?.length ? ` — check: ${r.warnings.join(" ")}` : ""}` })}><Send size={14} /> Post</button>}
+      {canCopy && <button data-nav className="btn" onClick={copyBill} title="Copy into a new draft (Ctrl+Shift+C)"><Copy size={14} /> Copy <span className="kbd">Ctrl+Shift+C</span></button>}
+      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={askPost} title="Post (Ctrl+Shift+Enter)"><Send size={14} /> Post <span className="kbd">Ctrl+Shift+Enter</span></button>}
       {returnable && <button data-nav className="btn" onClick={askReturn}><Undo2 size={14} /> Return goods</button>}
       {correctable && <button data-nav className="btn" onClick={askCorrect}><PencilRuler size={14} /> Reverse &amp; correct</button>}
       {reversible && (
@@ -472,7 +505,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
             body: (
               <div className="space-y-2">
                 <p>Reverse <b className="font-mono">{doc.invoiceNumber}</b>? A reversal bill and a reversing voucher are posted; the original stays on record.</p>
-                <label className="block text-[12px]">Reversal date (AD, YYYY-MM-DD)<input data-af defaultValue={rv.date} onChange={(e) => { rv.date = e.target.value.trim(); }} className="fld mt-0.5" /></label>
+                <label className="block text-[12px]">Reversal date<DateHolder initial={rv.date} calendar={p.calendar} onChange={(v) => { rv.date = v; }} /></label>
                 <label className="block text-[12px]">Reason<input defaultValue="" maxLength={200} onChange={(e) => { rv.reason = e.target.value; }} className="fld mt-0.5" /></label>
               </div>
             ),
@@ -505,8 +538,18 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   // "Header completed": nothing outside the lines, terms and import details is still failing validation.
   const headerDone = Object.entries(cfg.validate(f, lk)).every(([key, message]) => !message || /^(L\.|T\.|imp\.)/.test(key) || key === "lines" || key === "terms");
   const autoImport = f.invoiceType === "IMPORT" && !ro && headerDone && !importAutoOpened.current && importFilled(f.imp) === 0;
+  const focusSave = () => window.setTimeout(() => document.querySelector<HTMLElement>("[data-save-button]:not(:disabled)")?.focus(), 40);
   const onFormKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
+    if (e.key === "Enter" && target.getAttribute("data-field") === "remarks" && !e.nativeEvent.isComposing && !e.altKey && !e.metaKey) {
+      if (e.shiftKey && !e.ctrlKey) return; // Shift+Enter: the textarea adds a new line
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      // Enter goes on with the flow: header terms when the company has any (closing them lands on Save), otherwise straight to Save
+      if (!ro && hasHeaderTerms) T.open({ scope: "header", continueAfterApply: focusSave }); else focusSave();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && headerDone && target.closest("[data-bill-header-field]")) {
       const headerFields = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-bill-header-field]"));
       const usable = (field: HTMLElement) => Array.from(field.querySelectorAll<HTMLElement>("input, select, textarea, button, [tabindex]:not([tabindex='-1'])"))
@@ -515,7 +558,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       if (target.closest("[data-bill-header-field]") === last) {
         e.preventDefault();
         e.stopPropagation();
-        setHeaderFlowPassed(true);
         setHdrOff(true);
         const selector = autoImport ? '[data-nav="import-details"]' : '[data-field="L.0.p"]';
         window.setTimeout(() => document.querySelector<HTMLElement>(`${selector}:not(:disabled)`)?.focus(), 50);
@@ -577,7 +619,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
             <div className="shrink-0 border-b border-slate-200 bg-white">
               <BillHeaderTable wide f={f} lk={lk} doc={doc} readOnly={ro} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} calendar={p.calendar}
                 err={s.err} patch={s.patch} clearError={s.clearError} costTargets={sourceTargetOpts} mains={mains} duplicate={vendorBills.duplicate}
-                onInvoiceType={(type) => { if (type !== "IMPORT") setImportDlg(null); }} challanOptions={challanOptions} onPickChallan={pickChallan} />
+                onInvoiceType={(type) => { if (type !== "IMPORT") setImportDlg(null); }} challanRows={challans} onPickChallan={pickChallan} />
               {f.invoiceType === "IMPORT" && (
                 <div className="shrink-0 border-t border-slate-100 px-2 py-1">
                   <ImportDetailsButton imp={f.imp} readOnly={ro} autoOpen={autoImport} onOpen={(auto) => { importAutoOpened.current = true; setImportDlg(auto ? "auto" : "manual"); }} />
@@ -586,12 +628,12 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
             </div>
           )}
 
-          {headerFlowPassed && <div className="flex min-h-0 min-w-0 flex-1"
+          <div className="flex min-h-0 min-w-0 flex-1"
             onFocusCapture={(e) => { const row = (e.target as HTMLElement).closest<HTMLElement>('[data-grid="lines"] [data-row]'); if (row?.dataset.row !== undefined) setFocusLine(Number(row.dataset.row)); }}>
           <div className="lg-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
           {/* the lines take whatever height is left */}
           <section aria-label="Lines" className="flex min-h-[240px] flex-1 flex-col [&>.lg-card]:min-h-0 [&>.lg-card]:flex-1 [&>.lg-card]:rounded-none">
-            <LinesGrid fill kind="bill" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={foreignOn ? f.imp.currencyCode.trim().toUpperCase() : undefined} lines={f.lines} onChange={updateBillLines} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
+            <LinesGrid fill kind="bill" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show && hasLineTerms ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={foreignOn ? f.imp.currencyCode.trim().toUpperCase() : undefined} lines={f.lines} onChange={updateBillLines} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
               onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />
           </section>
           <div className="shrink-0"><BillRemarksTable f={f} readOnly={ro} companyId={p.companyId} err={s.err} patch={s.patch} /></div>
@@ -605,31 +647,29 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
 
           </div>
 
-          <RailPanel side="right" label="Purchase context" collapsed={rightOff} onToggle={() => setRightOff((v) => !v)} shortcut="Alt+Shift+S / G"
-            width={ledgerPeek ? ledgerWidth : rightTab === "vendor" ? vendorWidth : stockWidth}
-            onWidthChange={ledgerPeek ? setLedgerWidth : rightTab === "vendor" ? setVendorWidth : setStockWidth}
+          <RailPanel side="right" label="Purchase context" collapsed={rightOff} onToggle={() => setRightOff((v) => !v)} shortcut="Alt+Shift+S"
+            width={rightTab === "vendor" ? vendorWidth : stockWidth}
+            onWidthChange={rightTab === "vendor" ? setVendorWidth : setStockWidth}
             className="h-full min-h-0 !rounded-none !border-slate-200">
             <div className="flex min-h-full flex-col">
               <div role="group" aria-label="Purchase context views" className="flex shrink-0 border-b border-slate-200">
-                <button type="button" data-nav aria-pressed={!ledgerPeek && rightTab === "vendor"} onClick={() => selectPanel("vendor")} title="Vendor panel; Alt+Shift+V jumps to the vendor field"
-                  className={`min-w-0 flex-1 border-b-2 px-1 py-1.5 text-center text-[11.5px] ${!ledgerPeek && rightTab === "vendor" ? "border-cobalt-700 bg-cobalt-50 font-semibold text-cobalt-900" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
+                <button type="button" data-nav aria-pressed={rightTab === "vendor"} onClick={() => selectPanel("vendor")} title="Vendor panel; Alt+Shift+V jumps to the vendor field"
+                  className={`min-w-0 flex-1 border-b-2 px-1 py-1.5 text-center text-[11.5px] ${rightTab === "vendor" ? "border-cobalt-700 bg-cobalt-50 font-semibold text-cobalt-900" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
                   <span className="truncate">Vendor</span>
                 </button>
-                <button type="button" data-nav aria-pressed={!ledgerPeek && rightTab === "stock"} onClick={() => selectPanel("stock")} title="Stock and product details (Alt+Shift+S)"
-                  className={`min-w-0 flex-1 border-b-2 px-1 py-1.5 text-center text-[11.5px] ${!ledgerPeek && rightTab === "stock" ? "border-cobalt-700 bg-cobalt-50 font-semibold text-cobalt-900" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
+                <button type="button" data-nav aria-pressed={rightTab === "stock"} onClick={() => selectPanel("stock")} title="Stock and product details (Alt+Shift+S)"
+                  className={`min-w-0 flex-1 border-b-2 px-1 py-1.5 text-center text-[11.5px] ${rightTab === "stock" ? "border-cobalt-700 bg-cobalt-50 font-semibold text-cobalt-900" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
                   <span className="truncate">Stock</span>
                 </button>
-                <button type="button" data-nav aria-pressed={ledgerPeek} onClick={toggleLedgerPeek} title="Vendor ledger peek (Alt+Shift+G; press again or Esc to return)"
+                <button type="button" data-nav aria-pressed={ledgerPeek} onClick={toggleLedgerPeek} title="Vendor ledger peek window (Alt+Shift+G; press again or Esc to close)"
                   className={`min-w-0 flex-1 border-b-2 px-1 py-1.5 text-center text-[11.5px] ${ledgerPeek ? "border-cobalt-700 bg-cobalt-50 font-semibold text-cobalt-900" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
                   <span className="truncate">Ledger</span>
                 </button>
               </div>
-              {ledgerPeek ? <VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFiscalYear} date={f.invoiceDate} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} calendar={p.calendar} />
-                : rightTab === "vendor" ? <div className="min-h-0 flex-1">
+              {rightTab === "vendor" ? <div className="min-h-0 flex-1">
                 {vendor && (
                   <div className="space-y-0.5 border-b border-slate-200 px-2 py-1.5 text-[12px]">
                     <div className="truncate font-semibold text-ink" title={vendor.name}>{vendor.name}</div>
-                    <div className="flex justify-between text-slate-600"><span>Code</span><span className="font-mono">{vendor.code}</span></div>
                     {vendor.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>Payment terms</span><span>{vendor.paymentTermDays} days</span></div>}
                     {vendor.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(vendor.creditLimit)}</span></div>}
                   </div>
@@ -642,12 +682,12 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
               </div>}
             </div>
           </RailPanel>
-          </div>}
+          </div>
         </div>
 
         <footer className="tape flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 px-5 py-3">
           <div className="min-w-0 flex-1">
-            <PurchaseInvoiceTotals compact summaryOnly basicAmountOverride={billBasicAmount} preview={invoicePreview} savedDoc={doc} readOnly={ro} hasLines={liveLines > 0}
+            <PurchaseInvoiceTotals compact summaryOnly hideTerms={!hasHeaderTerms} basicAmountOverride={billBasicAmount} preview={invoicePreview} savedDoc={doc} readOnly={ro} hasLines={liveLines > 0}
               termsAction={<button type="button" data-nav="header-terms" onClick={() => T.open({ scope: "header" })} title={`Alt+Shift+T · ${termsTooltip}`}
                 aria-label={`${ro ? "View terms" : "Net terms"}, ${signedMoney(T.header.amount)}. Alt+Shift+T opens header terms.`}
                 className={`flex flex-col items-start text-left ${termsError ? "text-rose-300 hover:text-rose-200" : "text-white hover:text-brass"}`}>
@@ -658,7 +698,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             {!ro ? (
               <>
-                <button data-nav className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
+                <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
                 <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
               </>
             ) : (
@@ -674,6 +714,22 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       </section>
 
       {T.node}
+      {ledgerPeek && createPortal(
+        <aside aria-label="Vendor ledger peek" data-ledger-peek
+          className="fixed bottom-20 right-4 z-[70] flex h-[min(68vh,560px)] w-[min(640px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl shadow-slate-900/25 ring-1 ring-slate-900/5">
+          <header className="flex h-10 shrink-0 items-center justify-between gap-2 bg-slate-900 px-3.5 text-white">
+            <div className="min-w-0 truncate text-[13px] font-semibold">Vendor ledger{vendor ? <span className="font-normal text-slate-300"> · {vendor.name}</span> : null}</div>
+            <div className="flex shrink-0 items-center gap-2 text-[10px] text-slate-300">
+              <kbd className="rounded border border-white/20 px-1 py-0.5">Alt+Shift+G</kbd><kbd className="rounded border border-white/20 px-1 py-0.5">Esc</kbd>
+              <button type="button" onClick={() => closeLedgerPeek(true)} aria-label="Close vendor ledger" className="grid h-7 w-7 place-items-center rounded hover:bg-white/10"><X size={16} /></button>
+            </div>
+          </header>
+          <div className="min-h-0 flex-1 overflow-auto [&>div]:!px-2 [&>div]:!py-1.5">
+            <VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFiscalYear} date={f.invoiceDate} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} calendar={p.calendar} />
+          </div>
+        </aside>,
+        document.body,
+      )}
       {importDlg && (
         <ImportDetailsDialog imp={f.imp} readOnly={ro} calendar={p.calendar} err={s.err} onClose={closeImport}
           onSave={(imp) => { s.patch({ imp }); s.clearError(...IMPORT_FIELDS.map((k) => `imp.${k.key}`)); closeImport(); }} />
@@ -682,4 +738,11 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}
     </>
   );
+}
+
+// A date field for the confirm dialogs (reverse / reverse & correct): their payload is a plain object, so the field keeps its own state.
+function DateHolder({ initial, calendar, onChange }: { initial: string; calendar: "BS" | "AD"; onChange: (ad: string) => void }) {
+  const [v, setV] = useState(initial);
+  return <span className="mt-0.5 block" data-af><DateInput fieldName="reversalDate" value={v} calendar={calendar} hasError={v.startsWith("?")} onBlurField={() => {}}
+    onChange={(next) => { setV(next); onChange(next.startsWith("?") ? next.slice(1).replace(/\./g, "-") : next); }} /></span>;
 }

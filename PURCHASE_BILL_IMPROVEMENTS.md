@@ -5,20 +5,20 @@
 
 | # | Area | Item | Status |
 |---|---|---|---|
-| PB-01 | Layout | Show the header together with the lines grid; hide it once the header is complete (as now) | [ ] |
-| PB-02 | Focus | Switching document tabs loses focus: go back to the last focused field, or to the start field | [ ] |
-| PB-03 | Challan | Challan field shows the challan number only; picking it opens a dialog of challans still to be billed | [ ] |
-| PB-04 | Numbering | Invoice Number: no "(next number)" placeholder; show the actual next number, read-only, when the series is auto | [ ] |
-| PB-05 | Dates | Every date field: use a dot (`.`) separator, always visible while typing; remove the AD/BS footer | [ ] |
-| PB-06 | Party | Vendor picker: no visible code, no customers, no extra field choices; list vendor parties and cash/bank parties only | [ ] |
-| PB-07 | Lines | Add an HSN column to the lines grid | [ ] |
-| PB-08 | Pickers | Remove the visible code from every picker; codes stay searchable only | [ ] |
-| PB-09 | Terms | If there are no terms, hide the term fields in both the header and the lines | [ ] |
-| PB-10 | Context | Purchase context ledger should open in a separate peek tab, like the calculator | [ ] |
-| PB-11 | Shortcuts | Only Alt+Shift+H and Alt+Shift+S work; fix Alt+Shift+V / L / G / T | [ ] |
-| PB-12 | Remarks | Shift+Enter adds a new line in Remarks; Enter moves on in the flow | [ ] |
-| PB-13 | Flow | After Remarks, always open header terms (not in the flow today) | [ ] |
-| PB-14 | Shortcuts | Add Ctrl+Shift+C = copy bill, Ctrl+Shift+Enter = post | [ ] |
+| PB-01 | Layout | Show the header together with the lines grid; hide it once the header is complete (as now) | [x] |
+| PB-02 | Focus | Switching document tabs loses focus: go back to the last focused field, or to the start field | [x] |
+| PB-03 | Challan | Challan field shows the challan number only; picking it opens a dialog of challans still to be billed | [x] |
+| PB-04 | Numbering | Invoice Number: no "(next number)" placeholder; show the actual next number, read-only, when the series is auto | [x] |
+| PB-05 | Dates | Every date field: use a dot (`.`) separator, always visible while typing; remove the AD/BS footer | [x] |
+| PB-06 | Party | Vendor picker: no visible code, no customers, no extra field choices; list vendor parties and cash/bank parties only | [x] |
+| PB-07 | Lines | ~~Add an HSN column to the lines grid~~ (dropped by owner 2026-11-30) | — |
+| PB-08 | Pickers | Remove the visible code from every picker; codes stay searchable only | [x] |
+| PB-09 | Terms | If there are no terms, hide the term fields in both the header and the lines | [x] |
+| PB-10 | Context | Purchase context ledger should open in a separate peek tab, like the calculator | [x] |
+| PB-11 | Shortcuts | Only Alt+Shift+H and Alt+Shift+S work; fix Alt+Shift+V / L / G / T | [x] |
+| PB-12 | Remarks | Shift+Enter adds a new line in Remarks; Enter moves on in the flow | [x] |
+| PB-13 | Flow | After Remarks, always open header terms (not in the flow today) | [x] |
+| PB-14 | Shortcuts | Add Ctrl+Shift+C = copy bill, Ctrl+Shift+Enter = post | [x] |
 
 ---
 
@@ -91,4 +91,16 @@
 ## Done log
 | Date | Item | Commit | Note |
 |---|---|---|---|
-| | | | |
+| 2026-11-30 | PB-01 | (this patch) | Lines grid always on screen under the header; header still collapses once complete (Alt+Shift+H toggles) |
+| 2026-11-30 | PB-02 | (this patch) | Workspace remembers the focused field per tab and puts the cursor back; otherwise the first header field |
+| 2026-11-30 | PB-03 | (this patch) | `ChallanPicker.tsx`: field shows number only; dialog of confirmed challans with quantity left to bill (server list now returns `billedQty`) |
+| 2026-11-30 | PB-04 | (this patch) | New `GET /api/number-series/legacy-next`; series preview or old numbering shown read-only; "(next number)" removed everywhere |
+| 2026-11-30 | PB-05 | (this patch) | `DateInput`: `YYYY.MM.DD` mask with dots typed in automatically; AD/BS footer removed; bill list and reversal dialogs too |
+| 2026-11-30 | PB-06 | (this patch) | Vendor list = Vendor, Both and cash/bank ledgers only; Sub Ledger hidden unless the vendor uses one; vendor panel "Code" row removed |
+| 2026-11-30 | PB-07 | — | Dropped by owner |
+| 2026-11-30 | PB-08 | (this patch) | Every picker input shows the name only; codes stay in the dropdown list and in search (units keep their code) |
+| 2026-11-30 | PB-09 | (this patch) | No productwise terms → line Term/Basic Amount columns hidden; no header terms → footer Net terms and Alt+Shift+T hidden |
+| 2026-11-30 | PB-10 | (this patch) | Vendor ledger is a floating peek window (Alt+Shift+G / Ledger button; Esc or × closes and restores focus) |
+| 2026-11-30 | PB-11 | (this patch) | V jumped to Challan (selector matched any combobox); L and G had nothing to act on before the header was done. Keys now read layout-independently. Note: on Windows Chrome, Alt+Shift+T may be taken by the browser (toolbar focus) |
+| 2026-11-30 | PB-12/13 | (this patch) | Remarks: Shift+Enter new line; Enter opens header terms (when any exist); applying them lands on Save |
+| 2026-11-30 | PB-14 | (this patch) | Ctrl+Shift+C copies a saved bill into a new draft; Ctrl+Shift+Enter posts (while entering it saves first, then asks to post) |

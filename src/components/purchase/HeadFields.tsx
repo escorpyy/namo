@@ -16,7 +16,11 @@ export type VendorChange = { vendorGLId?: string; subLedgerId?: string; agentId?
 // The vendor ledger the bill is from, with the pick-lists the three pickers below need.
 export function useVendorOptions(lookups: PLookups, vendorGLId: string) {
   const vendor = lookups.vendors.find((v) => String(v.id) === vendorGLId);
-  const vendors = useMemo<ReferenceOption[]>(() => lookups.vendors.map((v) => ({ value: String(v.id), label: `${v.code} — ${v.name}`, code: v.code, name: v.name, detail: v.requiresSubLedger ? "Requires sub ledger" : "Vendor ledger", isActive: v.isActive })), [lookups.vendors]);
+  // Only parties a purchase can be from: vendor and "both" parties, and cash / bank (a cash purchase). Customers and other ledgers stay out;
+  // a ledger already on the document is kept so an older bill still shows it. Lookups without glType (older server) list everything.
+  const vendors = useMemo<ReferenceOption[]>(() => lookups.vendors
+    .filter((v) => String(v.id) === vendorGLId || v.glType === undefined || v.glType === "VENDOR" || v.glType === "BOTH" || v.isCashOrBank)
+    .map((v) => ({ value: String(v.id), label: `${v.code} — ${v.name}`, code: v.code, name: v.name, detail: v.isCashOrBank ? "Cash / bank" : v.glType === "BOTH" ? "Vendor and customer" : "Vendor", isActive: v.isActive })), [lookups.vendors, vendorGLId]);
   const subs = useMemo<ReferenceOption[]>(() => lookups.subLedgers.filter((s) => String(s.generalLedgerId) === vendorGLId).map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}`, code: s.code, name: s.name, detail: vendor?.name ? `For ${vendor.name}` : "Sub ledger", isActive: s.isActive })), [lookups.subLedgers, vendorGLId, vendor?.name]);
   const agents = useMemo<ReferenceOption[]>(() => lookups.agents.map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, code: a.code, name: a.name, isActive: a.isActive })), [lookups.agents]);
   return { vendor, vendors, subs, agents };
@@ -27,7 +31,7 @@ export function VendorPicker({ vendors, vendorGLId, onChange, readOnly, error, l
   vendors: ReferenceOption[]; vendorGLId: string; onChange: (p: VendorChange) => void; readOnly: boolean; error?: string; lockVendor?: boolean; contextKey: string;
 }) {
   return (
-    <MasterReferencePicker fieldName="vendorGLId" label="Vendor ledger" scopeKey="vendor-ledgers" contextKey={contextKey} placeholder="Choose vendor ledger…" required value={vendorGLId} hasError={!!error} options={vendors} disabled={readOnly || lockVendor} createMaster={VENDOR_PARTY}
+    <MasterReferencePicker fieldName="vendorGLId" label="Vendor" scopeKey="vendor-ledgers" contextKey={contextKey} placeholder="Choose vendor or cash / bank…" required value={vendorGLId} hasError={!!error} options={vendors} disabled={readOnly || lockVendor} createMaster={VENDOR_PARTY}
       onChange={(v) => onChange({ vendorGLId: v, subLedgerId: "" })} onCommit={(el, dir) => focusStep(el, dir)} />
   );
 }

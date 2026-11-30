@@ -19,7 +19,7 @@ import type { DocSnapshot } from "./useDocScreen";
 
 interface EntryTab { id: number; docId: number | null; title: string; dirty: boolean; state: string | null; initialForm?: BForm; fromChallan: { id: number; n: number } | null }
 type Active = "list" | number;
-interface TabSnap { hook: MutableRefObject<DocSnapshot<BForm> | null> }
+interface TabSnap { hook: MutableRefObject<DocSnapshot<BForm> | null>; focus: string | null }
 
 const LIST_HINTS = ["F3: New bill", "Enter: Open", "Del: Delete draft", "/: Search", "Alt+, Alt+.: Tabs", "F1: Help"];
 const LIST_HELP: [string, string][] = [
@@ -87,7 +87,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   const snaps = useRef(new Map<number, TabSnap>());
   const snapOf = (id: number): TabSnap => {
     let s = snaps.current.get(id);
-    if (!s) { s = { hook: { current: null } }; snaps.current.set(id, s); }
+    if (!s) { s = { hook: { current: null }, focus: null }; snaps.current.set(id, s); }
     return s;
   };
 
@@ -136,6 +136,44 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     addTab({ docId: null, fromChallan: p.fromChallan });
   }, [p.fromChallan, addTab]);
 
+  // ---- focus per tab: a tab that comes back puts the cursor where it was left, or on its start field ----
+  // Only the open tab is mounted, so the field is remembered by its data-field / data-nav name and found again after the tab renders.
+  const keyOf = (el: Element | null) => {
+    const f = el?.closest?.("[data-field], [data-nav]");
+    if (!f || !f.closest("[data-purchase-document]")) return null;
+    const field = f.getAttribute("data-field");
+    if (field) return `[data-field="${CSS.escape(field)}"]`;
+    const nav = f.getAttribute("data-nav");
+    return nav ? `[data-nav="${CSS.escape(nav)}"]` : null;
+  };
+  const rememberFocus = (e: React.FocusEvent) => {
+    const id = activeRef.current;
+    if (typeof id !== "number") return;
+    const key = keyOf(e.target as Element);
+    if (key) snapOf(id).focus = key;
+  };
+  useEffect(() => {
+    if (typeof active !== "number") return;
+    const remembered = snaps.current.get(active)?.focus ?? null;
+    const usable = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-purchase-document] ${sel}`))
+      .find((el) => !(el as HTMLInputElement).disabled && el.getClientRects().length > 0);
+    const START = ['[data-bill-header-field] [data-field]', '[data-field="L.0.p"]', "footer [data-nav]"];
+    let tries = 0, timer = 0;
+    // the tab loads its document first; keep looking for a short while, and leave it alone once the person has moved the cursor
+    const attempt = () => {
+      const el = remembered ? usable(remembered) : undefined;
+      if (el) { el.focus(); return; }
+      if (remembered && ++tries <= 10) { timer = window.setTimeout(attempt, 60); return; }
+      // nothing remembered (or it is gone): the start field, unless the tab already put the cursor somewhere itself
+      if (document.activeElement?.closest?.("[data-purchase-document]")) return;
+      const start = START.map(usable).find(Boolean);
+      if (start) start.focus();
+      else if (++tries <= 10) timer = window.setTimeout(attempt, 60);
+    };
+    timer = window.setTimeout(attempt, 30);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+
   // the app asks before switching screen / company / branch / year: tell it whether any tab has unsaved work
   const anyDirty = tabs.some((t) => t.dirty);
   useEffect(() => { p.dirtyRef.current = anyDirty; });
@@ -179,7 +217,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   const mountedAt = useMemo(() => Date.now(), [active]);
   const note = p.externalMessage && p.externalMessage.n >= mountedAt ? p.externalMessage : null;
   const calendar = p.calendar;
-  const dateText = (v: unknown) => { const s = String(v ?? "").slice(0, 10); return calendar === "BS" ? (adToBs(s) ?? s) : s; };
+  const dateText = (v: unknown) => { const s = String(v ?? "").slice(0, 10); return (calendar === "BS" ? (adToBs(s) ?? s) : s).replace(/-/g, "."); };
   const activeTab = typeof active === "number" ? tabs.find((t) => t.id === active) : undefined;
 
   const COLS = "grid-cols-[116px_108px_minmax(180px,2fr)_minmax(120px,1fr)_84px_112px_132px]";
@@ -194,8 +232,10 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <PurchaseBillEntry key={activeTab.id} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm} fromChallan={activeTab.fromChallan}
-            hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} />
+          <div className="contents" onFocus={rememberFocus}>
+            <PurchaseBillEntry key={activeTab.id} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm} fromChallan={activeTab.fromChallan}
+              hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} />
+          </div>
         ) : (
           <section data-purchase-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

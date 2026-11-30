@@ -81,6 +81,8 @@ export const numberSeriesApi = {
     req<SeriesRow>(id ? `/api/number-series/${id}` : `/api/number-series`, { method: id ? "PUT" : "POST", body: JSON.stringify({ companyId, userId, ...v }) }),
   available: (companyId: number, documentType: string, branchId: number, fiscalYear: string, userId?: number) =>
     req<AvailableSeries[]>(`/api/number-series/available?companyId=${companyId}&documentType=${documentType}&branchId=${branchId}&fiscalYear=${encodeURIComponent(fiscalYear)}${userId ? `&userId=${userId}` : ""}`),
+  legacyNext: (documentType: string, branchId: number, fiscalYear: string) =>
+    req<{ next: string }>(`/api/number-series/legacy-next?documentType=${encodeURIComponent(documentType)}&branchId=${branchId}&fiscalYear=${encodeURIComponent(fiscalYear)}`),
   check: (documentType: string, branchId: number, fiscalYear: string, number: string) =>
     req<NumberAvailability>(`/api/number-series/check?documentType=${encodeURIComponent(documentType)}&branchId=${branchId}&fiscalYear=${encodeURIComponent(fiscalYear)}&number=${encodeURIComponent(number)}`),
 };
@@ -181,7 +183,7 @@ export const soApi = {
 // ---- Purchase documents (Order -> Challan -> Bill): /api/purchase ----
 export type PurchaseKind = "orders" | "challans" | "bills";
 export interface PLookups {
-  vendors: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean; paymentTermDays: number | null; creditLimit?: string | null }[];
+  vendors: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean; paymentTermDays: number | null; creditLimit?: string | null; glType?: string; isCashOrBank?: boolean }[];
   subLedgers: { id: number; code: string; name: string; generalLedgerId: number | null; isActive: boolean }[];
   agents: { id: number; code: string; name: string; isActive: boolean }[];
   locations: { id: number; code: string; name: string; isActive: boolean }[];

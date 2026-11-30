@@ -33,7 +33,7 @@ export function AssessmentSummary({ assessmentNumber, date, billLabel, reference
   return (
     <div>
       <dl>
-        <Row label="Assessment no"><span className="font-mono">{assessmentNumber || "(next number)"}</span></Row>
+        <Row label="Assessment no"><span className="font-mono">{assessmentNumber || "—"}</span></Row>
         <Row label={`Assessment date (${calendar})`}>{shown}</Row>
         <Row label="Goods bill">{billLabel}</Row>
         <Row label={isImport ? "Customs / reference" : "Reference no"}>{referenceNo}</Row>

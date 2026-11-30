@@ -15,7 +15,7 @@ import { TermsGrid } from "./TermsGrid";
 // Every active term of the scope is listed, the ones not on the document yet at zero; Apply keeps only those with a value (a mandatory term stays).
 // It uses the same exact engine as the server for its live amounts, and hands the keyboard back to where it came from.
 
-export type TermScope = { scope: "header" } | { scope: "line"; lineNumber: number; lineIndex: number; continueAfterApply?: () => void };
+export type TermScope = { scope: "header"; continueAfterApply?: () => void } | { scope: "line"; lineNumber: number; lineIndex: number; continueAfterApply?: () => void };
 type Errs = Record<string, string | undefined>;
 
 const shown = (v: string) => (v === "" ? "—" : v.startsWith("-") ? `− ${money(v.slice(1))}` : money(v));
@@ -68,7 +68,7 @@ export function useTermsDialog(o: Opts) {
     window.requestAnimationFrame(() => {
       const target = prev?.scope === "line" ? document.querySelector<HTMLElement>(`[data-nav="line-terms-${prev.lineIndex}"]`) : document.querySelector<HTMLElement>('[data-nav="header-terms"]');
       if (continueAfterApply) {
-        if (prev?.scope === "line" && prev.continueAfterApply) { prev.continueAfterApply(); return; }
+        if (prev?.continueAfterApply) { prev.continueAfterApply(); return; }
         if (target && focusStep(target, 1)) return;
       }
       target?.focus();

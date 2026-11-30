@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import * as S from "../db/schema";
 import { availableSeries, listSeries, saveSeries } from "../services/numberSeriesAdmin";
-import { numberAvailability } from "../services/numberSeries";
+import { DOC_TABLE, numberAvailability } from "../services/numberSeries";
+import { nextNumber } from "../services/purchase/common";
+import { documentType as docTypeOf, type DocumentType } from "../../shared/numberSeries";
 import { HttpError, wrap } from "./_util";
 
 // Number series (shared/numberSeries.ts). Like every route, the company and user come from the request (no login yet, ERP-002).
@@ -36,6 +38,17 @@ numberSeriesRouter.get("/available", wrap(async (req, res) => {
   const fy = q(req.query.fiscalYear);
   if (!fy || fy.length > 15) throw new HttpError(400, "fiscalYear is required.", "fiscalYear");
   res.json(await availableSeries(whole(q(req.query.companyId), "companyId"), q(req.query.documentType) ?? "", await actor(q(req.query.userId)), whole(q(req.query.branchId), "branchId"), fy));
+}));
+
+// The number a document gets when no series is set up (the old highest + 1). Shown read-only on a new document; nothing is reserved,
+// so a concurrent save can still take it and the saved document then shows the number it really got.
+numberSeriesRouter.get("/legacy-next", wrap(async (req, res) => {
+  const fy = q(req.query.fiscalYear), type = q(req.query.documentType) ?? "";
+  if (!fy || fy.length > 15) throw new HttpError(400, "fiscalYear is required.", "fiscalYear");
+  if (!docTypeOf(type) || !DOC_TABLE[type as DocumentType]) throw new HttpError(400, "Unknown kind of document.", "documentType");
+  const { table, col } = DOC_TABLE[type as DocumentType];
+  const branchId = whole(q(req.query.branchId), "branchId");
+  res.json({ next: await db.transaction((tx) => nextNumber(tx, table, col, branchId, fy)) });
 }));
 
 // Live check for a manually typed document number. This never consumes a counter;

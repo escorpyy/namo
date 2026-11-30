@@ -73,7 +73,7 @@ export function Dialog({ spec, onClose }: { spec: DialogSpec; onClose: () => voi
     openStack.push(id);
 
     const focusInitial = () => {
-      (root.querySelector<HTMLElement>("[data-af]") ?? root.querySelector<HTMLElement>('[data-kind="primary"], [data-kind="danger"]') ?? root.querySelector<HTMLElement>("button"))?.focus();
+      (root.querySelector<HTMLElement>("[data-af] input") ?? root.querySelector<HTMLElement>("[data-af]") ?? root.querySelector<HTMLElement>('[data-kind="primary"], [data-kind="danger"]') ?? root.querySelector<HTMLElement>("button"))?.focus();
     };
     focusInitial();
 
