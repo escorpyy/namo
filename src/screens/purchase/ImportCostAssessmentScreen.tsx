@@ -53,7 +53,7 @@ type Doc = Record<string, any> & { id: number; isPosted: boolean; state: string;
 export type ImportOption = Record<string, any> & { id: number; invoiceNumber: string; invoiceDate: string };
 export type Stage = "header" | "work";
 // What a tab keeps of its assessment so it can be put back when the user returns to it (the workspace shows one entry at a time).
-export interface AssessmentSnapshot { doc: Doc | null; form: Form; editing: boolean; preview: ImportAssessmentPreview | null; stage: Stage; baseSig: string; message: string }
+export interface AssessmentSnapshot { doc: Doc | null; form: Form; editing: boolean; preview: ImportAssessmentPreview | null; stage: Stage; workTab?: WorkTab; baseSig: string; message: string }
 
 // One assessment, open in one tab of the cost assessment workspace. The workspace owns the lookups, the goods bills and the list.
 export interface AssessmentEntryProps extends PurchaseScreenProps {
@@ -106,7 +106,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const [form, setForm] = useState<Form | null>(restored.current?.form ?? first.current);
   const [editing, setEditing] = useState(restored.current?.editing ?? !p.docId);
   const [stage, setStage] = useState<Stage>(restored.current?.stage ?? (p.docId ? "work" : "header"));
-  const [workTab, setWorkTab] = useState<WorkTab>("charges");
+  const [workTab, setWorkTab] = useState<WorkTab>(restored.current?.workTab ?? "charges");
   const [preview, setPreview] = useState<ImportAssessmentPreview | null>(restored.current?.preview ?? null);
   const [previewError, setPreviewError] = useState("");
   const [previewPending, setPreviewPending] = useState(false);
@@ -140,7 +140,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
 
   // what the workspace and the next visit to this tab need to know
   useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.assessmentNumber) : "New assessment", dirty, docId: doc?.id ?? null }); }, [doc?.assessmentNumber, doc?.id, dirty, p.tabId]);
-  useEffect(() => { if (form) p.snapRef.current = { doc, form, editing, preview, stage, baseSig: baseSig.current, message }; });
+  useEffect(() => { if (form) p.snapRef.current = { doc, form, editing, preview, stage, workTab, baseSig: baseSig.current, message }; });
   useEffect(() => {
     p.setStatus({
       mode: editing ? doc ? "edit" : "new" : "view", count: p.assessments.length, shown: p.assessments.length, message, kind: "info",

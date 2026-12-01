@@ -8,6 +8,7 @@ import { ContextChips, Pill, money } from "../../components/purchase/Bits";
 import { EmptyList, WorkspaceTabs } from "../../components/purchase/WorkspaceTabs";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
 import { useOnMasterChanged } from "../../lib/masterEvents";
+import { useWorkspaceFocus } from "../../lib/workspaceFocus";
 import { adToBs } from "../../lib/nepaliDate";
 import type { MsgKind } from "../../types";
 import JournalVoucherEntry, { J_OPTIONS, J_TONE } from "./JournalVoucherEntry";
@@ -81,6 +82,7 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const { activate, forget } = useWorkspaceFocus(active, setActive);
   const nextId = useRef(1);
   const snaps = useRef(new Map<number, TabSnap>());
   const snapOf = (id: number): TabSnap => {
@@ -92,14 +94,14 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
   const addTab = useCallback((t: Pick<EntryTab, "docId"> & Partial<Pick<EntryTab, "title" | "initialForm">>) => {
     const id = nextId.current++;
     setTabs((cur) => [...cur, { id, docId: t.docId, title: t.title ?? "New voucher", dirty: false, initialForm: t.initialForm }]);
-    setActive(id);
-  }, []);
+    activate(id);
+  }, [activate]);
   const openNew = useCallback((prefill?: JForm) => addTab({ docId: null, initialForm: prefill }), [addTab]);
   const openDocId = useCallback((id: number, title = "Voucher") => {
     const open = tabsRef.current.find((t) => t.docId === id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: id, title });
-  }, [addTab]);
+  }, [activate, addTab]);
   useOpenRequest(p.openRequest, (id) => openDocId(id));
   const closeTab = useCallback(async (id: number, force = false) => {
     if (!force && tabsRef.current.find((t) => t.id === id)?.dirty
@@ -107,9 +109,10 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
     const list = tabsRef.current, at = list.findIndex((t) => t.id === id); // read again: the tabs may have changed while the question was open
     if (at < 0) return;
     snaps.current.delete(id);
+    forget(id);
     setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) setActive(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
-  }, [dlg]);
+    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+  }, [activate, dlg, forget]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null }) => {
     setTabs((cur) => {
       let changed = false;
@@ -142,7 +145,7 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
         e.preventDefault();
         const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
         const at = order.indexOf(activeRef.current);
-        setActive(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -155,7 +158,7 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeTab, openNew, help]);
+  }, [activate, closeTab, openNew, help]);
 
   // status bar while the list is open (a bill tab sets its own)
   useEffect(() => {
@@ -173,8 +176,8 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel="Journal voucher tabs" listLabel="Voucher list" listCount={total} active={active} onList={() => setActive("list")}
-        tabs={tabs} onSelect={setActive} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New voucher in a new tab (F3)" />
+      <WorkspaceTabs ariaLabel="Journal voucher tabs" listLabel="Voucher list" listCount={total} active={active} onList={() => activate("list")}
+        tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New voucher in a new tab (F3)" />
 
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>

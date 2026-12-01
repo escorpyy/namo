@@ -6,6 +6,7 @@ import { useDialog } from "../../components/Dialog";
 import { ContextChips, Pill, money } from "../../components/purchase/Bits";
 import { EmptyList, WorkspaceTabs } from "../../components/purchase/WorkspaceTabs";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
+import { useWorkspaceFocus } from "../../lib/workspaceFocus";
 import { adToBs } from "../../lib/nepaliDate";
 import ImportCostAssessmentEntry, { type AssessmentSnapshot, type Form, type ImportOption } from "./ImportCostAssessmentScreen";
 import type { PurchaseScreenProps } from "./PurchaseOrderScreen";
@@ -74,6 +75,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
   // ---- tabs ----
   const [tabs, setTabs] = useState<EntryTab[]>([]);
   const [active, setActive] = useState<Active>("list");
+  const { activate, forget } = useWorkspaceFocus(active, setActive);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
 
   // Delete on a highlighted row: only a draft can go, it must not be open in a tab, and the person is asked first.
@@ -96,17 +98,17 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
   const addTab = useCallback((t: Pick<EntryTab, "docId"> & Partial<Pick<EntryTab, "title" | "initialForm">>) => {
     const id = nextId.current++;
     setTabs((cur) => [...cur, { id, docId: t.docId, title: t.title ?? "New assessment", dirty: false, initialForm: t.initialForm }]);
-    setActive(id);
-  }, []);
+    activate(id);
+  }, [activate]);
   const openNew = useCallback((prefill?: Form) => addTab({ docId: null, initialForm: prefill }), [addTab]);
   const openDoc = useCallback((row: Row) => {
     const open = tabsRef.current.find((t) => t.docId === row.id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: row.id, title: String(row.assessmentNumber) });
-  }, [addTab]);
+  }, [activate, addTab]);
   useOpenRequest(p.openRequest, (id) => {
     const open = tabsRef.current.find((t) => t.docId === id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: id, title: "Assessment" });
   });
   const closeTab = useCallback(async (id: number, force = false) => {
@@ -115,9 +117,10 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     const list = tabsRef.current, at = list.findIndex((t) => t.id === id); // read again: the tabs may have changed while the question was open
     if (at < 0) return;
     snaps.current.delete(id);
+    forget(id);
     setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) setActive(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
-  }, [dlg]);
+    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+  }, [activate, dlg, forget]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null }) => {
     setTabs((cur) => {
       let changed = false;
@@ -152,7 +155,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
         e.preventDefault();
         const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
         const at = order.indexOf(activeRef.current);
-        setActive(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -165,7 +168,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeTab, openNew]);
+  }, [activate, closeTab, openNew]);
 
   useEffect(() => {
     if (active === "list") p.setStatus({ mode: "view", count: all.length, shown: rows.length, message: msg.text, kind: msg.kind, hints: LIST_HINTS });
@@ -177,8 +180,8 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel="Cost assessment tabs" listLabel="Assessments" listCount={all.length} active={active} onList={() => setActive("list")}
-        tabs={tabs} onSelect={setActive} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New assessment in a new tab (F3)" />
+      <WorkspaceTabs ariaLabel="Cost assessment tabs" listLabel="Assessments" listCount={all.length} active={active} onList={() => activate("list")}
+        tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New assessment in a new tab (F3)" />
 
       {loadError ? <p className="p-4 text-red-700">{loadError}</p>
         : !lookups ? <p className="p-4 text-slate-500">Loading…</p>

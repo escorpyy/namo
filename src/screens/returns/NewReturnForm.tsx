@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { purchaseApi, returnsApi, type PDoc, type PLookups, type ReturnDocumentRow } from "../../api";
 import { Combobox } from "../../components/Combobox";
@@ -7,11 +7,20 @@ import { money } from "../../components/purchase/Bits";
 import { useDialog } from "../../components/Dialog";
 import { defaultDate, trimDec } from "../../lib/purchaseForm";
 import { useEntryControl } from "../../lib/useEntryControl";
-import { returnLookups, returnWords, shownDate, type ReturnsProps } from "./returnCommon";
+import { returnWords, shownDate, type ReturnsProps } from "./returnCommon";
 
 type BillLine = { id: number; lineNumber: number; label: string; unit: string; qty: string; returnableQty: string; rate: string };
-type FreeLine = { key: number; productId: string; qty: string; rate: string; locationId: string; batchNo: string; expiryDate: string };
-type Term = { on: boolean; value: string };
+export type FreeLine = { key: number; productId: string; qty: string; rate: string; locationId: string; batchNo: string; expiryDate: string };
+export type Term = { on: boolean; value: string };
+export interface ReturnFormSnapshot {
+  mode: "BILL" | "FREE"; partyId: string; subLedgerId: string; date: string; reason: string; noteNo: string; referenceNo: string; referenceDate: string;
+  billId: string; qtys: Record<number, string>; lines: FreeLine[]; terms: Record<number, Term>; defaultsReady: boolean; invoiceLoaded: boolean; dirty: boolean;
+}
+interface NewReturnFormProps extends ReturnsProps {
+  tabId: number; invoiceId?: number; lookups: PLookups; snapRef: MutableRefObject<ReturnFormSnapshot | null>;
+  onMeta: (tabId: number, meta: { title: string; dirty: boolean }) => void;
+  onPosted: (message: string, noteId?: number) => void;
+}
 
 let nextKey = 1;
 const blank = (): FreeLine => ({ key: nextKey++, productId: "", qty: "", rate: "", locationId: "", batchNo: "", expiryDate: "" });
@@ -19,47 +28,48 @@ const blank = (): FreeLine => ({ key: nextKey++, productId: "", qty: "", rate: "
 // A new return, in one of two ways:
 //   against a bill  : pick the party and the bill, type how much of each line comes back; rates and charges follow the bill
 //   without a bill  : very old goods, or goods from before this system; type the items, rates and charges yourself
-export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; onPosted: (message: string, noteId?: number) => void }) {
+export default function NewReturnForm(p: NewReturnFormProps) {
   const w = returnWords(p.kind), dlg = useDialog(), sales = p.kind === "SALES";
   const ec = useEntryControl(p.companyId, sales ? "SALES_RETURN" : "PURCHASE_RETURN");
   const a = sales ? "an invoice" : "a bill";
   const noteField = ec(sales ? "creditNoteNo" : "debitNoteNo"), reasonField = ec("reason");
-  const [lk, setLk] = useState<PLookups | null>(null);
-  const [mode, setMode] = useState<"BILL" | "FREE">("BILL");
-  const [partyId, setPartyId] = useState("");
-  const [subLedgerId, setSubLedgerId] = useState("");
-  const [date, setDate] = useState(() => defaultDate(undefined));
-  const [reason, setReason] = useState("");
-  const [noteNo, setNoteNo] = useState("");
-  const [referenceNo, setReferenceNo] = useState("");
-  const [referenceDate, setReferenceDate] = useState("");
+  const restored = useRef(p.snapRef.current);
+  const lk = p.lookups;
+  const [mode, setMode] = useState<"BILL" | "FREE">(restored.current?.mode ?? "BILL");
+  const [partyId, setPartyId] = useState(restored.current?.partyId ?? "");
+  const [subLedgerId, setSubLedgerId] = useState(restored.current?.subLedgerId ?? "");
+  const [date, setDate] = useState(restored.current?.date ?? defaultDate(undefined));
+  const [reason, setReason] = useState(restored.current?.reason ?? "");
+  const [noteNo, setNoteNo] = useState(restored.current?.noteNo ?? "");
+  const [referenceNo, setReferenceNo] = useState(restored.current?.referenceNo ?? "");
+  const [referenceDate, setReferenceDate] = useState(restored.current?.referenceDate ?? "");
   const [documents, setDocuments] = useState<ReturnDocumentRow[]>([]);
-  const [billId, setBillId] = useState("");
+  const [billId, setBillId] = useState(restored.current?.billId ?? "");
   const [billLines, setBillLines] = useState<BillLine[]>([]);
-  const [qtys, setQtys] = useState<Record<number, string>>({});
-  const [lines, setLines] = useState<FreeLine[]>(() => [blank()]);
-  const [terms, setTerms] = useState<Record<number, Term>>({});
+  const [qtys, setQtys] = useState<Record<number, string>>(restored.current?.qtys ?? {});
+  const [lines, setLines] = useState<FreeLine[]>(() => restored.current?.lines ?? [blank()]);
+  const [terms, setTerms] = useState<Record<number, Term>>(restored.current?.terms ?? {});
+  const [defaultsReady, setDefaultsReady] = useState(restored.current?.defaultsReady ?? false);
+  const [invoiceLoaded, setInvoiceLoaded] = useState(restored.current?.invoiceLoaded ?? !p.invoiceId);
+  const [userDirty, setUserDirty] = useState(restored.current?.dirty ?? false);
   const [busy, setBusy] = useState(false);
 
   const fail = (e: unknown) => void dlg.error((e as Error).message);
   useEffect(() => {
-    let live = true;
-    returnLookups(p.kind, p.companyId, p.branchId, p.userId).then((l) => {
-      if (!live) return;
-      setLk(l);
-      setDate(defaultDate(l.fiscalYears.find((y) => y.code === p.fyCode)));
-      setTerms(Object.fromEntries(l.terms.filter((t) => t.isMandatory).map((t) => [t.id, { on: true, value: trimDec(t.defaultValue) }])));
-    }).catch(fail);
-    return () => { live = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.kind, p.companyId, p.branchId, p.userId, p.fyCode]);
+    if (restored.current?.defaultsReady) return;
+    setDate(defaultDate(lk.fiscalYears.find((y) => y.code === p.fyCode)));
+    setTerms(Object.fromEntries(lk.terms.filter((t) => t.isMandatory).map((t) => [t.id, { on: true, value: trimDec(t.defaultValue) }])));
+    setDefaultsReady(true);
+  }, [lk, p.fyCode]);
 
   // opened from "Return goods" on an invoice: the customer and the invoice are already known
   useEffect(() => {
-    if (!p.invoiceId) return;
-    returnsApi.invoice(p.invoiceId, p.companyId).then((inv) => { setPartyId(String(inv.partyGLId)); setBillId(String(inv.id)); }).catch(fail);
+    if (!p.invoiceId || invoiceLoaded) return;
+    let live = true;
+    returnsApi.invoice(p.invoiceId, p.companyId).then((inv) => { if (live) { setPartyId(String(inv.partyGLId)); setBillId(String(inv.id)); setInvoiceLoaded(true); } }).catch((e) => { if (live) fail(e); });
+    return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.invoiceId, p.companyId]);
+  }, [p.invoiceId, p.companyId, invoiceLoaded]);
 
   useEffect(() => {
     setDocuments([]);
@@ -71,7 +81,7 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
   }, [partyId, mode, p.companyId, p.branchId, p.kind]);
 
   useEffect(() => {
-    setBillLines([]); setQtys({});
+    setBillLines([]);
     if (!billId || !lk) return;
     let live = true;
     const read: Promise<BillLine[]> = sales
@@ -82,17 +92,18 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billId, lk, p.companyId, sales]);
 
-  const dirty = !!(billId && Object.values(qtys).some(Boolean)) || lines.some((l) => l.productId || l.qty) || !!reason || !!referenceNo;
-  useEffect(() => { p.dirtyRef.current = dirty; }, [dirty, p.dirtyRef]);
-  useEffect(() => () => { p.dirtyRef.current = false; }, [p.dirtyRef]);
+  const dirty = userDirty || (!!(billId && Object.values(qtys).some(Boolean)) || lines.some((l) => l.productId || l.qty) || !!reason || !!referenceNo);
+  useEffect(() => {
+    p.snapRef.current = { mode, partyId, subLedgerId, date, reason, noteNo, referenceNo, referenceDate, billId, qtys, lines, terms, defaultsReady, invoiceLoaded, dirty };
+  }, [mode, partyId, subLedgerId, date, reason, noteNo, referenceNo, referenceDate, billId, qtys, lines, terms, defaultsReady, invoiceLoaded, dirty, p.snapRef]);
+  useEffect(() => { p.onMeta(p.tabId, { title: "New return", dirty }); }, [dirty, p.tabId, p.onMeta]);
   useEffect(() => {
     p.setStatus({ mode: "new", count: 0, shown: 0, message: `New ${w.title.toLowerCase()}: the goods ${w.goods} when it is posted.`, kind: "info", hints: [] });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const products = useMemo(() => (lk?.products ?? []).filter((x) => x.isActive && (x.type === "STOCK" || x.type === "NON_STOCK")), [lk]);
-  const usableTerms = useMemo(() => (lk?.terms ?? []).filter((t) => t.isActive && !t.isProductwise && t.category !== "COSTING").sort((a, b) => a.sequence - b.sequence), [lk]);
-  if (!lk) return <p className="mt-4 text-[13px] text-slate-500">Loading…</p>;
+  const products = useMemo(() => lk.products.filter((x) => x.isActive && (x.type === "STOCK" || x.type === "NON_STOCK")), [lk]);
+  const usableTerms = useMemo(() => lk.terms.filter((t) => t.isActive && !t.isProductwise && t.category !== "COSTING").sort((a, b) => a.sequence - b.sequence), [lk]);
 
   const party = lk.vendors.find((v) => String(v.id) === partyId);
   const subs = lk.subLedgers.filter((s) => String(s.generalLedgerId) === partyId && s.isActive);
@@ -148,25 +159,25 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
   const label = "block text-[12px] text-slate-600";
   const noop = () => {};
   return (
-    <div className="mt-3 rounded border border-slate-300 bg-white p-4 text-[13px]">
+    <div data-zone="form" onChangeCapture={() => setUserDirty(true)} className="mt-3 rounded border border-slate-300 bg-white p-4 text-[13px]">
       <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="How the return is made">
         {([["BILL", `Against ${a}`], ["FREE", `Without ${a} (very old or legacy goods)`]] as const).map(([value, text]) => (
-          <label key={value} className="flex items-center gap-1.5 font-medium"><input type="radio" name="returnMode" checked={mode === value} onChange={() => { setMode(value); setBillId(""); }} /> {text}</label>
+          <label key={value} className="flex items-center gap-1.5 font-medium"><input type="radio" name="returnMode" checked={mode === value} onChange={() => { setMode(value); setBillId(""); setQtys({}); }} /> {text}</label>
         ))}
       </div>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className={label}>{w.party} *<Combobox fieldName="party" required value={partyId} onChange={(v) => { if (v !== partyId) { setPartyId(v); setSubLedgerId(""); setBillId(""); } }} options={lk.vendors.filter((v) => v.isActive).map((v) => ({ value: String(v.id), label: `${v.name} (${v.code})` }))} placeholder={`Choose ${w.party.toLowerCase()}`} /></div>
+        <div className={label}>{w.party} *<Combobox fieldName="party" required value={partyId} onChange={(v) => { if (v !== partyId) { setPartyId(v); setSubLedgerId(""); setBillId(""); setQtys({}); } }} options={lk.vendors.filter((v) => v.isActive).map((v) => ({ value: String(v.id), label: `${v.name} (${v.code})` }))} placeholder={`Choose ${w.party.toLowerCase()}`} /></div>
         {mode === "BILL"
-          ? <div className={label}>{sales ? "Invoice" : "Bill"} *<Combobox fieldName="bill" required disabled={!partyId} value={billId} onChange={setBillId} options={documents.map((d) => ({ value: String(d.id), label: `${d.number} · ${shownDate(d.date, p.calendar)} · ${money(d.totalAmount)} · ${d.fiscalYear}` }))} placeholder={partyId && !documents.length ? `No ${w.bills} with goods to return` : `Choose ${w.bill}`} /></div>
+          ? <div className={label}>{sales ? "Invoice" : "Bill"} *<Combobox fieldName="bill" required disabled={!partyId} value={billId} onChange={(v) => { if (v !== billId) { setBillId(v); setQtys({}); } }} options={documents.map((d) => ({ value: String(d.id), label: `${d.number} · ${shownDate(d.date, p.calendar)} · ${money(d.totalAmount)} · ${d.fiscalYear}` }))} placeholder={partyId && !documents.length ? `No ${w.bills} with goods to return` : `Choose ${w.bill}`} /></div>
           : party?.requiresSubLedger
             ? <div className={label}>Sub-ledger *<Combobox fieldName="subLedger" required value={subLedgerId} onChange={setSubLedgerId} options={subs.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }))} /></div>
             : <div />}
         <label className={label}>Return date ({p.calendar}) *<DateInput fieldName="returnDate" value={date} onChange={setDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></label>
-        {mode === "FREE" && <label className={label}>Old bill no. (if known)<input className="fld" maxLength={40} value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>}
+        {mode === "FREE" && <label className={label}>Old bill no. (if known)<input data-field="return.referenceNo" className="fld" maxLength={40} value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>}
         {mode === "FREE" && <label className={label}>Old bill date ({p.calendar}, if known)<DateInput fieldName="referenceDate" value={referenceDate} onChange={setReferenceDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></label>}
-        {noteField.show && <label className={label}>{w.note}{noteField.mandatory ? " *" : ""}<input className="fld" maxLength={30} value={noteNo} onChange={(e) => setNoteNo(e.target.value)} /></label>}
-        {(reasonField.show || mode === "FREE") && <label className={`${label} sm:col-span-2`}>Reason{reasonField.mandatory || mode === "FREE" ? " *" : ""}<input className="fld" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
+        {noteField.show && <label className={label}>{w.note}{noteField.mandatory ? " *" : ""}<input data-field="return.noteNo" className="fld" maxLength={30} value={noteNo} onChange={(e) => setNoteNo(e.target.value)} /></label>}
+        {(reasonField.show || mode === "FREE") && <label className={`${label} sm:col-span-2`}>Reason{reasonField.mandatory || mode === "FREE" ? " *" : ""}<input data-field="return.reason" className="fld" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
       </div>
 
       {mode === "BILL" && billId && (
@@ -178,7 +189,7 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
                 <tr key={l.id}>
                   <td>{l.lineNumber}</td><td>{l.label}</td><td className="text-right tabular-nums">{money(l.rate)}</td>
                   <td className="text-right tabular-nums">{trimDec(l.qty)} {l.unit}</td><td className="text-right tabular-nums">{trimDec(l.returnableQty)}</td>
-                  <td className="text-right"><input className="fld w-28 text-right" inputMode="decimal" aria-label={`Return quantity, line ${l.lineNumber}`} value={qtys[l.id] ?? ""} onChange={(e) => setQtys((q) => ({ ...q, [l.id]: e.target.value }))} /></td>
+                  <td className="text-right"><input data-field={`return.billLines.${l.id}.qty`} className="fld w-28 text-right" inputMode="decimal" aria-label={`Return quantity, line ${l.lineNumber}`} value={qtys[l.id] ?? ""} onChange={(e) => setQtys((q) => ({ ...q, [l.id]: e.target.value }))} /></td>
                 </tr>
               ))}
             </tbody>
@@ -197,17 +208,17 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
                   <div className={`${label} min-w-[220px] flex-[2]`}>Item {i + 1}<Combobox fieldName={`product${i}`} value={l.productId} placeholder="Choose product"
                     onChange={(v) => { const x = products.find((q) => String(q.id) === v); const rate = sales ? x?.salesRate : x?.purchaseRate; setLine(l.key, { productId: v, rate: rate && Number(rate) ? trimDec(rate) : "", locationId: x?.defaultLocationId ? String(x.defaultLocationId) : "", batchNo: "", expiryDate: "" }); }}
                     options={products.map((x) => ({ value: String(x.id), label: `${x.description} (${x.code})` }))} /></div>
-                  <label className={`${label} w-24`}>Qty {lk.units.find((u) => u.id === product?.baseUnitId)?.code ?? ""}<input className="fld text-right" inputMode="decimal" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} /></label>
-                  <label className={`${label} w-28`}>Rate<input className="fld text-right" inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} /></label>
+                  <label className={`${label} w-24`}>Qty {lk.units.find((u) => u.id === product?.baseUnitId)?.code ?? ""}<input data-field={`return.freeLines.${i}.qty`} className="fld text-right" inputMode="decimal" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} /></label>
+                  <label className={`${label} w-28`}>Rate<input data-field={`return.freeLines.${i}.rate`} className="fld text-right" inputMode="decimal" value={l.rate} onChange={(e) => setLine(l.key, { rate: e.target.value })} /></label>
                   {product?.type === "STOCK" && lk.locations.length > 0 && <div className={`${label} w-40`}>Location<Combobox fieldName={`location${i}`} value={l.locationId} onChange={(v) => setLine(l.key, { locationId: v })} options={lk.locations.map((x) => ({ value: String(x.id), label: x.name }))} /></div>}
-                  {product?.tracksBatch && <label className={`${label} w-32`}>Batch *<input className="fld" maxLength={50} value={l.batchNo} onChange={(e) => setLine(l.key, { batchNo: e.target.value })} /></label>}
+                  {product?.tracksBatch && <label className={`${label} w-32`}>Batch *<input data-field={`return.freeLines.${i}.batchNo`} className="fld" maxLength={50} value={l.batchNo} onChange={(e) => setLine(l.key, { batchNo: e.target.value })} /></label>}
                   {product?.tracksExpiry && <label className={`${label} w-36`}>Expiry ({p.calendar}){sales ? " *" : ""}<DateInput fieldName={`expiry${i}`} value={l.expiryDate} onChange={(v) => setLine(l.key, { expiryDate: v })} calendar={p.calendar} hasError={false} onBlurField={noop} /></label>}
                   <button type="button" className="btn mt-4" aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 size={14} /></button>
                 </div>
               );
             })}
           </div>
-          <button type="button" className="btn mt-2" onClick={() => setLines((ls) => [...ls, blank()])}><Plus size={14} /> Add item</button>
+          <button type="button" className="btn mt-2" onClick={() => { setUserDirty(true); setLines((ls) => [...ls, blank()]); }}><Plus size={14} /> Add item</button>
           {usableTerms.length > 0 && (
             <fieldset className="mt-3">
               <legend className="text-[12px] font-semibold text-slate-600">Discount and VAT on the whole return (tick what applied on the old bill)</legend>
@@ -218,7 +229,7 @@ export default function NewReturnForm(p: ReturnsProps & { invoiceId?: number; on
                   return (
                     <div key={t.id} className="flex items-center gap-1.5">
                       <label className="flex items-center gap-1.5"><input type="checkbox" checked={state.on} disabled={t.isMandatory} onChange={(e) => set({ on: e.target.checked })} /> {t.name}</label>
-                      {t.category !== "ROUNDED" && <><input className="fld w-20 text-right" inputMode="decimal" aria-label={`${t.name} value`} disabled={!state.on || !t.isEditable} value={state.value} onChange={(e) => set({ value: e.target.value })} /><span className="text-slate-500">{t.defaultCalcType === "PERCENT" ? "%" : "amount"}</span></>}
+                      {t.category !== "ROUNDED" && <><input data-field={`return.terms.${t.id}.value`} className="fld w-20 text-right" inputMode="decimal" aria-label={`${t.name} value`} disabled={!state.on || !t.isEditable} value={state.value} onChange={(e) => set({ value: e.target.value })} /><span className="text-slate-500">{t.defaultCalcType === "PERCENT" ? "%" : "amount"}</span></>}
                     </div>
                   );
                 })}

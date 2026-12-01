@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { useDialog } from "../Dialog";
 import { ShortcutsOverlay } from "../ShortcutsOverlay";
 import { useOnMasterChanged } from "../../lib/masterEvents";
+import { useWorkspaceFocus } from "../../lib/workspaceFocus";
 import { adToBs } from "../../lib/nepaliDate";
 import type { MsgKind, StatusInfo } from "../../types";
 import { ContextChips } from "./Bits";
@@ -118,6 +119,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const { activate, forget } = useWorkspaceFocus(active, setActive);
   const nextId = useRef(1);
   const snaps = useRef(new Map<number, MutableRefObject<DocSnapshot<F> | null>>());
   const snapOf = (id: number) => {
@@ -129,21 +131,21 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   const addTab = useCallback((t: Pick<EntryTab<F>, "docId"> & Partial<Pick<EntryTab<F>, "title" | "initialForm">>) => {
     const id = nextId.current++;
     setTabs((cur) => [...cur, { id, docId: t.docId, title: t.title ?? `New ${singular}`, dirty: false, initialForm: t.initialForm }]);
-    setActive(id);
-  }, [singular]);
+    activate(id);
+  }, [activate, singular]);
   const openNew = useCallback((prefill?: F) => addTab({ docId: null, initialForm: prefill }), [addTab]);
   const openDoc = useCallback((row: R) => {
     const open = tabsRef.current.find((t) => t.docId === row.id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: row.id, title: cfg.numberOf(row) });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addTab]);
+  }, [activate, addTab]);
   const openDocId = useCallback((id: number) => {
     const open = tabsRef.current.find((t) => t.docId === id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: id, title: Singular }); // the tab renames itself with the document number once it is open
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addTab]);
+  }, [activate, addTab]);
   useOpenRequest(ctx.openRequest, openDocId);
   useEffect(() => {
     if (!seed || !lookups || consumedSeed === seed.n) return;
@@ -157,9 +159,10 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     const list = tabsRef.current, at = list.findIndex((t) => t.id === id); // read again: the tabs may have changed while the question was open
     if (at < 0) return;
     snaps.current.delete(id);
+    forget(id);
     setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) setActive(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
-  }, [dlg, singular]);
+    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+  }, [activate, dlg, forget, singular]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null }) => {
     setTabs((cur) => {
       let changed = false;
@@ -192,7 +195,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
         e.preventDefault();
         const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
         const at = order.indexOf(activeRef.current);
-        setActive(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); void closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -205,7 +208,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeTab, openNew, help]);
+  }, [activate, closeTab, openNew, help]);
 
   // status bar while the list is open (a document tab sets its own)
   const listHints = [`F3: New ${singular}`, "Enter: Open", "Del: Delete", "/: Search", "Alt+, Alt+.: Tabs", "F1: Help"];
@@ -232,8 +235,8 @@ export default function DocWorkspace<F extends object, R extends { id: number },
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel={cfg.tabsLabel} listLabel={`${Singular} list`} listCount={total} active={active} onList={() => setActive("list")}
-        tabs={tabs} onSelect={setActive} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${singular} in a new tab (F3)`} />
+      <WorkspaceTabs ariaLabel={cfg.tabsLabel} listLabel={`${Singular} list`} listCount={total} active={active} onList={() => activate("list")}
+        tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${singular} in a new tab (F3)`} />
 
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>

@@ -7,7 +7,7 @@ import type { OpenRequest } from "../../lib/openRequest";
 
 export interface ReturnsProps {
   kind: ReturnKind;
-  companyId: number; branchId: number; userId: number; fyCode: string; calendar: "BS" | "AD";
+  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   openRequest?: OpenRequest | null;
   /** "Return goods" on a sales invoice: open a new return of that invoice. */

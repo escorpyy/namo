@@ -25,7 +25,7 @@ import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
 import SalesChallanWorkspace from "./screens/sales/SalesChallanWorkspace";
-import ReturnsScreen from "./screens/returns/ReturnsScreen";
+import { PurchaseReturnWorkspace, SalesReturnWorkspace } from "./screens/returns/ReturnsScreen";
 import PurchaseBillWorkspace from "./screens/purchase/PurchaseBillWorkspace";
 import PurchaseOrderWorkspace from "./screens/purchase/PurchaseOrderWorkspace";
 import PurchaseChallanWorkspace from "./screens/purchase/PurchaseChallanWorkspace";
@@ -219,11 +219,17 @@ export default function App() {
         {screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
         ) : screen === "sales-returns" || screen === "purchase-returns" ? (
-          <ReturnsScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "sales-returns" ? "SALES" : "PURCHASE"} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
-            openRequest={openRequest} fromInvoice={screen === "sales-returns" ? returnFromInvoice : null} onOpenBill={(id) => void openSource("purchase-bills", id)}
-          />
+          (() => {
+            const returnProps = {
+              key: `${screen}:${companyId}:${branchId}:${fyId}`, companyId, branchId, userId: ctx.user.id,
+              branchName: co.branches.find((b) => b.id === branchId)?.name ?? "-",
+              fyCode: co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-", calendar, setStatus, dirtyRef,
+              openRequest, onOpenBill: (id: number) => void openSource("purchase-bills", id),
+            };
+            return screen === "sales-returns"
+              ? <SalesReturnWorkspace {...returnProps} fromInvoice={returnFromInvoice} />
+              : <PurchaseReturnWorkspace {...returnProps} />;
+          })()
         ) : screen.startsWith("purchase-") && screen !== "purchase-terms" ? (() => {
           const k = `${screen}:${companyId}:${branchId}:${fyId}`;
           const pp = {

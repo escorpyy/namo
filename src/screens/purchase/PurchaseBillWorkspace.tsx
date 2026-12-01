@@ -8,6 +8,7 @@ import { ContextChips, Pill, money } from "../../components/purchase/Bits";
 import { EmptyList, WorkspaceTabs } from "../../components/purchase/WorkspaceTabs";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
 import { useOnMasterChanged } from "../../lib/masterEvents";
+import { useWorkspaceFocus } from "../../lib/workspaceFocus";
 import { adToBs } from "../../lib/nepaliDate";
 import type { MsgKind } from "../../types";
 import PurchaseBillEntry, { OPTIONS, STATE_TONE, type BForm } from "./PurchaseBillScreen";
@@ -19,7 +20,7 @@ import type { DocSnapshot } from "./useDocScreen";
 
 interface EntryTab { id: number; docId: number | null; title: string; dirty: boolean; state: string | null; initialForm?: BForm; fromChallan: { id: number; n: number } | null }
 type Active = "list" | number;
-interface TabSnap { hook: MutableRefObject<DocSnapshot<BForm> | null>; focus: string | null }
+interface TabSnap { hook: MutableRefObject<DocSnapshot<BForm> | null> }
 
 const LIST_HINTS = ["F3: New bill", "Enter: Open", "Del: Delete draft", "/: Search", "Alt+, Alt+.: Tabs", "F1: Help"];
 const LIST_HELP: [string, string][] = [
@@ -83,34 +84,36 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const { activate, forget } = useWorkspaceFocus(active, setActive);
   const nextId = useRef(1);
   const snaps = useRef(new Map<number, TabSnap>());
   const snapOf = (id: number): TabSnap => {
     let s = snaps.current.get(id);
-    if (!s) { s = { hook: { current: null }, focus: null }; snaps.current.set(id, s); }
+    if (!s) { s = { hook: { current: null } }; snaps.current.set(id, s); }
     return s;
   };
 
   const addTab = useCallback((t: Pick<EntryTab, "docId" | "fromChallan"> & Partial<Pick<EntryTab, "title" | "initialForm">>) => {
     const id = nextId.current++;
     setTabs((cur) => [...cur, { id, docId: t.docId, title: t.title ?? "New bill", dirty: false, state: null, initialForm: t.initialForm, fromChallan: t.fromChallan }]);
-    setActive(id);
-  }, []);
+    activate(id);
+  }, [activate]);
   const openNew = useCallback((prefill?: BForm) => addTab({ docId: null, fromChallan: null, initialForm: prefill }), [addTab]);
   const openDoc = useCallback((row: PListRow) => {
     const open = tabsRef.current.find((t) => t.docId === row.id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: row.id, fromChallan: null, title: String(row.invoiceNumber) });
-  }, [addTab]);
+  }, [activate, addTab]);
   const closeTab = useCallback(async (id: number, force = false) => {
     if (!force && tabsRef.current.find((t) => t.id === id)?.dirty
       && !(await dlg.confirm("This bill has unsaved changes. Close the tab and lose them?", { title: "Close this tab?", variant: "warning", confirmLabel: "Close tab", cancelLabel: "Keep editing" }))) return;
     const list = tabsRef.current, at = list.findIndex((t) => t.id === id); // read again: the tabs may have changed while the question was open
     if (at < 0) return;
     snaps.current.delete(id);
+    forget(id);
     setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) setActive(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
-  }, [dlg]);
+    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+  }, [activate, dlg, forget]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null; state: string | null }) => {
     setTabs((cur) => {
       let changed = false;
@@ -126,7 +129,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   // another screen (the ledger report) asked for one bill to be opened
   useOpenRequest(p.openRequest, (id) => {
     const open = tabsRef.current.find((t) => t.docId === id);
-    if (open) setActive(open.id);
+    if (open) activate(open.id);
     else addTab({ docId: id, fromChallan: null, title: "Bill" });
   });
   // a challan's "Create Bill" opens a new tab
@@ -135,44 +138,6 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     consumedChallan = p.fromChallan.n;
     addTab({ docId: null, fromChallan: p.fromChallan });
   }, [p.fromChallan, addTab]);
-
-  // ---- focus per tab: a tab that comes back puts the cursor where it was left, or on its start field ----
-  // Only the open tab is mounted, so the field is remembered by its data-field / data-nav name and found again after the tab renders.
-  const keyOf = (el: Element | null) => {
-    const f = el?.closest?.("[data-field], [data-nav]");
-    if (!f || !f.closest("[data-purchase-document]")) return null;
-    const field = f.getAttribute("data-field");
-    if (field) return `[data-field="${CSS.escape(field)}"]`;
-    const nav = f.getAttribute("data-nav");
-    return nav ? `[data-nav="${CSS.escape(nav)}"]` : null;
-  };
-  const rememberFocus = (e: React.FocusEvent) => {
-    const id = activeRef.current;
-    if (typeof id !== "number") return;
-    const key = keyOf(e.target as Element);
-    if (key) snapOf(id).focus = key;
-  };
-  useEffect(() => {
-    if (typeof active !== "number") return;
-    const remembered = snaps.current.get(active)?.focus ?? null;
-    const usable = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-purchase-document] ${sel}`))
-      .find((el) => !(el as HTMLInputElement).disabled && el.getClientRects().length > 0);
-    const START = ['[data-bill-header-field] [data-field]', '[data-field="L.0.p"]', "footer [data-nav]"];
-    let tries = 0, timer = 0;
-    // the tab loads its document first; keep looking for a short while, and leave it alone once the person has moved the cursor
-    const attempt = () => {
-      const el = remembered ? usable(remembered) : undefined;
-      if (el) { el.focus(); return; }
-      if (remembered && ++tries <= 10) { timer = window.setTimeout(attempt, 60); return; }
-      // nothing remembered (or it is gone): the start field, unless the tab already put the cursor somewhere itself
-      if (document.activeElement?.closest?.("[data-purchase-document]")) return;
-      const start = START.map(usable).find(Boolean);
-      if (start) start.focus();
-      else if (++tries <= 10) timer = window.setTimeout(attempt, 60);
-    };
-    timer = window.setTimeout(attempt, 30);
-    return () => window.clearTimeout(timer);
-  }, [active]);
 
   // the app asks before switching screen / company / branch / year: tell it whether any tab has unsaved work
   const anyDirty = tabs.some((t) => t.dirty);
@@ -194,7 +159,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
         e.preventDefault();
         const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
         const at = order.indexOf(activeRef.current);
-        setActive(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -207,7 +172,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeTab, openNew, help]);
+  }, [activate, closeTab, openNew, help]);
 
   // status bar while the list is open (a bill tab sets its own)
   useEffect(() => {
@@ -225,14 +190,14 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel="Purchase bill tabs" listLabel="Bill list" listCount={total} active={active} onList={() => setActive("list")}
-        tabs={tabs} onSelect={setActive} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New bill in a new tab (F3)"
+      <WorkspaceTabs ariaLabel="Purchase bill tabs" listLabel="Bill list" listCount={total} active={active} onList={() => activate("list")}
+        tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New bill in a new tab (F3)"
         rightContent={activeTab?.state ? <Pill text={activeTab.state} tone={STATE_TONE[activeTab.state]} /> : null} />
 
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <div className="contents" onFocus={rememberFocus}>
+          <div className="contents">
             <PurchaseBillEntry key={activeTab.id} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm} fromChallan={activeTab.fromChallan}
               hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} />
           </div>
