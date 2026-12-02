@@ -79,12 +79,12 @@ function ReturnWorkspace(p: ReturnsProps) {
   }, [p.companyId, p.branchId, p.fyCode, p.kind, search, dlg]);
   useEffect(() => { const timer = window.setTimeout(() => void loadList(), search ? 250 : 0); return () => window.clearTimeout(timer); }, [loadList, search]);
 
-  const [tabs, setTabs] = useState<EntryTab[]>([]);
-  const [active, setActive] = useState<Active>("list");
+  const [tabs, setTabs] = useState<EntryTab[]>([{ id: 1, kind: "new", title: "New return", dirty: false }]);
+  const [active, setActive] = useState<Active>(1);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
   const activeRef = useRef(active); activeRef.current = active;
   const { activate, forget } = useWorkspaceFocus(active, setActive);
-  const nextId = useRef(1);
+  const nextId = useRef(2);
   const snapshots = useRef(new Map<number, TabSnapshot>());
   const snapOf = (id: number): TabSnapshot => {
     let snapshot = snapshots.current.get(id);
@@ -114,6 +114,23 @@ function ReturnWorkspace(p: ReturnsProps) {
     catch (e) { void dlg.error((e as Error).message); }
   }, [activate, dlg, openNoteDoc, p.companyId]);
   useOpenRequest(p.openRequest, (id) => void openNote(id));
+  const navigateRecord = useCallback(async (id: number) => {
+    const tabId = activeRef.current;
+    if (typeof tabId !== "number") return;
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    const row = rows.find((r) => r.id === id);
+    if (!tab || !row) return;
+    if (tab.dirty && !(await dlg.confirm("Discard unsaved changes and open this return?", { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    if (row.source === "BILL") { p.onOpenBill(row.id); return; }
+    try {
+      const doc = await returnsApi.get(row.id, p.companyId);
+      snapshots.current.delete(tabId);
+      const snapshot = snapOf(tabId);
+      snapshot.form.current = null;
+      snapshot.note.current = null;
+      setTabs((current) => current.map((t) => t.id === tabId ? { id: tabId, kind: "note", title: doc.noteNumber, dirty: false, docId: doc.id, doc } : t));
+    } catch (e) { void dlg.error((e as Error).message); }
+  }, [dlg, p.companyId, p.onOpenBill, rows]);
 
   // A posted goods invoice can seed a new sales-return tab, just as a challan seeds an invoice tab.
   useEffect(() => {
@@ -132,8 +149,13 @@ function ReturnWorkspace(p: ReturnsProps) {
       }))) return;
     const current = tabsRef.current, at = current.findIndex((tab) => tab.id === id);
     if (at < 0) return;
-    if (activeRef.current === id) activate(current[at - 1]?.id ?? current[at + 1]?.id ?? "list");
-    setTabs(current.filter((tab) => tab.id !== id));
+    const rest = current.filter((tab) => tab.id !== id);
+    if (activeRef.current === id) {
+      const fallback = current[at - 1]?.id ?? current[at + 1]?.id;
+      if (fallback) activate(fallback);
+      else { const newId = nextId.current++; setTabs([...rest, { id: newId, kind: "new", title: "New return", dirty: false }]); activate(newId); return; }
+    }
+    setTabs(rest);
     snapshots.current.delete(id);
     forget(id);
   }, [activate, dlg, forget]);
@@ -204,9 +226,9 @@ function ReturnWorkspace(p: ReturnsProps) {
       if (help) { if (event.key === "Escape" || event.key === "F1") { event.preventDefault(); setHelp(false); } return; }
       if (event.altKey && !event.ctrlKey && !event.metaKey && (event.code === "Comma" || event.code === "Period")) {
         event.preventDefault();
-        const order: Active[] = ["list", ...tabsRef.current.map((tab) => tab.id)];
+        const order: Active[] = tabsRef.current.map((tab) => tab.id);
         const at = order.indexOf(activeRef.current);
-        activate(order[(at + (event.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        if (order.length) activate(order[(at + (event.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyW") {
         if (typeof activeRef.current === "number") { event.preventDefault(); void closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -232,16 +254,16 @@ function ReturnWorkspace(p: ReturnsProps) {
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel={`${w.title} tabs`} listLabel={w.title} listCount={rows.length} active={active}
-        onList={() => activate("list")} tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)}
-        onNew={() => openNew()} newTitle={`New ${w.title.toLowerCase()} in a new tab (F3)`} />
+      <WorkspaceTabs ariaLabel={`${w.title} tabs`} active={active}
+        tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${w.title.toLowerCase()} (F3)`}
+        navigation={{ ids: filteredRows.map((r) => r.id).reverse(), currentId: activeTab?.kind === "note" ? activeTab.docId : null, onNavigate: (id) => void navigateRecord(id) }} />
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab?.kind === "new" ? (
           <NewReturnForm key={activeTab.id} {...p} tabId={activeTab.id} invoiceId={activeTab.invoiceId} lookups={lookups}
             snapRef={snapOf(activeTab.id).form} onMeta={onMeta} onPosted={(message, noteId) => void onPosted(activeTab.id, message, noteId)} />
         ) : activeTab?.kind === "note" ? (
-          <Note key={`${activeTab.id}:${activeTab.doc.state}`} {...p} lookups={lookups} tabId={activeTab.id} doc={activeTab.doc}
+          <Note key={`${activeTab.id}:${activeTab.doc.id}:${activeTab.doc.state}`} {...p} lookups={lookups} tabId={activeTab.id} doc={activeTab.doc}
             snapRef={snapOf(activeTab.id).note} onMeta={onNoteMeta}
             onReversed={(doc) => {
               snapOf(activeTab.id).note.current = null;

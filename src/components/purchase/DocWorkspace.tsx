@@ -12,7 +12,7 @@ import { ContextChips } from "./Bits";
 import { EmptyList, WorkspaceTabs } from "./WorkspaceTabs";
 import type { DocSnapshot } from "../../screens/purchase/useDocScreen";
 
-// A workspace for any document type: a tab strip with the document list first and one tab per document being entered or viewed.
+// A workspace for any document type: a blank entry tab first, with saved records browsed by the first/previous/next/last controls.
 // Only the open tab is on screen; the others keep their document in a snapshot and come back exactly as they were left.
 // (The Purchase Bill and Journal Voucher workspaces predate this and carry their own copy of the same behaviour.)
 
@@ -55,7 +55,7 @@ export interface DocWorkspaceConfig<F extends object, R extends { id: number }, 
   statusOptions: { value: string; label: string }[];
   searchPlaceholder: string;
   loadLookups: (companyId: number) => Promise<L>;
-  list: (q: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string }) => Promise<{ rows: R[]; total: number }>;
+  list: (q: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) => Promise<{ rows: R[]; total: number }>;
   remove: (id: number, companyId: number, userId: number) => Promise<unknown>;
 }
 
@@ -95,7 +95,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   const searchRef = useRef<HTMLInputElement>(null);
   const loadList = useCallback(async () => {
     try {
-      const r = await cfg.list({ companyId: ctx.companyId, branchId: ctx.branchId, fiscalYear: ctx.fyCode, status: statusFilter || undefined, search: search.trim() || undefined });
+      const r = await cfg.list({ companyId: ctx.companyId, branchId: ctx.branchId, fiscalYear: ctx.fyCode, status: statusFilter || undefined, search: search.trim() || undefined, limit: 1000 });
       setRows(r.rows); setTotal(r.total); setMsg({ text: "Ready", kind: "info" });
     } catch (e) { setMsg({ text: (e as Error).message, kind: "err" }); void dlg.error((e as Error).message); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,14 +113,14 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   };
 
   // ---- tabs ----
-  const [tabs, setTabs] = useState<EntryTab<F>[]>([]);
-  const [active, setActive] = useState<Active>("list");
+  const [tabs, setTabs] = useState<EntryTab<F>[]>(() => [{ id: 1, docId: null, title: `New ${singular}`, dirty: false }]);
+  const [active, setActive] = useState<Active>(1);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
   const { activate, forget } = useWorkspaceFocus(active, setActive);
-  const nextId = useRef(1);
+  const nextId = useRef(2);
   const snaps = useRef(new Map<number, MutableRefObject<DocSnapshot<F> | null>>());
   const snapOf = (id: number) => {
     let s = snaps.current.get(id);
@@ -147,6 +147,17 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activate, addTab]);
   useOpenRequest(ctx.openRequest, openDocId);
+  const navigateRecord = useCallback(async (id: number) => {
+    const tabId = activeRef.current;
+    if (typeof tabId !== "number") return;
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    const row = rows.find((r) => r.id === id);
+    if (!tab || !row || tab.docId === id) return;
+    if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open ${singular} ${cfg.numberOf(row)}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const snapshot = snaps.current.get(tabId);
+    if (snapshot) snapshot.current = null;
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: cfg.numberOf(row), dirty: false, initialForm: undefined } : t));
+  }, [cfg, dlg, rows, singular]);
   useEffect(() => {
     if (!seed || !lookups || consumedSeed === seed.n) return;
     consumedSeed = seed.n;
@@ -161,7 +172,17 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     snaps.current.delete(id);
     forget(id);
     setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+    if (activeRef.current === id) {
+      const fallback = list[at - 1]?.id ?? list[at + 1]?.id;
+      if (fallback) activate(fallback);
+      else {
+        const newId = nextId.current++;
+        setTabs([...list.filter((t) => t.id !== id), { id: newId, docId: null, title: `New ${singular}`, dirty: false }]);
+        activate(newId);
+        return;
+      }
+    }
+    setTabs(list.filter((t) => t.id !== id));
   }, [activate, dlg, forget, singular]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null }) => {
     setTabs((cur) => {
@@ -193,9 +214,9 @@ export default function DocWorkspace<F extends object, R extends { id: number },
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName);
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "Comma" || e.code === "Period")) {
         e.preventDefault();
-        const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
+        const order: Active[] = tabsRef.current.map((t) => t.id);
         const at = order.indexOf(activeRef.current);
-        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        if (order.length) activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); void closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -235,13 +256,14 @@ export default function DocWorkspace<F extends object, R extends { id: number },
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel={cfg.tabsLabel} listLabel={`${Singular} list`} listCount={total} active={active} onList={() => activate("list")}
-        tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${singular} in a new tab (F3)`} />
+      <WorkspaceTabs ariaLabel={cfg.tabsLabel} active={active}
+        tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${singular} (F3)`}
+        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, onNavigate: (id) => void navigateRecord(id) }} />
 
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <div key={activeTab.id} className="flex min-h-0 min-w-0 flex-1">
+          <div key={`${activeTab.id}:${activeTab.docId ?? "new"}`} className="flex min-h-0 min-w-0 flex-1">
             {renderEntry({
               tabId: activeTab.id, lookups, docId: activeTab.docId, initialForm: activeTab.initialForm, hookSnapRef: snapOf(activeTab.id), externalMessage: note,
               onMeta, onNew: openNew, onOpenDoc: openDocId, onClose: (id) => void closeTab(id, true), onListChanged: () => void loadList(),

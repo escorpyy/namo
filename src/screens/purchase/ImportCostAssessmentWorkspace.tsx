@@ -73,8 +73,8 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
   }, [all]);
 
   // ---- tabs ----
-  const [tabs, setTabs] = useState<EntryTab[]>([]);
-  const [active, setActive] = useState<Active>("list");
+  const [tabs, setTabs] = useState<EntryTab[]>([{ id: 1, docId: null, title: "New assessment", dirty: false }]);
+  const [active, setActive] = useState<Active>(1);
   const { activate, forget } = useWorkspaceFocus(active, setActive);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
 
@@ -88,7 +88,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     catch (e) { void dlg.error((e as Error).message); }
   };
   const activeRef = useRef(active); activeRef.current = active;
-  const nextId = useRef(1);
+  const nextId = useRef(2);
   const snaps = useRef(new Map<number, MutableRefObject<AssessmentSnapshot | null>>());
   const snapOf = (id: number) => {
     let s = snaps.current.get(id);
@@ -106,6 +106,17 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     if (open) activate(open.id);
     else addTab({ docId: row.id, title: String(row.assessmentNumber) });
   }, [activate, addTab]);
+  const navigateRecord = useCallback(async (id: number) => {
+    const tabId = activeRef.current;
+    if (typeof tabId !== "number") return;
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    const row = rows.find((r) => r.id === id);
+    if (!tab || !row || tab.docId === id) return;
+    if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open assessment ${row.assessmentNumber}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const snapshot = snaps.current.get(tabId);
+    if (snapshot) snapshot.current = null;
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: row.assessmentNumber, dirty: false, initialForm: undefined } : t));
+  }, [dlg, rows]);
   useOpenRequest(p.openRequest, (id) => {
     const open = tabsRef.current.find((t) => t.docId === id);
     if (open) activate(open.id);
@@ -118,8 +129,13 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     if (at < 0) return;
     snaps.current.delete(id);
     forget(id);
-    setTabs(list.filter((t) => t.id !== id));
-    if (activeRef.current === id) activate(list[at - 1]?.id ?? list[at + 1]?.id ?? "list");
+    const rest = list.filter((t) => t.id !== id);
+    if (activeRef.current === id) {
+      const fallback = list[at - 1]?.id ?? list[at + 1]?.id;
+      if (fallback) activate(fallback);
+      else { const newId = nextId.current++; setTabs([...rest, { id: newId, docId: null, title: "New assessment", dirty: false }]); activate(newId); return; }
+    }
+    setTabs(rest);
   }, [activate, dlg, forget]);
   const onMeta = useCallback((id: number, meta: { title: string; dirty: boolean; docId: number | null }) => {
     setTabs((cur) => {
@@ -153,9 +169,9 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName);
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "Comma" || e.code === "Period")) {
         e.preventDefault();
-        const order: Active[] = ["list", ...tabsRef.current.map((t) => t.id)];
+        const order: Active[] = tabsRef.current.map((t) => t.id);
         const at = order.indexOf(activeRef.current);
-        activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
+        if (order.length) activate(order[(at + (e.code === "Period" ? 1 : -1) + order.length) % order.length]);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW") {
         if (typeof activeRef.current === "number") { e.preventDefault(); closeTab(activeRef.current); }
       } else if (activeRef.current === "list") {
@@ -180,13 +196,14 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
 
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkspaceTabs ariaLabel="Cost assessment tabs" listLabel="Assessments" listCount={all.length} active={active} onList={() => activate("list")}
-        tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New assessment in a new tab (F3)" />
+      <WorkspaceTabs ariaLabel="Cost assessment tabs" active={active}
+        tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New assessment (F3)"
+        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, onNavigate: (id) => void navigateRecord(id) }} />
 
       {loadError ? <p className="p-4 text-red-700">{loadError}</p>
         : !lookups ? <p className="p-4 text-slate-500">Loading…</p>
         : activeTab ? (
-          <ImportCostAssessmentEntry key={activeTab.id} {...p} tabId={activeTab.id} lookups={lookups} imports={imports} assessments={all} docId={activeTab.docId} initialForm={activeTab.initialForm}
+          <ImportCostAssessmentEntry key={`${activeTab.id}:${activeTab.docId ?? "new"}`} {...p} tabId={activeTab.id} lookups={lookups} imports={imports} assessments={all} docId={activeTab.docId} initialForm={activeTab.initialForm}
             snapRef={snapOf(activeTab.id)} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onChanged={() => void refresh()} />
         ) : (
           <section data-assessment-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">

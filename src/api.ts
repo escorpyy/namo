@@ -285,7 +285,7 @@ export interface JListRow { id: number; branchId: number; voucherNumber: string;
 export interface JWrite { result: Record<string, any>; document: JDoc }
 export const journalApi = {
   lookups: (companyId: number) => req<JLookups>(`/api/journal-vouchers/lookups?companyId=${companyId}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string }) => req<{ total: number; rows: JListRow[] }>(`/api/journal-vouchers?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: JListRow[] }>(`/api/journal-vouchers?${qstr(p)}`),
   get: (id: number, companyId: number) => req<JDoc>(`/api/journal-vouchers/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers`, { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -303,7 +303,7 @@ export const stockApi = {
 
 export const purchaseApi = {
   lookups: (companyId: number) => req<PLookups>(`/api/purchase/lookups?companyId=${companyId}`),
-  list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number }) =>
+  list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; limit?: number }) =>
     req<PList>(`/api/purchase/${kind}?${qstr(p)}`),
   get: (kind: PurchaseKind, id: number, companyId: number) => req<PDoc>(`/api/purchase/${kind}/${id}?companyId=${companyId}`),
   create: (kind: PurchaseKind, body: Record<string, unknown>) => req<PWrite>(`/api/purchase/${kind}`, { method: "POST", body: JSON.stringify(body) }),
@@ -329,7 +329,7 @@ export interface ImportAssessmentPreview {
   [k: string]: any;
 }
 export const importAssessmentApi = {
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string }) =>
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
     req<{ total: number; rows: Record<string, any>[] }>(`/api/purchase/import-assessments?${qstr(p)}`),
   eligibleImports: (p: { companyId: number; branchId: number; fiscalYear: string }) =>
     req<{ rows: Record<string, any>[] }>(`/api/purchase/import-assessments/eligible-imports?${qstr(p)}`),
@@ -373,7 +373,7 @@ export const vatApi = {
 
 export const cashBankApi = {
   lookups: (companyId: number) => req<CbLookups>(`/api/cash-bank-vouchers/lookups?companyId=${companyId}`),
-  list: (p: { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
+  list: (p: { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
   get: (id: number, companyId: number) => req<CbDoc>(`/api/cash-bank-vouchers/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<CbWrite>("/api/cash-bank-vouchers", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<CbWrite>(`/api/cash-bank-vouchers/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
