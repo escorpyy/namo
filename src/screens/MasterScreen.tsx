@@ -39,8 +39,10 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
   const [lookupRows, setLookupRows] = useState<Record<string, Row[]>>({});
   const [scopedRows, setScopedRows] = useState<Record<string, Row[]>>({}); // lookupScope=record fields ke options
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [mode, setMode] = useState<Mode>("new");
+  const [mode, setMode] = useState<Mode>("view");
   const [form, setForm] = useState<FormState>(() => emptyForm(def));
+  const initialUserAction = useRef(false);
+  const returnToViewId = useRef<number | null>(null);
   const [productGLDefaults, setProductGLDefaults] = useState<ProductGLDefaults | null>(null);
   const lastProductDefaults = useRef<Record<string, string>>({});
   const [errors, setErrors] = useState<Errors>({});
@@ -72,6 +74,13 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
     setTimeout(() => rawFocus(n), f?.tab ? 40 : 0);
   };
   const selected = items.find((i) => i.id === selectedId) ?? null;
+  const showView = (record: Row | null) => {
+    returnToViewId.current = record?.id ?? null;
+    setSelectedId(record?.id ?? null);
+    setMode("view");
+    setForm(record ? toForm(def, record) : emptyForm(def));
+    setErrors({});
+  };
 
   useEffect(() => {
     if (def.key !== "products") { setProductGLDefaults(null); return; }
@@ -145,15 +154,20 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
   // ---- load ----
   useEffect(() => {
     let live = true;
+    initialUserAction.current = false;
     const lineLookups = def.fields.flatMap((f) => (f.type === "lines" ? f.lines!.columns.filter((c) => c.type === "lookup").map((c) => c.lookup!) : []));
     const keys = [...new Set([...def.fields.filter((f) => f.type === "lookup" && f.lookupScope !== "record").map((f) => f.lookup!), ...lineLookups, ...(def.loads ?? [])])].filter((k) => k !== def.key);
     Promise.all([api.list(companyId), ...keys.map((k) => masterApi(k).list(companyId))])
       .then(([own, ...rest]) => {
         if (!live) return;
-        setItems(own);
+        const ordered = sortRows(def, own);
+        setItems(ordered);
         setLookupRows(Object.fromEntries(keys.map((k, i) => [k, rest[i]])));
         flash(`Loaded ${own.length} record(s)`, "info");
-        setTimeout(() => focusField(firstField), 50);
+        if (!initialUserAction.current) {
+          showView(ordered[0] ?? null);
+          setTimeout(() => focusForm(), 50);
+        }
       })
       .catch((e: Error) => live && flash(e.message, "err"));
     return () => { live = false; };
@@ -207,7 +221,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
   const select = (id: number) => guard(() => {
     const r = items.find((i) => i.id === id);
     if (!r) return;
-    setSelectedId(id); setMode("view"); setForm(toForm(def, r)); setErrors({});
+    showView(r);
   });
 
   const moveSel = (dir: 1 | -1) => {
@@ -217,9 +231,9 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
     if (filtered[n].id !== selectedId) select(filtered[n].id);
   };
 
-  const newRec = () => guard(resetToNew);
-  const clear = () => (dirty ? guard(resetToNew) : (setForm(withProductGLDefaults(emptyForm(def))), setErrors({}), focusField(firstField)));
-  const edit = () => { if (mode === "view" && selected) { setMode("edit"); setErrors({}); setTimeout(() => focusField(firstField), 0); } };
+  const newRec = () => { initialUserAction.current = true; guard(resetToNew); };
+  const clear = () => { initialUserAction.current = true; return dirty ? guard(resetToNew) : (setForm(withProductGLDefaults(emptyForm(def))), setErrors({}), focusField(firstField)); };
+  const edit = () => { if (mode === "view" && selected) { initialUserAction.current = true; setMode("edit"); setErrors({}); setTimeout(() => focusField(firstField), 0); } };
   const cancelEdit = () => guard(() => {
     if (!selected) return;
     setMode("view"); setForm(toForm(def, selected)); setErrors({}); focusForm();
@@ -258,7 +272,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
       const ledgerJob = (rec as { ledgerJob?: { id: number } }).ledgerJob;
       if (ledgerJob) window.dispatchEvent(new CustomEvent("namo:ledger-job", { detail: ledgerJob.id })); // the progress box opens (LedgerJobWatcher)
       setItems((prev) => sortRows(def, [...prev.filter((i) => i.id !== rec.id), rec]));
-      setSelectedId(rec.id); setMode("view"); setForm(toForm(def, rec)); setErrors({});
+      showView(rec);
       flash(`${wasEdit ? "Updated" : "Saved"} ${recordLabel(def, rec)}`, "ok");
       if (def.refreshContext) onContextChanged();
       focusForm();
@@ -324,8 +338,9 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
             setDialog(null);
             try {
               await api.remove(target.id, companyId, userId);
-              setItems((p) => p.filter((i) => i.id !== target.id));
-              resetToNew();
+              const remaining = items.filter((i) => i.id !== target.id);
+              setItems(remaining);
+              showView(remaining[0] ?? null);
               flash(def.trash ? `Moved ${recordLabel(def, target)} to Trash` : `Deleted ${recordLabel(def, target)}`, "ok");
               if (def.refreshContext) onContextChanged();
             } catch (e) { flash((e as Error).message, "err"); }
@@ -404,8 +419,13 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
     setTimeout(() => q("[data-tabpane] [data-nav]")?.focus(), 40);
   };
 
-  const H = useRef({ save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, mode, dirty, dialogOpen: false, help: false });
-  H.current = { save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, mode, dirty, dialogOpen: !!dialog, help };
+  const returnToView = () => guard(() => {
+    const prior = items.find((item) => item.id === (selectedId ?? returnToViewId.current));
+    showView(prior ?? items[0] ?? null);
+    focusForm();
+  });
+  const H = useRef({ save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: false, help: false });
+  H.current = { save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: !!dialog, help };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -429,7 +449,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
       else if (e.altKey && k === "3") { e.preventDefault(); (q("[data-zone=list] [data-row][aria-selected=true]") ?? q("[data-zone=list] [data-row]") ?? searchRef.current)?.focus(); }
       else if (k === "Escape") {
         if (h.mode === "edit") h.cancelEdit();
-        else if (h.mode === "new" && h.dirty) h.clear();
+        else if (h.mode === "new") h.returnToView();
       }
     };
     window.addEventListener("keydown", onKey);

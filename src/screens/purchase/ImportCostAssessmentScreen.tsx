@@ -441,7 +441,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     else if (e.key === "F3") { e.preventDefault(); p.onNew(); }
     else if (e.key === "F2" && doc && !editing) { e.preventDefault(); beginEdit(); }
     else if (e.key === "F6" && editing && !busy && !target.closest('[role="dialog"]')) { e.preventDefault(); addCharge(); }
-    else if (e.key === "Escape" && editing && !typing && !target.closest('[role="dialog"]')) cancel();
+    else if (e.key === "Escape" && editing && !target.closest('[role="dialog"]')) { e.preventDefault(); cancel(); }
   };
   useEffect(() => {
     const handler = (e: KeyboardEvent) => keys.current()(e);

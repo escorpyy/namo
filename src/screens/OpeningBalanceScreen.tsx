@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { AlertTriangle, Lock, LockOpen, RotateCcw, Save, Search } from "lucide-react";
+import { AlertTriangle, Lock, LockOpen, Pencil, RotateCcw, Save, Search } from "lucide-react";
 import { ApiError, obApi, type ObData, type ObRow } from "../api";
 import { editStr, fmtPaise, toPaise } from "../lib/money";
 import type { MsgKind, StatusInfo } from "../types";
@@ -11,12 +11,14 @@ const HELP: [string, string][] = [
   ["Shift+Enter", "Pichla cell"],
   ["↑ / ↓", "Usi column me upar / neeche"],
   ["Ctrl+S", "Saare badlav save"],
+  ["F2", "Edit opening balances"],
+  ["Esc", "Edit se view mode me wapas"],
   ["F4 / /", "Search (code ya naam)"],
   ["Esc", "Search se grid me wapas"],
   ["Ctrl+L", "Lock / Unlock opening balance"],
   ["F1 / ?", "Ye help"],
 ];
-const HINTS = ["Enter: Next", "↑↓: Rows", "Ctrl+S: Save", "F4: Search", "Ctrl+L: Lock", "F1: Help"];
+const HINTS = ["F2: Edit", "Esc: View", "Enter: Next", "↑↓: Rows", "Ctrl+S: Save", "F4: Search", "Ctrl+L: Lock", "F1: Help"];
 type Draft = Record<string, { dr: string; cr: string }>;
 type Chip = "all" | "balance" | "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
 const CHIPS: [Chip, string][] = [["all", "All"], ["balance", "With balance"], ["ASSET", "Assets"], ["LIABILITY", "Liabilities"], ["EQUITY", "Equity"], ["REVENUE", "Revenue"], ["EXPENSE", "Expense"]];
@@ -34,6 +36,7 @@ interface Props {
 export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId, branchName, fyCode, setStatus, dirtyRef, externalMessage }: Props) {
   const [data, setData] = useState<ObData | null>(null);
   const [draft, setDraft] = useState<Draft>({});
+  const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
   const [chip, setChip] = useState<Chip>("all");
   const [hideInactive, setHideInactive] = useState(true);
@@ -55,7 +58,7 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
   const load = async () => {
     try {
       const d = await obApi.get(companyId, branchId, fyId);
-      setData(d); setDraft({});
+      setData(d); setDraft({}); setEditing(false);
       flash(`Loaded ${d.rows.length} ledger row(s)`, "info");
     } catch (e) { flash((e as Error).message, "err"); }
   };
@@ -63,7 +66,8 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
   useEffect(() => { if (externalMessage) flash(externalMessage.text, "info"); }, [externalMessage]);
 
   const fy = data?.fiscalYear;
-  const readOnly = !fy || fy.isClosed || fy.isOpeningBalanceLocked;
+  const canEdit = !!fy && !fy.isClosed && !fy.isOpeningBalanceLocked;
+  const readOnly = !canEdit || !editing;
   const dirty = Object.keys(draft).length > 0;
   useEffect(() => { dirtyRef.current = dirty; });
   useEffect(() => {
@@ -105,7 +109,7 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, draft, search, chip, hideInactive]);
 
-  useEffect(() => setStatus({ mode: dirty ? "edit" : "view", count: totals.count, shown: rows.length, message: msg.text, kind: msg.kind, hints: HINTS }), [dirty, totals.count, rows.length, msg, setStatus]);
+  useEffect(() => setStatus({ mode: editing ? "edit" : "view", count: totals.count, shown: rows.length, message: msg.text, kind: msg.kind, hints: HINTS }), [editing, totals.count, rows.length, msg, setStatus]);
 
   // ---- editing ----
   const sameAsBase = (r: ObRow, d: { dr: string; cr: string }) => d.dr === editStr(r.debit) && d.cr === editStr(r.credit);
@@ -156,15 +160,16 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
   };
 
   const reset = () => {
-    if (!dirty) return;
+    if (!dirty) { setEditing(false); return; }
     setDialog({
       title: "Discard changes?", body: `${Object.keys(draft).length} edited row(s) will be reverted.`, variant: "warning",
       buttons: [
         { label: "Stay", kind: "neutral", autoFocus: true, onClick: () => setDialog(null) },
-        { label: "Discard", kind: "danger", onClick: () => { setDialog(null); setDraft({}); flash("Changes discarded.", "info"); } },
+        { label: "Discard", kind: "danger", onClick: () => { setDialog(null); setDraft({}); setEditing(false); flash("Changes discarded.", "info"); } },
       ],
     });
   };
+  const startEdit = () => { if (canEdit) setEditing(true); };
 
   // ---- lock / unlock ----
   // Stock opening ledger se match na kare to server "stockMismatch" deta hai: saaf warning, "Lock anyway" se hi aage
@@ -210,8 +215,8 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
   };
 
   // ---- global shortcuts ----
-  const H = useRef({ save, toggleLock, dialogOpen: false, help: false });
-  H.current = { save, toggleLock, dialogOpen: !!dialog, help };
+  const H = useRef({ save, toggleLock, startEdit, reset, editing: false, dialogOpen: false, help: false });
+  H.current = { save, toggleLock, startEdit, reset, editing, dialogOpen: !!dialog, help };
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const h = H.current;
@@ -219,7 +224,9 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
       if (h.help) { if (e.key === "Escape" || e.key === "F1") { e.preventDefault(); setHelp(false); } return; }
       const ctrl = e.ctrlKey || e.metaKey, kl = e.key.toLowerCase();
       const typing = (e.target as HTMLElement).tagName === "INPUT";
-      if (ctrl && kl === "s") { e.preventDefault(); void h.save(); }
+      if (e.key === "Escape" && h.editing) { e.preventDefault(); h.reset(); }
+      else if (e.key === "F2" && !h.editing) { e.preventDefault(); h.startEdit(); }
+      else if (ctrl && kl === "s") { e.preventDefault(); void h.save(); }
       else if (ctrl && kl === "l") { e.preventDefault(); h.toggleLock(); }
       else if (e.key === "F4" || (ctrl && kl === "f") || (e.key === "/" && !typing)) { e.preventDefault(); searchRef.current?.focus(); }
       else if (e.key === "F1" || (e.key === "?" && !typing)) { e.preventDefault(); setHelp(true); }
@@ -255,7 +262,10 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
             <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-500" />
             <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code or name…  (F4)" aria-label="Search ledgers" className="fld pl-7"
               onFocus={(e) => e.currentTarget.select()}
-              onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); goto(0, "dr", 1); } }} />
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && editing) { e.preventDefault(); e.stopPropagation(); reset(); return; }
+                if (e.key === "ArrowDown" || e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); goto(0, "dr", 1); }
+              }} />
           </div>
           <div className="flex gap-1">
             {CHIPS.map(([k, label]) => (
@@ -323,8 +333,12 @@ export default function OpeningBalanceScreen({ companyId, branchId, fyId, userId
           </div>
           {totals.pl > 0 && <p className="px-3 pb-1 text-[12px] text-amber-800 flex items-center gap-1"><AlertTriangle size={12} /> {totals.pl} P&amp;L (Revenue/Expense) ledger(s) have an opening balance. Normally only Balance Sheet ledgers carry one.</p>}
           <div className="flex items-center gap-2 px-3 py-2 border-t border-slate-300">
-            <button data-save className="btn btn-primary" disabled={readOnly || saving || !dirty} onClick={() => void save()}><Save size={14} /> Save <span className="kbd">Ctrl+S</span></button>
-            <button className="btn" disabled={!dirty} onClick={reset}><RotateCcw size={14} /> Reset</button>
+            {canEdit && !editing && <button className="btn" onClick={startEdit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>}
+            {editing && <>
+              <button data-save className="btn btn-primary" disabled={saving || !dirty} onClick={() => void save()}><Save size={14} /> Save <span className="kbd">Ctrl+S</span></button>
+              <button className="btn" disabled={!dirty} onClick={reset}><RotateCcw size={14} /> Reset</button>
+              <button className="btn" onClick={reset}>Cancel <span className="kbd">Esc</span></button>
+            </>}
             <span className="flex-1" />
             <button className="btn" disabled={!fy || fy.isClosed} onClick={toggleLock}>
               {fy?.isOpeningBalanceLocked ? <><LockOpen size={14} /> Unlock</> : <><Lock size={14} /> Lock</>} <span className="kbd">Ctrl+L</span>

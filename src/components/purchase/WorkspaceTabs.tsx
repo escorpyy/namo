@@ -2,9 +2,9 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Plus, X } from 
 import type { ReactNode } from "react";
 
 export interface WorkspaceTab { id: number; title: string; dirty: boolean }
-export interface WorkspaceRecordNavigation { ids: number[]; currentId: number | null; onNavigate: (id: number) => void }
+export interface WorkspaceRecordNavigation { ids: number[]; currentId: number | null; onNavigate: (id: number) => void; viewOnly?: boolean }
 
-function RecordNavigation({ ids, currentId, onNavigate }: WorkspaceRecordNavigation) {
+function RecordNavigation({ ids, currentId, onNavigate, viewOnly = false }: WorkspaceRecordNavigation) {
   const index = currentId == null ? -1 : ids.indexOf(currentId);
   const move = (to: number) => { if (to >= 0 && to < ids.length && ids[to] !== currentId) onNavigate(ids[to]); };
   const button = (label: string, Icon: typeof ChevronLeft, to: number, disabled: boolean) => (
@@ -15,7 +15,7 @@ function RecordNavigation({ ids, currentId, onNavigate }: WorkspaceRecordNavigat
     <div role="group" aria-label="Browse transaction records" className="flex shrink-0 items-center gap-1 border-r border-slate-200 pr-3">
       {button("First record", ChevronsLeft, 0, ids.length === 0 || index === 0)}
       {button("Previous record", ChevronLeft, index - 1, index <= 0)}
-      <span className="min-w-[64px] px-1 text-center text-[11.5px] tabular-nums text-slate-500" aria-live="polite">{index >= 0 ? `${index + 1} / ${ids.length}` : `New · ${ids.length}`}</span>
+      <span className="min-w-[64px] px-1 text-center text-[11.5px] tabular-nums text-slate-500" aria-live="polite">{index >= 0 ? `${index + 1} / ${ids.length}` : `${viewOnly ? "View" : "New"} · ${ids.length}`}</span>
       {button("Next record", ChevronRight, index + 1, index < 0 || index >= ids.length - 1)}
       {button("Last record", ChevronsRight, ids.length - 1, ids.length === 0 || index === ids.length - 1)}
     </div>

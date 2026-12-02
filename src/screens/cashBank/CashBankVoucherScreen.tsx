@@ -338,10 +338,11 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (mode !== "view") void keys.current.save(false); }
       else if (e.key === "F3") { e.preventDefault(); keys.current.newDoc(); }
       else if (e.key === "F2") { e.preventDefault(); keys.current.edit(); }
+      else if (e.key === "Escape" && mode === "edit" && !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) { e.preventDefault(); void cancel(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode]);
+  }, [mode, cancel]);
 
   const status = doc?.status;
   const err = (k: string) => errors[k];

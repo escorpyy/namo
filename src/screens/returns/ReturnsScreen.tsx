@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Plus, Search, Undo2 } from "lucide-react";
+import { Plus, Undo2 } from "lucide-react";
 import { returnsApi, type PLookups, type ReturnNoteDoc, type ReturnRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
@@ -24,13 +24,12 @@ type EntryTab =
   | { id: number; kind: "note"; title: string; dirty: boolean; docId: number; doc: ReturnNoteDoc };
 interface NoteSnapshot { reversing: boolean; date: string; reason: string; initialDate: string }
 interface TabSnapshot { form: MutableRefObject<ReturnFormSnapshot | null>; note: MutableRefObject<NoteSnapshot | null> }
+const navigationId = (row: ReturnRow) => row.source === "BILL" ? -row.id : row.id;
 
-const LIST_HINTS = ["F3: New return", "Enter: Open", "/: Search", "Alt+, Alt+.: Tabs", "F1: Help"];
+const LIST_HINTS = ["F3: New return", "Record arrows: Browse", "Alt+, Alt+.: Tabs", "F1: Help"];
 const LIST_HELP: [string, string][] = [
   ["F3 / Ctrl+N", "New return in a new tab"],
-  ["Enter", "Open the highlighted return (bill-linked purchase returns open in Purchase Bills)"],
-  ["↑ / ↓", "Move through the list"],
-  ["/ or F4 or Ctrl+F", "Search the list"],
+  ["Record arrows", "Open the first, previous, next or last saved return in view mode"],
   ["Alt+, / Alt+.", "Previous / next tab"],
   ["Alt+W", "Close the open tab; unsaved return or reversal changes ask before closing"],
   ["F1 / ?", "This help"],
@@ -63,28 +62,28 @@ function ReturnWorkspace(p: ReturnsProps) {
   }, [p.kind, p.companyId, p.branchId, p.userId, dlg, w.title]);
 
   const [rows, setRows] = useState<ReturnRow[]>([]);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"" | "POSTED" | "REVERSED">("");
+  const [listReady, setListReady] = useState(false);
   const [msg, setMsg] = useState<{ text: string; kind: MsgKind }>({ text: "Loading…", kind: "info" });
-  const searchRef = useRef<HTMLInputElement>(null);
   const loadList = useCallback(async () => {
     try {
-      const data = await returnsApi.list({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, kind: p.kind, search: search.trim() || undefined });
+      const data = await returnsApi.list({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, kind: p.kind });
       setRows(data);
+      setListReady(true);
       setMsg({ text: "Ready", kind: "info" });
     } catch (e) {
       setMsg({ text: (e as Error).message, kind: "err" });
       void dlg.error((e as Error).message);
     }
-  }, [p.companyId, p.branchId, p.fyCode, p.kind, search, dlg]);
-  useEffect(() => { const timer = window.setTimeout(() => void loadList(), search ? 250 : 0); return () => window.clearTimeout(timer); }, [loadList, search]);
+  }, [p.companyId, p.branchId, p.fyCode, p.kind, dlg]);
+  useEffect(() => { void loadList(); }, [loadList]);
 
-  const [tabs, setTabs] = useState<EntryTab[]>([{ id: 1, kind: "new", title: "New return", dirty: false }]);
-  const [active, setActive] = useState<Active>(1);
+  const [tabs, setTabs] = useState<EntryTab[]>([]);
+  const [active, setActive] = useState<Active>("list");
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
   const activeRef = useRef(active); activeRef.current = active;
   const { activate, forget } = useWorkspaceFocus(active, setActive);
-  const nextId = useRef(2);
+  const nextId = useRef(1);
+  const initialViewHandled = useRef(false);
   const snapshots = useRef(new Map<number, TabSnapshot>());
   const snapOf = (id: number): TabSnapshot => {
     let snapshot = snapshots.current.get(id);
@@ -114,12 +113,26 @@ function ReturnWorkspace(p: ReturnsProps) {
     catch (e) { void dlg.error((e as Error).message); }
   }, [activate, dlg, openNoteDoc, p.companyId]);
   useOpenRequest(p.openRequest, (id) => void openNote(id));
+  useEffect(() => {
+    if (!listReady || initialViewHandled.current) return;
+    initialViewHandled.current = true;
+    if (tabsRef.current.length || activeRef.current !== "list") return;
+    const firstRecord = rows[rows.length - 1];
+    if (!firstRecord) return;
+    if (firstRecord.source === "BILL") p.onOpenBill(firstRecord.id);
+    else void openNote(firstRecord.id);
+  }, [listReady, openNote, p.onOpenBill, rows]);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
-    if (typeof tabId !== "number") return;
+    const row = rows.find((r) => navigationId(r) === id);
+    if (!row) return;
+    if (typeof tabId !== "number") {
+      if (row.source === "BILL") p.onOpenBill(row.id);
+      else void openNote(row.id);
+      return;
+    }
     const tab = tabsRef.current.find((t) => t.id === tabId);
-    const row = rows.find((r) => r.id === id);
-    if (!tab || !row) return;
+    if (!tab) return;
     if (tab.dirty && !(await dlg.confirm("Discard unsaved changes and open this return?", { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
     if (row.source === "BILL") { p.onOpenBill(row.id); return; }
     try {
@@ -130,7 +143,7 @@ function ReturnWorkspace(p: ReturnsProps) {
       snapshot.note.current = null;
       setTabs((current) => current.map((t) => t.id === tabId ? { id: tabId, kind: "note", title: doc.noteNumber, dirty: false, docId: doc.id, doc } : t));
     } catch (e) { void dlg.error((e as Error).message); }
-  }, [dlg, p.companyId, p.onOpenBill, rows]);
+  }, [dlg, openNote, p.companyId, p.onOpenBill, rows]);
 
   // A posted goods invoice can seed a new sales-return tab, just as a challan seeds an invoice tab.
   useEffect(() => {
@@ -153,7 +166,7 @@ function ReturnWorkspace(p: ReturnsProps) {
     if (activeRef.current === id) {
       const fallback = current[at - 1]?.id ?? current[at + 1]?.id;
       if (fallback) activate(fallback);
-      else { const newId = nextId.current++; setTabs([...rest, { id: newId, kind: "new", title: "New return", dirty: false }]); activate(newId); return; }
+      else activate("list");
     }
     setTabs(rest);
     snapshots.current.delete(id);
@@ -224,6 +237,13 @@ function ReturnWorkspace(p: ReturnsProps) {
       const target = event.target as HTMLElement;
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
       if (help) { if (event.key === "Escape" || event.key === "F1") { event.preventDefault(); setHelp(false); } return; }
+      const activeId = activeRef.current;
+      const activeEntry = typeof activeId === "number" ? tabsRef.current.find((tab) => tab.id === activeId) : undefined;
+      if (event.key === "Escape" && !event.defaultPrevented && !target.closest?.('[role="dialog"]') && activeEntry?.kind === "new") {
+        event.preventDefault();
+        void closeTab(activeEntry.id);
+        return;
+      }
       if (event.altKey && !event.ctrlKey && !event.metaKey && (event.code === "Comma" || event.code === "Period")) {
         event.preventDefault();
         const order: Active[] = tabsRef.current.map((tab) => tab.id);
@@ -234,7 +254,6 @@ function ReturnWorkspace(p: ReturnsProps) {
       } else if (activeRef.current === "list") {
         const command = event.ctrlKey || event.metaKey;
         if ((command && event.key.toLowerCase() === "n") || event.key === "F3") { event.preventDefault(); openNew(); }
-        else if (event.key === "F4" || (command && event.key.toLowerCase() === "f") || (event.key === "/" && !typing)) { event.preventDefault(); searchRef.current?.focus(); }
         else if (event.key === "F1" || (event.key === "?" && !typing)) { event.preventDefault(); setHelp(true); }
       }
     };
@@ -242,7 +261,7 @@ function ReturnWorkspace(p: ReturnsProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [activate, closeTab, help, openNew]);
 
-  const filteredRows = useMemo(() => rows.filter((row) => !statusFilter || row.state === statusFilter), [rows, statusFilter]);
+  const filteredRows = rows;
   const activeTab = typeof active === "number" ? tabs.find((tab) => tab.id === active) : undefined;
   const dateText = (value: unknown) => {
     const date = String(value ?? "").slice(0, 10);
@@ -256,7 +275,7 @@ function ReturnWorkspace(p: ReturnsProps) {
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkspaceTabs ariaLabel={`${w.title} tabs`} active={active}
         tabs={tabs} onSelect={activate} onClose={(id) => void closeTab(id)} onNew={() => openNew()} newTitle={`New ${w.title.toLowerCase()} (F3)`}
-        navigation={{ ids: filteredRows.map((r) => r.id).reverse(), currentId: activeTab?.kind === "note" ? activeTab.docId : null, onNavigate: (id) => void navigateRecord(id) }} />
+        navigation={{ ids: filteredRows.map(navigationId).reverse(), currentId: activeTab?.kind === "note" ? activeTab.docId : null, viewOnly: active === "list", onNavigate: (id) => void navigateRecord(id) }} />
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab?.kind === "new" ? (
@@ -279,51 +298,10 @@ function ReturnWorkspace(p: ReturnsProps) {
               <span className="flex-1" />
               <button type="button" className="btn btn-primary h-9 px-4" onClick={() => openNew()}><Plus size={15} /> New return <span className="kbd">F3</span></button>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative w-full max-w-[380px]">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input ref={searchRef} data-field="returns.search" value={search} onChange={(event) => setSearch(event.target.value)}
-                  placeholder={`Search by number, ${w.party.toLowerCase()} or ${w.bill}…  (/)`} aria-label={`Search ${w.title.toLowerCase()}`}
-                  className="fld h-9 min-w-0 pl-9" onFocus={(event) => event.currentTarget.select()}
-                  onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "Enter") { event.preventDefault(); document.querySelector<HTMLElement>("[data-zone=list] [data-row]")?.focus(); } else if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }} />
-              </div>
-              <div role="group" aria-label="Return status" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-200/70 p-0.5">
-                {([{ value: "", label: "All" }, { value: "POSTED", label: "Posted" }, { value: "REVERSED", label: "Reversed" }] as const).map((option) => {
-                  const selected = statusFilter === option.value;
-                  return <button key={option.value || "all"} type="button" aria-pressed={selected} onClick={() => setStatusFilter(option.value)}
-                    className={`h-8 rounded-md px-3 text-[12.5px] transition-colors ${selected ? "bg-white font-semibold text-ink shadow-sm" : "text-slate-600 hover:text-ink"}`}>{option.label}</button>;
-                })}
-              </div>
-              <span className="text-[12.5px] text-slate-500">{filteredRows.length === rows.length ? `${rows.length} return${rows.length === 1 ? "" : "s"}` : `Showing ${filteredRows.length} of ${rows.length}`}</span>
-            </div>
-            <div data-zone="list" className="lg-card lg-scroll min-h-0 flex-1 overflow-auto"
-              onKeyDown={(event) => {
-                const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-row]"));
-                const index = items.indexOf(event.target as HTMLElement);
-                if (event.key === "ArrowDown") { event.preventDefault(); items[Math.min(index + 1, items.length - 1)]?.focus(); }
-                else if (event.key === "ArrowUp") { event.preventDefault(); if (index <= 0) searchRef.current?.focus(); else items[index - 1]?.focus(); }
-              }}>
-              {filteredRows.length === 0
-                ? <EmptyList icon={<Undo2 size={20} />} title={search || statusFilter ? "No returns match" : `No ${w.title.toLowerCase()} in this branch and year yet`}
-                    hint={search || statusFilter ? "Try a different search or status." : "Press F3 to enter the first return."} />
-                : <div className="overflow-x-auto">
-                  <table className="xl-table w-full text-[13px]">
-                    <thead><tr><th className="text-left">Return no</th><th className="text-left">Date ({p.calendar})</th><th className="text-left">{w.party}</th><th className="text-left">Against {w.bill}</th><th className="text-left">Status</th><th className="text-right">Amount</th></tr></thead>
-                    <tbody>
-                      {filteredRows.map((row) => (
-                        <tr key={`${row.source}:${row.id}`} className="cursor-pointer hover:bg-slate-50"
-                          onClick={() => (row.source === "BILL" ? p.onOpenBill(row.id) : void openNote(row.id))}>
-                          <td><button type="button" data-row className="font-mono font-semibold text-cobalt-800 underline-offset-2 hover:underline">{row.noteNumber}</button></td>
-                          <td className="tabular-nums">{dateText(row.noteDate)}</td>
-                          <td>{row.partyName}</td>
-                          <td>{row.against ?? <span className="text-slate-400">no {w.bill}</span>}</td>
-                          <td><Pill text={row.state} tone={row.state === "POSTED" ? "green" : "red"} /></td>
-                          <td className="text-right tabular-nums">{money(row.totalAmount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>}
+            <div className="lg-card lg-scroll min-h-0 flex-1 overflow-auto">
+              <EmptyList icon={<Undo2 size={20} />}
+                title={!listReady ? (msg.kind === "err" ? msg.text : `Loading saved ${w.title.toLowerCase()}…`) : rows.length ? `No ${w.title.toLowerCase()} open` : `No saved ${w.title.toLowerCase()} yet`}
+                hint={!listReady ? "The workspace will open in view mode when records are ready." : rows.length ? "Use the record arrows above to browse, or choose New to create a return." : "Choose New to enter the first return."} />
             </div>
           </section>
         )}
@@ -345,11 +323,28 @@ function Note(p: ReturnsProps & {
   const [reason, setReason] = useState(restored.current?.reason ?? "");
   const [busy, setBusy] = useState(false);
   const dirty = reversing && (reason.trim().length > 0 || date !== initialDate);
+  const escapeCancel = useCallback(async () => {
+    if (dirty && !(await dlg.confirm("Discard the unsaved reversal details?", { title: "Discard changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Keep editing" }))) return;
+    setReversing(false);
+    setDate(initialDate);
+    setReason("");
+  }, [dirty, dlg, initialDate]);
 
   useEffect(() => {
     p.snapRef.current = { reversing, date, reason, initialDate };
     p.onMeta(p.tabId, dirty);
   }, [date, dirty, initialDate, p.onMeta, p.snapRef, p.tabId, reason, reversing]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !reversing || event.defaultPrevented || (event.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void escapeCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [escapeCancel, reversing]);
 
   const reverse = async () => {
     if (reason.trim().length < 3) return void dlg.warning("Give a reason (at least 3 characters).");
@@ -396,7 +391,7 @@ function Note(p: ReturnsProps & {
             <label className="text-[12px]">Reversal date ({p.calendar})<DateInput fieldName="reversalDate" value={date} onChange={setDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></label>
             <label className="min-w-[200px] flex-1 text-[12px]">Reason *<input data-field="reversal.reason" className="fld" maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
             <button type="button" disabled={busy} className="btn btn-danger mt-4" onClick={() => void reverse()}>Reverse</button>
-            <button type="button" className="btn mt-4" onClick={() => { setReversing(false); setDate(initialDate); setReason(""); }}>Cancel</button>
+            <button type="button" className="btn mt-4" onClick={() => void escapeCancel()}>Cancel</button>
           </div>
         )}
         </div>}

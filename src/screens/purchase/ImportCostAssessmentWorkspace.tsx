@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useOpenRequest } from "../../lib/openRequest";
-import { Calculator, Plus, Search } from "lucide-react";
+import { Calculator, Plus } from "lucide-react";
 import { importAssessmentApi, purchaseApi, type PLookups } from "../../api";
 import { useDialog } from "../../components/Dialog";
 import { ContextChips, Pill, money } from "../../components/purchase/Bits";
@@ -38,6 +38,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
   const [imports, setImports] = useState<ImportOption[]>([]);
   const [loadError, setLoadError] = useState("");
   const [all, setAll] = useState<Row[]>([]);
+  const [listReady, setListReady] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [msg, setMsg] = useState<{ text: string; kind: "ok" | "err" | "info" }>({ text: "Loading…", kind: "info" });
@@ -50,7 +51,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
         importAssessmentApi.list({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode }),
         importAssessmentApi.eligibleImports({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode }),
       ]);
-      setAll(list.rows as Row[]); setImports(eligible.rows as ImportOption[]); setMsg({ text: "Ready", kind: "info" });
+      setAll(list.rows as Row[]); setImports(eligible.rows as ImportOption[]); setListReady(true); setMsg({ text: "Ready", kind: "info" });
     } catch (e) { setMsg({ text: (e as Error).message, kind: "err" }); void dlg.error((e as Error).message); }
   }, [p.companyId, p.branchId, p.fyCode, dlg]);
   useEffect(() => {
@@ -73,8 +74,8 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
   }, [all]);
 
   // ---- tabs ----
-  const [tabs, setTabs] = useState<EntryTab[]>([{ id: 1, docId: null, title: "New assessment", dirty: false }]);
-  const [active, setActive] = useState<Active>(1);
+  const [tabs, setTabs] = useState<EntryTab[]>([]);
+  const [active, setActive] = useState<Active>("list");
   const { activate, forget } = useWorkspaceFocus(active, setActive);
   const tabsRef = useRef(tabs); tabsRef.current = tabs;
 
@@ -88,7 +89,8 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     catch (e) { void dlg.error((e as Error).message); }
   };
   const activeRef = useRef(active); activeRef.current = active;
-  const nextId = useRef(2);
+  const nextId = useRef(1);
+  const initialViewHandled = useRef(false);
   const snaps = useRef(new Map<number, MutableRefObject<AssessmentSnapshot | null>>());
   const snapOf = (id: number) => {
     let s = snaps.current.get(id);
@@ -106,9 +108,20 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     if (open) activate(open.id);
     else addTab({ docId: row.id, title: String(row.assessmentNumber) });
   }, [activate, addTab]);
+  useEffect(() => {
+    if (!listReady || initialViewHandled.current) return;
+    initialViewHandled.current = true;
+    if (tabsRef.current.length || activeRef.current !== "list") return;
+    const firstRecord = all[all.length - 1];
+    if (firstRecord) openDoc(firstRecord);
+  }, [all, listReady, openDoc]);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
-    if (typeof tabId !== "number") return;
+    if (typeof tabId !== "number") {
+      const row = all.find((r) => r.id === id);
+      if (row) openDoc(row);
+      return;
+    }
     const tab = tabsRef.current.find((t) => t.id === tabId);
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
@@ -116,7 +129,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.current = null;
     setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: row.assessmentNumber, dirty: false, initialForm: undefined } : t));
-  }, [dlg, rows]);
+  }, [all, dlg, openDoc, rows]);
   useOpenRequest(p.openRequest, (id) => {
     const open = tabsRef.current.find((t) => t.docId === id);
     if (open) activate(open.id);
@@ -133,7 +146,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     if (activeRef.current === id) {
       const fallback = list[at - 1]?.id ?? list[at + 1]?.id;
       if (fallback) activate(fallback);
-      else { const newId = nextId.current++; setTabs([...rest, { id: newId, docId: null, title: "New assessment", dirty: false }]); activate(newId); return; }
+      else activate("list");
     }
     setTabs(rest);
   }, [activate, dlg, forget]);
@@ -198,7 +211,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkspaceTabs ariaLabel="Cost assessment tabs" active={active}
         tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New assessment (F3)"
-        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, onNavigate: (id) => void navigateRecord(id) }} />
+        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, viewOnly: active === "list", onNavigate: (id) => void navigateRecord(id) }} />
 
       {loadError ? <p className="p-4 text-red-700">{loadError}</p>
         : !lookups ? <p className="p-4 text-slate-500">Loading…</p>
@@ -213,50 +226,10 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
               <span className="flex-1" />
               <button type="button" className="btn btn-primary h-9 px-4" onClick={() => openNew()}><Plus size={15} /> New assessment <span className="kbd">F3</span></button>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative w-full max-w-[380px]">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by number, goods bill or reference…  (/)" aria-label="Search assessments" className="fld h-9 min-w-0 pl-9"
-                  onFocus={(e) => e.currentTarget.select()}
-                  onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); document.querySelector<HTMLElement>("[data-zone=list] [data-row]")?.focus(); } else if (e.key === "Escape") { e.stopPropagation(); (e.target as HTMLElement).blur(); } }} />
-              </div>
-              <div role="group" aria-label="State filter" data-insight="list-summary" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-200/70 p-0.5">
-                {STATES.map(([v, l]) => {
-                  const on = statusFilter === v;
-                  return (
-                    <button key={v || "all"} type="button" aria-pressed={on} onClick={() => setStatusFilter(v)}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] transition-colors ${on ? "bg-white font-semibold text-ink shadow-sm" : "text-slate-600 hover:text-ink"}`}>
-                      {l}{v && <span className="lg-count">{counts.byState[v] ?? 0}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="text-[12.5px] text-slate-500">{rows.length === all.length ? `${all.length} assessment${all.length === 1 ? "" : "s"}` : `Showing ${rows.length} of ${all.length}`}</span>
-              <span className="flex-1" />
-              <span className="text-[12.5px] text-slate-500">Applied assessed net <b className="ml-1 text-[14px] font-semibold tabular-nums text-ink">{money(counts.net)}</b></span>
-            </div>
-            <div data-zone="list" className="lg-card lg-scroll min-h-0 flex-1 overflow-auto"
-              onKeyDown={(e) => {
-                const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-row]")), i = items.indexOf(e.target as HTMLElement);
-                if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(i + 1, items.length - 1)]?.focus(); }
-                else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) searchRef.current?.focus(); else items[i - 1].focus(); }
-                else if (e.key === "Delete" && i >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void deleteDraft(rows[i]); }
-              }}>
-              <div className={`lg-th xl-head min-w-[860px] ${COLS}`}>
-                <span>Assessment no</span><span className="text-right">Date ({calendar})</span><span>Goods bill</span><span>Reference</span><span>State</span><span className="text-right">Assessed net</span><span className="text-right">Landed value</span>
-              </div>
-              {rows.length === 0 && <EmptyList icon={<Calculator size={20} />} title={search || statusFilter ? "No assessments match" : "No assessments in this branch and year yet"} hint={search || statusFilter ? "Try a different search or state." : "Press F3 to assess the landed cost of an import bill."} />}
-              {rows.map((r) => (
-                <button key={r.id} type="button" data-row onClick={() => openDoc(r)} className={`lg-row xl-row min-w-[860px] ${COLS}`}>
-                  <span className="truncate font-mono text-[13px] font-semibold text-cobalt-800">{String(r.assessmentNumber)}</span>
-                  <span className="text-right tabular-nums text-slate-600">{dateText(r.assessmentDate)}</span>
-                  <span className="truncate font-medium text-ink">{r.invoiceNumber ?? r.importInvoiceNumber}</span>
-                  <span className="truncate text-slate-500">{r.referenceNo ?? ""}</span>
-                  <span><Pill text={r.state} tone={tone(r.state)} /></span>
-                  <span className="text-right font-medium tabular-nums text-ink">{r.assessedNet != null ? money(r.assessedNet) : ""}</span>
-                  <span className="text-right tabular-nums text-slate-600">{r.totalLandedValue != null ? money(r.totalLandedValue) : ""}</span>
-                </button>
-              ))}
+            <div className="lg-card lg-scroll min-h-0 flex-1 overflow-auto">
+              <EmptyList icon={<Calculator size={20} />}
+                title={!listReady ? (msg.kind === "err" ? msg.text : "Loading saved assessments…") : rows.length ? "No assessment open" : "No saved assessments yet"}
+                hint={!listReady ? "The workspace will open in view mode when records are ready." : rows.length ? "Use the record arrows above to browse, or choose New to create an assessment." : "Choose New to assess the landed cost of an import bill."} />
             </div>
           </section>
         )}

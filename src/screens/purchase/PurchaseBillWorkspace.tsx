@@ -55,6 +55,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   // ---- the list ----
   const [rows, setRows] = useState<PListRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [listReady, setListReady] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [msg, setMsg] = useState<{ text: string; kind: MsgKind }>({ text: "Loading…", kind: "info" });
@@ -62,7 +63,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   const loadList = useCallback(async () => {
     try {
       const r = await purchaseApi.list("bills", { companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, status: statusFilter || undefined, search: search.trim() || undefined, limit: 1000 });
-      setRows(r.rows); setTotal(r.total); setMsg({ text: "Ready", kind: "info" });
+      setRows(r.rows); setTotal(r.total); setListReady(true); setMsg({ text: "Ready", kind: "info" });
     } catch (e) { setMsg({ text: (e as Error).message, kind: "err" }); void dlg.error((e as Error).message); }
   }, [p.companyId, p.branchId, p.fyCode, statusFilter, search, dlg]);
   useEffect(() => { const t = setTimeout(() => void loadList(), search ? 250 : 0); return () => clearTimeout(t); }, [loadList, search]);
@@ -78,14 +79,15 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   };
 
   // ---- tabs ----
-  const [tabs, setTabs] = useState<EntryTab[]>([{ id: 1, docId: null, title: "New bill", dirty: false, state: null, fromChallan: null }]);
-  const [active, setActive] = useState<Active>(1);
+  const [tabs, setTabs] = useState<EntryTab[]>([]);
+  const [active, setActive] = useState<Active>("list");
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeRef = useRef(active);
   activeRef.current = active;
   const { activate, forget } = useWorkspaceFocus(active, setActive);
-  const nextId = useRef(2);
+  const nextId = useRef(1);
+  const initialViewHandled = useRef(false);
   const snaps = useRef(new Map<number, TabSnap>());
   const snapOf = (id: number): TabSnap => {
     let s = snaps.current.get(id);
@@ -104,6 +106,13 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     if (open) activate(open.id);
     else addTab({ docId: row.id, fromChallan: null, title: String(row.invoiceNumber) });
   }, [activate, addTab]);
+  useEffect(() => {
+    if (!listReady || initialViewHandled.current) return;
+    initialViewHandled.current = true;
+    if (tabsRef.current.length || activeRef.current !== "list") return;
+    const firstRecord = rows[rows.length - 1];
+    if (firstRecord) openDoc(firstRecord);
+  }, [listReady, openDoc, rows]);
   const closeTab = useCallback(async (id: number, force = false) => {
     if (!force && tabsRef.current.find((t) => t.id === id)?.dirty
       && !(await dlg.confirm("This bill has unsaved changes. Close the tab and lose them?", { title: "Close this tab?", variant: "warning", confirmLabel: "Close tab", cancelLabel: "Keep editing" }))) return;
@@ -115,7 +124,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     if (activeRef.current === id) {
       const fallback = list[at - 1]?.id ?? list[at + 1]?.id;
       if (fallback) activate(fallback);
-      else { const newId = nextId.current++; setTabs([...rest, { id: newId, docId: null, title: "New bill", dirty: false, state: null, fromChallan: null }]); activate(newId); return; }
+      else activate("list");
     }
     setTabs(rest);
   }, [activate, dlg, forget]);
@@ -139,7 +148,11 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
   });
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
-    if (typeof tabId !== "number") return;
+    if (typeof tabId !== "number") {
+      const row = rows.find((r) => r.id === id);
+      if (row) openDoc(row);
+      return;
+    }
     const tab = tabsRef.current.find((t) => t.id === tabId);
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
@@ -147,7 +160,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.hook.current = null;
     setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: String(row.invoiceNumber), dirty: false, state: String(row.state), initialForm: undefined, fromChallan: null } : t));
-  }, [dlg, rows]);
+  }, [dlg, openDoc, rows]);
   // a challan's "Create Bill" opens a new tab
   useEffect(() => {
     if (!p.fromChallan || consumedChallan === p.fromChallan.n) return;
@@ -208,7 +221,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkspaceTabs ariaLabel="Purchase bill tabs" active={active}
         tabs={tabs} onSelect={activate} onClose={(id) => closeTab(id)} onNew={() => openNew()} newTitle="New bill (F3)"
-        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, onNavigate: (id) => void navigateRecord(id) }}
+        navigation={{ ids: rows.map((r) => r.id).reverse(), currentId: activeTab?.docId ?? null, viewOnly: active === "list", onNavigate: (id) => void navigateRecord(id) }}
         rightContent={activeTab?.state ? <Pill text={activeTab.state} tone={STATE_TONE[activeTab.state]} /> : null} />
 
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
@@ -226,48 +239,10 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
               <span className="flex-1" />
               <button type="button" className="btn btn-primary h-9 px-4" onClick={() => openNew()}><Plus size={15} /> New bill <span className="kbd">F3</span></button>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative w-full max-w-[380px]">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by number, vendor or vendor invoice…  (/)" aria-label="Search bills" className="fld h-9 min-w-0 pl-9"
-                  onFocus={(e) => e.currentTarget.select()}
-                  onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); document.querySelector<HTMLElement>("[data-zone=list] [data-row]")?.focus(); } else if (e.key === "Escape") { e.stopPropagation(); (e.target as HTMLElement).blur(); } }} />
-              </div>
-              <div role="group" aria-label="Status filter" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-200/70 p-0.5">
-                {statusTabs.map((o) => {
-                  const on = statusFilter === o.value;
-                  return (
-                    <button key={o.value || "all"} type="button" aria-pressed={on} onClick={() => setStatusFilter(o.value)}
-                      className={`h-8 rounded-md px-3 text-[12.5px] transition-colors ${on ? "bg-white font-semibold text-ink shadow-sm" : "text-slate-600 hover:text-ink"}`}>{o.label}</button>
-                  );
-                })}
-              </div>
-              <span className="text-[12.5px] text-slate-500">{rows.length === total ? `${total} bill${total === 1 ? "" : "s"}` : `Showing ${rows.length} of ${total}`}</span>
-            </div>
-            <div data-zone="list" className="lg-card lg-scroll min-h-0 flex-1 overflow-auto"
-              onKeyDown={(e) => {
-                const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-row]")), i = items.indexOf(e.target as HTMLElement);
-                if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(i + 1, items.length - 1)]?.focus(); }
-                else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) searchRef.current?.focus(); else items[i - 1].focus(); }
-                else if (e.key === "Delete" && i >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); void deleteDraft(rows[i]); }
-              }}>
-              <div className={`lg-th xl-head min-w-[860px] ${COLS}`}>
-                <span>Invoice no</span><span className="text-right">Date ({calendar})</span><span>Vendor</span><span>Vendor invoice</span><span>Type</span><span>Status</span><span className="text-right">Amount</span>
-              </div>
-              {rows.length === 0 && <EmptyList icon={<Receipt size={20} />} title={search || statusFilter ? "No bills match" : "No bills in this branch and year yet"} hint={search || statusFilter ? "Try a different search or status." : "Press F3 to enter the first purchase bill."} />}
-              {rows.map((r) => (
-                <button key={r.id} type="button" data-row onClick={() => openDoc(r)} className={`lg-row xl-row min-w-[860px] ${COLS}`}>
-                  <span className="truncate font-mono text-[13px] font-semibold text-cobalt-800">{String(r.invoiceNumber)}</span>
-                  <span className="text-right tabular-nums text-slate-600">{dateText(r.invoiceDate)}</span>
-                  <span className="truncate font-medium text-ink">{r.vendorName}</span>
-                  <span className="truncate text-slate-500">{r.vendorInvoiceNo ?? ""}</span>
-                  <span>{r.invoiceType === "IMPORT"
-                    ? <span className="inline-flex h-[22px] items-center rounded-full bg-sky-50 px-2.5 text-[11.5px] font-semibold text-sky-800 ring-1 ring-inset ring-sky-200">Import</span>
-                    : <span className="text-slate-500">Local</span>}</span>
-                  <span><Pill text={String(r.state)} tone={STATE_TONE[String(r.state)]} /></span>
-                  <span className="text-right font-medium tabular-nums text-ink">{money(r.totalAmount)}</span>
-                </button>
-              ))}
+            <div className="lg-card lg-scroll min-h-0 flex-1 overflow-auto">
+              <EmptyList icon={<Receipt size={20} />}
+                title={!listReady ? (msg.kind === "err" ? msg.text : "Loading saved bills…") : rows.length ? "No bill open" : "No saved purchase bills yet"}
+                hint={!listReady ? "The workspace will open in view mode when records are ready." : rows.length ? "Use the record arrows above to browse, or choose New to create a bill." : "Choose New to enter the first purchase bill."} />
             </div>
           </section>
         )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { AlertTriangle, Lock, Plus, RotateCcw, Save, Search, X } from "lucide-react";
+import { AlertTriangle, Lock, Pencil, Plus, RotateCcw, Save, Search, X } from "lucide-react";
 import { mulRound2 } from "../../shared/decimal";
 import { soApi, type SoData, type SoLine } from "../api";
 import { fmtPaise, toPaise } from "../lib/money";
@@ -19,11 +19,13 @@ const HELP: [string, string][] = [
   ["Shift+Delete", "Cell me hote hue row hatao"],
   ["Ctrl+D", "Upar wali cell / row neeche copy (fill down)"],
   ["Ctrl+S", "Saare badlav save"],
+  ["F2", "Edit stock opening"],
+  ["Esc", "Edit se view mode me wapas"],
   ["F4 / /", "Search"],
   ["Alt+2", "Grid par jao"],
   ["F1 / ?", "Ye help"],
 ];
-const HINTS = ["Enter: Next", "Ctrl+S: Save", "Del: Remove row", "Ctrl+D: Fill down", "F4: Search", "F1: Help"];
+const HINTS = ["F2: Edit", "Esc: View", "Enter: Next", "Ctrl+S: Save", "Del: Remove row", "Ctrl+D: Fill down", "F4: Search", "F1: Help"];
 const COLS = "34px minmax(180px,1.6fr) minmax(110px,1fr) 104px 128px 92px 96px 116px 28px";
 
 interface Row { key: string; id?: number; sd: string; loc: string; batch: string; exp: string; qty: string; rate: string }
@@ -46,6 +48,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
   const [data, setData] = useState<SoData | null>(null);
   const [orig, setOrig] = useState<Row[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
+  const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
   const [errs, setErrs] = useState<Record<string, { col: string; msg: string }>>({});
   const [dialog, setDialog] = useState<DialogSpec | null>(null);
@@ -67,7 +70,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
     try {
       const d = await soApi.get(companyId, branchId, fyId);
       const r = d.lines.map(fromLine);
-      setData(d); setOrig(r); setRows(r.length ? r.map((x) => ({ ...x })) : [blankRow()]); setErrs({});
+      setData(d); setOrig(r); setRows(r.length ? r.map((x) => ({ ...x })) : [blankRow()]); setErrs({}); setEditing(false);
       flash(`Loaded ${d.lines.length} stock line(s)`, "info");
     } catch (e) { flash((e as Error).message, "err"); }
   };
@@ -75,7 +78,8 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
   useEffect(() => { if (externalMessage) flash(externalMessage.text, "info"); }, [externalMessage]);
 
   const fy = data?.fiscalYear;
-  const readOnly = !fy || fy.isClosed || fy.isOpeningBalanceLocked;
+  const canEdit = !!fy && !fy.isClosed && !fy.isOpeningBalanceLocked;
+  const readOnly = !canEdit || !editing;
   const prodBy = useMemo(() => new Map((data?.products ?? []).map((p) => [String(p.stockDetailId), p])), [data]);
 
   const live = useMemo(() => rows.filter((r) => !isBlank(r)), [rows]);
@@ -110,7 +114,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, data, prodBy]);
 
-  useEffect(() => setStatus({ mode: dirty ? "edit" : "view", count: live.length, shown: live.length, message: msg.text, kind: msg.kind, hints: HINTS }), [dirty, live.length, msg, setStatus]);
+  useEffect(() => setStatus({ mode: editing ? "edit" : "view", count: live.length, shown: live.length, message: msg.text, kind: msg.kind, hints: HINTS }), [editing, live.length, msg, setStatus]);
 
   // ---- options ----
   const productOpts = useMemo<ReferenceOption[]>(() => (data?.products ?? []).map((p) => ({ value: String(p.stockDetailId), label: `${p.code} — ${p.description}`, code: p.code, name: p.description, detail: `Unit: ${p.unitCode}${p.tracksBatch ? " · Batch tracked" : ""}${p.tracksExpiry ? " · Expiry tracked" : ""}`, searchText: `${p.unitCode} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive })), [data]);
@@ -214,32 +218,35 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
     finally { savingRef.current = false; setSaving(false); }
   };
   const reset = () => {
-    if (!dirty) return;
+    if (!dirty) { setEditing(false); return; }
     setDialog({
       title: "Discard changes?", body: "Saare unsaved badlav hat jayenge.", variant: "warning",
       buttons: [
         { label: "Stay", kind: "neutral", autoFocus: true, onClick: () => setDialog(null) },
-        { label: "Discard", kind: "danger", onClick: () => { setDialog(null); setRows(orig.length ? orig.map((x) => ({ ...x })) : [blankRow()]); setErrs({}); flash("Changes discarded.", "info"); } },
+        { label: "Discard", kind: "danger", onClick: () => { setDialog(null); setRows(orig.length ? orig.map((x) => ({ ...x })) : [blankRow()]); setErrs({}); setEditing(false); flash("Changes discarded.", "info"); } },
       ],
     });
   };
+  const startEdit = () => { if (canEdit) setEditing(true); };
 
-  const H = useRef({ save, dialogOpen: false, help: false });
-  H.current = { save, dialogOpen: !!dialog, help };
+  const H = useRef({ save, startEdit, reset, editing: false, dialogOpen: false, help: false });
+  H.current = { save, startEdit, reset, editing, dialogOpen: !!dialog, help };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const h = H.current;
       if (h.dialogOpen) return;
       if (h.help) { if (e.key === "Escape" || e.key === "F1") { e.preventDefault(); setHelp(false); } return; }
       const ctrl = e.ctrlKey || e.metaKey, kl = e.key.toLowerCase(), typing = (e.target as HTMLElement).tagName === "INPUT";
-      if (ctrl && kl === "s") { e.preventDefault(); void h.save(); }
+      if (e.key === "Escape" && h.editing && !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) { e.preventDefault(); h.reset(); }
+      else if (e.key === "F2" && !h.editing) { e.preventDefault(); h.startEdit(); }
+      else if (ctrl && kl === "s") { e.preventDefault(); void h.save(); }
       else if (e.key === "F4" || (ctrl && kl === "f") || (e.key === "/" && !typing)) { e.preventDefault(); searchRef.current?.focus(); }
       else if (e.key === "F1" || (e.key === "?" && !typing)) { e.preventDefault(); setHelp(true); }
       else if (e.altKey && e.key === "1") { e.preventDefault(); document.querySelector<HTMLElement>("[data-zone=sidebar] button[data-sb]")?.focus(); }
       else if (e.altKey && e.key === "2") { e.preventDefault(); gridRef.current?.querySelector<HTMLElement>('[data-field^="L."]:not(:disabled)')?.focus(); }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   const s = search.trim().toLowerCase();
@@ -274,7 +281,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
             {dirty && <span className="pb-1 text-[11px] text-amber-700">• {upserts.length + deletes.length} unsaved</span>}
           </div>
           <div className="double-rule mt-1" />
-          {readOnly && fy && <p className="mt-2 flex items-center gap-1.5 text-[12px] text-amber-800 bg-amber-50 border border-amber-300 px-2 py-1"><Lock size={13} /> {fy.isClosed ? "This fiscal year is closed." : "Opening balance is locked."} Stock opening is read-only{!fy.isClosed && " (unlock from the Opening Balance screen)"}.</p>}
+          {!canEdit && fy && <p className="mt-2 flex items-center gap-1.5 text-[12px] text-amber-800 bg-amber-50 border border-amber-300 px-2 py-1"><Lock size={13} /> {fy.isClosed ? "This fiscal year is closed." : "Opening balance is locked."} Stock opening is read-only{!fy.isClosed && " (unlock from the Opening Balance screen)"}.</p>}
         </div>
 
         <div className="px-4 pb-2 flex items-center gap-2 shrink-0">
@@ -345,8 +352,12 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
             </div>
           )}
           <div className="flex items-center gap-2 px-3 py-2 border-t border-slate-300">
-            <button className="btn btn-primary" disabled={readOnly || saving || !dirty} onClick={() => void save()}><Save size={14} /> Save <span className="kbd">Ctrl+S</span></button>
-            <button className="btn" disabled={!dirty} onClick={reset}><RotateCcw size={14} /> Reset</button>
+            {canEdit && !editing && <button className="btn" onClick={startEdit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>}
+            {editing && <>
+              <button className="btn btn-primary" disabled={saving || !dirty} onClick={() => void save()}><Save size={14} /> Save <span className="kbd">Ctrl+S</span></button>
+              <button className="btn" disabled={!dirty} onClick={reset}><RotateCcw size={14} /> Reset</button>
+              <button className="btn" onClick={reset}>Cancel <span className="kbd">Esc</span></button>
+            </>}
           </div>
         </div>
       </main>
