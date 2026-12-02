@@ -22,6 +22,7 @@ import LedgerReportScreen from "./screens/reports/LedgerReportScreen";
 import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen";
 import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
 import CashFlowScreen from "./screens/reports/CashFlowScreen";
+import CashReportsScreen from "./screens/reports/CashReportsScreen";
 import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
@@ -260,6 +261,13 @@ export default function App() {
           <VatRegisterScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
+        ) : screen === "rpt-cash" ? (
+          <CashReportsScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-ageing" || screen === "rpt-outstanding" ? (
           <AgeingScreen

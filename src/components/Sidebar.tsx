@@ -10,6 +10,7 @@ import {
   // Custom screens that are not driven by the master engine (grids etc.)
   export const CUSTOM_SCREENS = [
     "cash-bank",
+    "rpt-cash",
     "opening-balance",
     "stock-opening",
     "purchase-orders",
