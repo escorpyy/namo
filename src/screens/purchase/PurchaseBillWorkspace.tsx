@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest } from "../../lib/openRequest";
 import { Plus, Receipt, Search } from "lucide-react";
 import { flushSync } from "react-dom";
@@ -18,7 +19,7 @@ import type { DocSnapshot } from "./useDocScreen";
 // The Purchase Bill screen: a tab strip with the bill list first and one tab per bill being entered or viewed.
 // Only the open tab is on screen; the others keep their document in a snapshot and come back exactly as they were left.
 
-interface EntryTab { id: number; docId: number | null; title: string; dirty: boolean; state: string | null; initialForm?: BForm; fromChallan: { id: number; n: number } | null }
+interface EntryTab { rev?: number; id: number; docId: number | null; title: string; dirty: boolean; state: string | null; initialForm?: BForm; fromChallan: { id: number; n: number } | null }
 type Active = "list" | number;
 interface TabSnap { hook: MutableRefObject<DocSnapshot<BForm> | null> }
 
@@ -110,7 +111,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     if (!listReady || initialViewHandled.current) return;
     initialViewHandled.current = true;
     if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = rows[rows.length - 1];
+    const firstRecord = rows[0]; // the lists are newest-first: open the latest record
     if (firstRecord) openDoc(firstRecord);
   }, [listReady, openDoc, rows]);
   const closeTab = useCallback(async (id: number, force = false) => {
@@ -146,6 +147,7 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     if (open) activate(open.id);
     else addTab({ docId: id, fromChallan: null, title: "Bill" });
   });
+  const navigation = useRef(0);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
     if (typeof tabId !== "number") {
@@ -157,9 +159,15 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
     if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open bill ${String(row.invoiceNumber)}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const request = ++navigation.current;
+    try { // the record on screen stays until the next one has arrived
+      const record = await purchaseApi.get("bills", id, p.companyId);
+      if (request !== navigation.current) return; // a later arrow press won
+      parkRecord(id, record);
+    } catch (e) { void dlg.error((e as Error).message); return; }
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.hook.current = null;
-    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: String(row.invoiceNumber), dirty: false, state: String(row.state), initialForm: undefined, fromChallan: null } : t));
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, rev: (t.rev ?? 0) + 1, title: String(row.invoiceNumber), dirty: false, state: String(row.state), initialForm: undefined, fromChallan: null } : t));
   }, [dlg, openDoc, rows]);
   // a challan's "Create Bill" opens a new tab
   useEffect(() => {
@@ -228,8 +236,8 @@ export default function PurchaseBillWorkspace(p: PurchaseScreenProps & { fromCha
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
           <div className="contents">
-            <PurchaseBillEntry key={`${activeTab.id}:${activeTab.docId ?? "new"}`} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm} fromChallan={activeTab.fromChallan}
-              hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} />
+            <RecordCount.Provider value={rows.length}><PurchaseBillEntry key={`${activeTab.id}:${activeTab.rev ?? 0}`} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm} fromChallan={activeTab.fromChallan}
+              hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} /></RecordCount.Provider>
           </div>
         ) : (
           <section data-purchase-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">

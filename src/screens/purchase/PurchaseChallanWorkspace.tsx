@@ -21,6 +21,7 @@ const CFG: DocWorkspaceConfig<CForm, PListRow, PLookups> = {
   numberOf: (r) => String(r.challanNumber), stateOf, deletableStates: ["DRAFT"],
   cannotDeleteText: (no) => `Challan ${no} is confirmed; a confirmed challan cannot be deleted.`,
   statusOptions: OPTIONS, searchPlaceholder: "Search by number or vendor…  (/)",
+  get: (id, companyId) => purchaseApi.get("challans", id, companyId),
   loadLookups: (companyId) => purchaseApi.lookups(companyId),
   list: (q) => purchaseApi.list("challans", q),
   remove: (id, companyId, userId) => purchaseApi.remove("challans", id, companyId, userId),

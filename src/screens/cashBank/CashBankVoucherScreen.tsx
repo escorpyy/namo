@@ -3,7 +3,8 @@ import type { OpenRequest } from "../../lib/openRequest";
 import { PeekPanel, PeekToggle, usePeekOpen, usePeekTarget } from "../../components/PeekPanel";
 import { BillSettlementPanel, SettlementList, settlementsPayload, settlementsToMap, type SettleMap } from "./BillSettlementPanel";
 import { cashBankPeekRows, pendingNet } from "../../lib/peek";
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, useLayoutEffect } from "react";
+import { takeRecord, useStatusCount } from "../../lib/recordView";
 import { Ban, Check, Pencil, Plus, Save, Trash2, Undo2, X } from "lucide-react";
 import { accountBalancesApi, ApiError, cashBankApi, type AccountBalance, type CbDoc, type CbLookups, type CbStatus, type PDoc } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
@@ -97,20 +98,24 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
 
   // A tab starts one of three ways: put back as it was left, a saved voucher opened in view mode, or a new blank voucher.
   const restored = useRef(p.hookSnapRef.current);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const snap = restored.current;
     if (snap) { setForm(snap.form as CbForm); setBaseSig(snap.baseSig); setMode(snap.mode); setDoc(snap.doc as unknown as CbDoc | null); flash("Ready", "info"); return; }
     if (!p.docId) { show(p.initialForm ?? emptyForm(lk), "new", null); flash("New voucher", "info"); return; }
+    const open = (d: CbDoc) => { show(toForm(d), "view", d); flash(`Opened ${d.voucherNumber}`, "info"); };
+    const fetched = takeRecord<CbDoc>(p.docId);
+    if (fetched) { open(fetched); return; }
     let live = true;
-    cashBankApi.get(p.docId, p.companyId).then((d) => { if (live) { show(toForm(d), "view", d); flash(`Opened ${d.voucherNumber}`, "info"); } }).catch((e: Error) => { if (live) fail(e, "Could not open the voucher"); });
+    cashBankApi.get(p.docId, p.companyId).then((d) => { if (live) open(d); }).catch((e: Error) => { if (live) fail(e, "Could not open the voucher"); });
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (form) p.hookSnapRef.current = { doc: doc as unknown as PDoc | null, mode, form, baseSig, selectedId: doc?.id ?? null }; });
-  useEffect(() => { p.onMeta(p.tabId, { title: doc ? doc.voucherNumber : "New voucher", dirty, docId: doc?.id ?? null }); }, [doc?.voucherNumber, doc?.id, dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onMeta(p.tabId, { title: doc ? doc.voucherNumber : "New voucher", dirty, docId: doc?.id ?? p.docId ?? null }); }, [doc?.voucherNumber, doc?.id, dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.externalMessage) flash(p.externalMessage.text, "info"); }, [p.externalMessage, flash]);
 
-  useEffect(() => p.setStatus({ mode, count: 0, shown: 0, message: msg.text, kind: msg.kind, hints: HINTS }), [mode, msg, p.setStatus]);
+  const barStatus = useStatusCount({ mode, count: 0, shown: 0, message: msg.text, kind: msg.kind, hints: HINTS });
+  useEffect(() => p.setStatus(barStatus), [mode, barStatus.count, msg, p.setStatus]);
 
   // ---------- balances ----------
   const fyCodeFor = useCallback((date: string) => fyOf(lk, date)?.code ?? p.fyCode, [fyOf, lk, p.fyCode]);

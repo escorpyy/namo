@@ -18,6 +18,7 @@ const CFG: DocWorkspaceConfig<OForm, PListRow, PLookups> = {
   numberOf: (r) => String(r.orderNumber), stateOf: (r) => String(r.status), deletableStates: ["DRAFT"],
   cannotDeleteText: (no, state) => `Order ${no} is ${state.toLowerCase()}; only a draft order can be deleted.`,
   statusOptions: OPTIONS, searchPlaceholder: "Search by number or vendor…  (/)",
+  get: (id, companyId) => purchaseApi.get("orders", id, companyId),
   loadLookups: (companyId) => purchaseApi.lookups(companyId),
   list: (q) => purchaseApi.list("orders", q),
   remove: (id, companyId, userId) => purchaseApi.remove("orders", id, companyId, userId),

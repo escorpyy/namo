@@ -190,13 +190,18 @@ textarea:focus:not(:disabled):not([readonly]) {
   border-color: #d9a406;
 }
 
-/* Purchase screens: a blocked field is not dimmed. It reads like any other field; it just cannot be used. (Action buttons are not covered.) */
-[data-purchase-document] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled,
-[data-purchase-document] [data-grid] button:disabled {
+/* Document screens, and register screens while only viewing: a blocked field is not dimmed. It reads like any other field; it just cannot be used. (Action buttons are not covered.) */
+:is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled,
+:is([data-purchase-document], [data-assessment-document], [data-view-mode]) [data-grid] button:disabled {
   opacity: 1 !important;
   color: theme("colors.ink.DEFAULT") !important;
   -webkit-text-fill-color: theme("colors.ink.DEFAULT");
   background-color: #fff !important;
   cursor: default;
 }
-[data-purchase-document] .lg-grid :is(input, select, textarea, [data-grid] button):disabled { background-color: transparent !important; }
+:is([data-purchase-document], [data-assessment-document], [data-view-mode]) .lg-grid :is(input, select, textarea, [data-grid] button):disabled { background-color: transparent !important; }
+/* a line cannot be removed while viewing: no button that looks usable */
+:is([data-purchase-document], [data-view-mode]) [data-grid] button[aria-label^="Remove"]:disabled { visibility: hidden; }
+/* an empty blocked field stays empty: no "Choose…" or "YYYY.MM.DD" that could be read as a value */
+:is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input, textarea):disabled::placeholder { color: transparent !important; -webkit-text-fill-color: transparent; }
+:is([data-purchase-document], [data-assessment-document], [data-view-mode]) select:disabled:has(> option[value=""]:checked) { color: transparent !important; -webkit-text-fill-color: transparent; }

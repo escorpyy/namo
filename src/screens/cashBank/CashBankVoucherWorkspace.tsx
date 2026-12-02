@@ -19,6 +19,7 @@ const CFG: DocWorkspaceConfig<CbForm, CbListRow, CbLookups> = {
   numberOf: (r) => r.voucherNumber, stateOf: (r) => r.status, deletableStates: ["DRAFT"],
   cannotDeleteText: (no, state) => `Voucher ${no} is ${state.toLowerCase()}; only a draft can be deleted. Reverse a posted voucher instead.`,
   statusOptions: STATUS_OPTIONS, searchPlaceholder: "Search by number, ledger or payee…  (/)",
+  get: (id, companyId) => cashBankApi.get(id, companyId),
   loadLookups: (companyId) => cashBankApi.lookups(companyId),
   list: (q) => cashBankApi.list(q),
   remove: (id, companyId, userId) => cashBankApi.remove(id, companyId, userId),
