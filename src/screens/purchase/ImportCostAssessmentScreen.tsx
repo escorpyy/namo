@@ -12,6 +12,8 @@ import { LedgerTab } from "../../components/purchase/AssessmentLedgerTab";
 import { MatrixTab } from "../../components/purchase/AssessmentMatrixTab";
 import { ProductsTab } from "../../components/purchase/AssessmentProductsTab";
 import { AssessmentInsights, AssessmentSummary } from "../../components/purchase/AssessmentPanels";
+import { HeaderSummary } from "../../components/purchase/EntryShell";
+import { adToBs } from "../../lib/nepaliDate";
 import { EmptyPanel, SidePanel, usePanelState } from "../../components/purchase/BillPanels";
 import { DocHeader, focusStep, formEnterKey, FormSection, Pill } from "../../components/purchase/Bits";
 import { allocationCsv, openAssessmentsFor, readiness } from "../../lib/assessmentInsights";
@@ -427,6 +429,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && stage === "work" && !target.closest('[role="dialog"]')) {
       e.preventDefault(); goSection(e.key === "ArrowRight" ? 1 : -1); return;
     }
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyH") { e.preventDefault(); e.stopPropagation(); if (stage === "work") editHeader(); else confirmHeader(); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       if (e.code === "Digit1" || e.code === "Digit2") { e.preventDefault(); focusZone(e.code === "Digit1" ? "sidebar" : "form"); return; }
       if (e.code === "BracketLeft") { e.preventDefault(); toggleLeft(); }
@@ -550,14 +553,14 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
         branchName={p.branchName} fyCode={p.fyCode} dirty={dirty} steps={doc ? undefined : { labels: ["Header", "Charges"], current: stage === "header" ? 0 : 1 }}
         right={<span className="max-w-[40ch] truncate text-[12px] text-slate-500" role="status" title={message}>{message}</span>} />
 
+      {stage === "work" && (
+        <HeaderSummary onOpen={editHeader} items={[billLabel || "Goods bill", doc ? String(doc.assessmentNumber) : "New assessment", form.assessmentDate ? (p.calendar === "BS" ? adToBs(form.assessmentDate) ?? form.assessmentDate : form.assessmentDate) : "—", ...(form.referenceNo ? [form.referenceNo] : [])]} />
+      )}
       <div className="flex min-h-0 flex-1">
-        <SidePanel side="left" title="Header" collapsed={leftCollapsed} onToggle={toggleLeft} shortcut="Alt+[">
-          {headerReady
-            ? <AssessmentSummary assessmentNumber={doc?.assessmentNumber} date={form.assessmentDate} billLabel={billLabel} referenceNo={form.referenceNo} remarks={form.remarks} calendar={p.calendar} readOnly={!editing} onEdit={editHeader} isImport={isImport} />
-            : <EmptyPanel>The header you enter in the middle appears here.</EmptyPanel>}
-        </SidePanel>
-
-        <div data-zone="form" onKeyDown={formEnterKey} className={`lg-scroll min-w-0 flex-1 px-5 py-4 ${stage === "header" ? "overflow-y-auto" : "flex min-h-0 flex-col gap-4 overflow-hidden"}`}>
+        <div data-zone="form" onKeyDown={(e) => {
+          if (stage === "header" && editing && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).getAttribute("data-field") === "remarks") { e.preventDefault(); e.stopPropagation(); confirmHeader(); return; }
+          formEnterKey(e);
+        }} className={`lg-scroll min-w-0 flex-1 px-5 py-4 ${stage === "header" ? "overflow-y-auto" : "flex min-h-0 flex-col gap-4 overflow-hidden"}`}>
           {stage === "header" ? (
             <div className="space-y-4">
               {!doc && <p className="text-[12.5px] text-slate-500">Choose the goods bill and set the date. The charges open when the header is complete.</p>}

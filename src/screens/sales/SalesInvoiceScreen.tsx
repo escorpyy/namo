@@ -11,9 +11,11 @@ import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, DocHeader, Pill, formEnterKey, money } from "../../components/purchase/Bits";
 import { Dialog } from "../../components/Dialog";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
-import { PeekPanel, PeekToggle, usePeekOpen } from "../../components/PeekPanel";
+import { EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
+import { adToBs } from "../../lib/nepaliDate";
 import { useTermsDialog } from "../../components/purchase/TermsDialog";
-import { parseAmount } from "../../../shared/cashBankVoucher";
 import { Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import CustomerSide from "./CustomerSide";
 import { ExportPanel, DATE_KEYS, blankExport, exportFromDoc, foreignCurrency, type ExportValues } from "../../components/sales/ExportPanel";
@@ -219,115 +221,83 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
     errors: s.errors, clearError: s.clearError, setTerms: (terms) => s.patch({ terms }), contextKey: String(p.companyId), noun: "invoice",
   });
 
-  // ---- the customer panel (F6): balance with this invoice added, credit limit, recent invoices ----
-  const [peekOpen, togglePeek] = usePeekOpen();
+  // ---- the customer panel: balance, credit limit and recent invoices ----
   const target = f?.customerGLId ? { glId: Number(f.customerGLId), subId: f.subLedgerId ? Number(f.subLedgerId) : null } : null;
-  const draftLike = !doc || state === "DRAFT";
-  const paise = (v: string | null | undefined) => { if (!v) return 0n; const neg = v.startsWith("-"); const n = parseAmount(neg ? v.slice(1) : v) ?? 0n; return neg ? -n : n; };
-  const pending = target && draftLike && preview.status === "ready" ? paise(preview.netAmount) : 0n; // a posted invoice is already in the balance
+  const activeTerms = (lk?.terms ?? []).filter((t) => t.isActive);
+  const hasHeaderTerms = activeTerms.some((t) => !(t as any).isProductwise) || (f?.terms ?? []).some((t) => !isBlankTerm(t));
   const peekFy = lk?.fiscalYears.find((y) => f && y.startDate <= f.invoiceDate && f.invoiceDate <= y.endDate)?.code ?? p.fyCode;
-  const creditLimit = customer?.creditLimit ? paise(customer.creditLimit) : null;
 
-  const onFormKey = formEnterKey;
+  const shell = useEntryShell({ storageKey: "sales", docId: doc?.id, errors: s.errors, partyField: "customerGLId", onTerms: () => { if (hasHeaderTerms) T.open({ scope: "header" }); } });
+  const productInfo = useProductInfo(p.companyId, p.branchId, f?.lines[shell.focusLine]?.productId ?? "");
   if (!f || !lk) return <section data-purchase-document className="grid min-h-0 flex-1 place-items-center text-slate-500">Loading…</section>;
+  const headerDone = Object.entries(cfg.validate(f, lk)).every(([key, message]) => !message || /^(L\.|T\.|exp\.)/.test(key) || key === "lines" || key === "terms" || key === "exportDetail");
+  const signedMoney = (value: string) => (value.startsWith("-") ? `− ${money(value.slice(1))}` : money(value) || "0.00");
+  const focusProduct = f.lines[shell.focusLine]?.productId ?? "";
+  const fmtDate = (v: string) => (v ? (p.calendar === "BS" ? adToBs(v) ?? v : v) : "—");
   return (
     <>
-      <div className="ledger flex min-h-0 min-w-0 flex-1">
-        <section data-purchase-document className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <DocHeader title="Sales Invoice" number={doc ? String(doc.invoiceNumber) : undefined} pill={state && <Pill text={state} tone={STATE_TONE[state]} />} branchName={p.branchName} fyCode={p.fyCode} dirty={s.dirty}
-            right={<PeekToggle open={peekOpen} onClick={togglePeek} />} />
-          {notice && <div className="shrink-0 px-5 pt-2">{notice}</div>}
-          {/* one screen: header on top, the lines take what is left, terms and totals stay at the bottom */}
-          <div data-zone="form" onKeyDown={onFormKey} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden px-5 py-3">
-            <div className="shrink-0">
-              <FormTable label="Invoice header" pairs={5}>
-                <tr>
-                  <FLabel>Invoice No</FLabel>
-                  <FCell><NumberField bare label="Invoice No" documentType="SALES_INVOICE" companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.invoiceNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></FCell>
-                  <DateCell name="invoiceDate" label="Invoice Date" value={f.invoiceDate} calendar={p.calendar} readOnly={ro} error={s.err("invoiceDate")}
-                    onChange={(v) => { const due = f.dueDays ? addDaysIso(v, Number(f.dueDays)) : ""; s.patch(due ? { invoiceDate: v, dueDate: due } : { invoiceDate: v }); s.clearError("invoiceDate"); }} />
-                  <FLabel>Invoice Type</FLabel>
-                  <FCell><select data-field="invoiceType" aria-label="Invoice Type" disabled={ro} value={f.invoiceType} onChange={(e) => s.patch({ invoiceType: e.target.value as SForm["invoiceType"] })} className="fld"><option value="LOCAL">Local</option><option value="EXPORT">Export</option></select></FCell>
-                  <FLabel>Sales Type</FLabel>
-                  <FCell error={s.err("salesType")}><select data-field="salesType" aria-label="Sales Type" disabled={ro} value={f.salesType} onChange={(e) => { s.patch({ salesType: e.target.value as SForm["salesType"] }); s.clearError("salesType"); }} className="fld"><option value="GOODS_SALES">Goods sales</option><option value="SERVICE_SALES">Service sales</option></select></FCell>
-                  {ec("agent").show ? <FLabel>{ec("agent").mandatory ? "Salesperson *" : "Salesperson"}</FLabel> : <FLabel>{""}</FLabel>}
-                  {ec("agent").show ? <FCell error={s.err("agentId")}>
-                    <MasterReferencePicker fieldName="agentId" label="Salesperson" scopeKey="agents" contextKey={String(p.companyId)} placeholder={ec("agent").mandatory ? "Salesperson (required)" : "Salesperson (optional)"} value={f.agentId} hasError={!!s.err("agentId")} options={agents} disabled={ro} createMaster={{ key: "agents" }}
-                      onChange={(v) => s.patch({ agentId: v })} onCommit={(el, dir) => focusStep(el, dir)} />
-                  </FCell> : <FCell>{null}</FCell>}
-                </tr>
-                <tr>
-                  <FLabel required>Customer</FLabel>
-                  <FCell colSpan={3} error={s.err("customerGLId")}>
-                    <MasterReferencePicker fieldName="customerGLId" label="Customer ledger" scopeKey="customer-ledgers" contextKey={String(p.companyId)} placeholder="Choose customer ledger…" required value={f.customerGLId} hasError={!!s.err("customerGLId")} options={customers} disabled={ro}
+      <EntryFrame shell={shell} partyLabel="Customer" partyName={customer?.name} notice={notice}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone, ro, hasHeaderTerms, openHeaderTerms: (after) => T.open({ scope: "header", continueAfterApply: after }) })}
+        summary={<HeaderSummary shell={shell} items={[customer?.name ?? "Customer", `Inv ${doc ? String(doc.invoiceNumber) : f.docNumber || "—"}`, fmtDate(f.invoiceDate), f.invoiceType === "EXPORT" ? "Export" : "Local", `Due ${f.dueDate ? fmtDate(f.dueDate) : f.dueDays ? `${f.dueDays} days` : "—"}`]} />}
+        header={<>
+          <WideHeader>
+            <HField label="Invoice No" span={2}><NumberField bare label="Invoice No" documentType="SALES_INVOICE" companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.invoiceNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></HField>
+            <HField label="Invoice Date" span={2} error={s.err("invoiceDate")}><DateCell name="invoiceDate" label="Invoice Date" value={f.invoiceDate} calendar={p.calendar} readOnly={ro} error={s.err("invoiceDate")}
+                    onChange={(v) => { const due = f.dueDays ? addDaysIso(v, Number(f.dueDays)) : ""; s.patch(due ? { invoiceDate: v, dueDate: due } : { invoiceDate: v }); s.clearError("invoiceDate"); }} /></HField>
+            <HField label="Invoice Type" span={2}><select data-field="invoiceType" aria-label="Invoice Type" disabled={ro} value={f.invoiceType} onChange={(e) => s.patch({ invoiceType: e.target.value as SForm["invoiceType"] })} className="fld"><option value="LOCAL">Local</option><option value="EXPORT">Export</option></select></HField>
+            <HField label="Sales Type" span={2} error={s.err("salesType")}><select data-field="salesType" aria-label="Sales Type" disabled={ro} value={f.salesType} onChange={(e) => { s.patch({ salesType: e.target.value as SForm["salesType"] }); s.clearError("salesType"); }} className="fld"><option value="GOODS_SALES">Goods sales</option><option value="SERVICE_SALES">Service sales</option></select></HField>
+            {ec("agent").show && <HField label="Salesperson" span={2} required={ec("agent").mandatory} error={s.err("agentId")}><MasterReferencePicker fieldName="agentId" label="Salesperson" scopeKey="agents" contextKey={String(p.companyId)} placeholder={ec("agent").mandatory ? "Salesperson (required)" : "Salesperson (optional)"} value={f.agentId} hasError={!!s.err("agentId")} options={agents} disabled={ro} createMaster={{ key: "agents" }}
+                      onChange={(v) => s.patch({ agentId: v })} onCommit={(el, dir) => focusStep(el, dir)} /></HField>}
+            <HField label="Customer" span={4} required error={s.err("customerGLId")}><MasterReferencePicker fieldName="customerGLId" label="Customer ledger" scopeKey="customer-ledgers" contextKey={String(p.companyId)} placeholder="Choose customer ledger…" required value={f.customerGLId} hasError={!!s.err("customerGLId")} options={customers} disabled={ro}
                       createMaster={{ key: "party", defaults: { glType: "CUSTOMER" }, valueFrom: (r) => String(r.generalLedgerId ?? r.id) }}
                       onChange={(v) => {
                         // a new customer brings its credit days, unless due days are already filled
                         const days = v && v !== f.customerGLId && !f.dueDays ? lk.vendors.find((x) => String(x.id) === v)?.paymentTermDays : null;
                         s.patch(days ? { customerGLId: v, subLedgerId: "", dueDays: String(days), dueDate: f.invoiceDate ? addDaysIso(f.invoiceDate, days) : f.dueDate } : { customerGLId: v, subLedgerId: "" });
                         s.clearError("customerGLId", "subLedgerId");
-                      }} onCommit={(el, dir) => focusStep(el, dir)} />
-                  </FCell>
-                  <FLabel required={!!customer?.requiresSubLedger}>{customer?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (not needed)"}</FLabel>
-                  <FCell colSpan={5} error={s.err("subLedgerId")}>
-                    <MasterReferencePicker fieldName="subLedgerId" label="Sub Ledger" scopeKey="sub-ledger" contextKey={`${p.companyId}:${f.customerGLId || "none"}`} placeholder={subs.length ? "Choose sub ledger…" : customer?.requiresSubLedger ? "None yet — Ctrl+M to create" : "—"} value={f.subLedgerId} hasError={!!s.err("subLedgerId")} options={subs}
+                      }} onCommit={(el, dir) => focusStep(el, dir)} /></HField>
+            <HField label={customer?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (not needed)"} span={3} required={!!customer?.requiresSubLedger} error={s.err("subLedgerId")}><MasterReferencePicker fieldName="subLedgerId" label="Sub Ledger" scopeKey="sub-ledger" contextKey={`${p.companyId}:${f.customerGLId || "none"}`} placeholder={subs.length ? "Choose sub ledger…" : customer?.requiresSubLedger ? "None yet — Ctrl+M to create" : "—"} value={f.subLedgerId} hasError={!!s.err("subLedgerId")} options={subs}
                       disabled={ro || (subs.length === 0 && !customer?.requiresSubLedger)} required={!!customer?.requiresSubLedger} createMaster={customer?.requiresSubLedger ? { key: "sub-ledger", defaults: { generalLedgerId: f.customerGLId } } : undefined}
-                      onChange={(v) => { s.patch({ subLedgerId: v }); s.clearError("subLedgerId"); }} onCommit={(el, dir) => focusStep(el, dir)} />
-                  </FCell>
-                </tr>
-                <tr>
-                  <FLabel>Due Days</FLabel>
-                  <FCell error={s.err("dueDays")}><TextInput name="dueDays" label="Due Days" value={f.dueDays} max={4} readOnly={ro} error={s.err("dueDays")}
-                    onChange={(v) => { if (!/^\d{0,4}$/.test(v)) return; const due = v ? addDaysIso(f.invoiceDate, Number(v)) : ""; s.patch(due ? { dueDays: v, dueDate: due } : { dueDays: v }); if (due) s.clearError("dueDate"); }} /></FCell>
-                  <DateCell name="dueDate" label="Due Date" value={f.dueDate} onChange={(v) => { s.patch({ dueDate: v }); s.clearError("dueDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("dueDate") ?? dueDateOrderError} />
-                  <Filler pairs={3} />
-                </tr>
-              </FormTable>
+                      onChange={(v) => { s.patch({ subLedgerId: v }); s.clearError("subLedgerId"); }} onCommit={(el, dir) => focusStep(el, dir)} /></HField>
+            <HField label="Due Days" span={1} error={s.err("dueDays")}><TextInput name="dueDays" label="Due Days" value={f.dueDays} max={4} readOnly={ro} error={s.err("dueDays")}
+              onChange={(v) => { if (!/^\d{0,4}$/.test(v)) return; const due = v ? addDaysIso(f.invoiceDate, Number(v)) : ""; s.patch(due ? { dueDays: v, dueDate: due } : { dueDays: v }); if (due) s.clearError("dueDate"); }} /></HField>
+            <HField label="Due Date" span={2} error={s.err("dueDate") ?? dueDateOrderError}><DateCell name="dueDate" label="Due Date" value={f.dueDate} onChange={(v) => { s.patch({ dueDate: v }); s.clearError("dueDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("dueDate") ?? dueDateOrderError} /></HField>
+          </WideHeader>
+          {f.invoiceType === "EXPORT" && <div className="border-t border-slate-100 p-2"><ExportPanel value={f.exp} onChange={(exp) => { s.patch({ exp }); s.clearError("exportDetail"); }} readOnly={ro} errors={s.errors} calendar={p.calendar} /></div>}
+        </>}
+        lines={<LinesGrid fill kind="sales" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? f.exp.exportCurrency.trim().toUpperCase() : undefined} lines={f.lines} onChange={(lines) => T.updateLines(lines, (c) => s.patch(c))} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
+                onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />}
+        below={<div className="shrink-0"><RemarksTable value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} /></div>}
+        partyPanel={<div className="min-h-0 flex-1">
+          {customer && (
+            <div className="space-y-0.5 border-b border-slate-200 px-2 py-1.5 text-[12px]">
+              <div className="truncate font-semibold text-ink" title={customer.name}>{customer.name}</div>
+              {customer.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>Credit days</span><span>{customer.paymentTermDays} days</span></div>}
+              {customer.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(customer.creditLimit)}</span></div>}
             </div>
-
-            {f.invoiceType === "EXPORT" && <ExportPanel value={f.exp} onChange={(exp) => { s.patch({ exp }); s.clearError("exportDetail"); }} readOnly={ro} errors={s.errors} calendar={p.calendar} />}
-
-            <section className="lg-card flex min-h-0 flex-1 flex-col">
-              <LinesGrid fill kind="sales" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? f.exp.exportCurrency.trim().toUpperCase() : undefined} lines={f.lines} onChange={(lines) => T.updateLines(lines, (c) => s.patch(c))} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
-                onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />
-            </section>
-            <div className="shrink-0"><RemarksTable value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} /></div>
-
-            <section className="lg-card flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" aria-label="Invoice terms">
-              <div className="min-w-0 flex-1">
-                <h2 className="lg-card-title">Invoice terms</h2>
-                <p className="lg-card-hint mt-0.5">Discount, tax, round off and other charges on the whole invoice. A line's own terms open from its Term Amount cell.</p>
-              </div>
-              <span className="lg-chip">{T.header.count} terms</span>
-              <b className="min-w-[100px] text-right text-[15px] font-semibold tabular-nums">{T.header.amount.startsWith("-") ? `− ${money(T.header.amount.slice(1))}` : money(T.header.amount) || "0.00"}</b>
-              <button type="button" data-nav="header-terms" className="btn" onClick={() => T.open({ scope: "header" })}>{ro ? "View terms" : "Assess terms"}</button>
-              {s.err("terms") && <p role="alert" className="w-full text-[12px] text-rose-700">{s.err("terms")}</p>}
-            </section>
-          </div>
-
-          <footer className="tape flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-3">
-            <div className="min-w-0 flex-1"><PurchaseInvoiceTotals compact noun="invoice" preview={preview} savedDoc={doc} readOnly={ro} hasLines={liveLines > 0} /></div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {!ro ? (
-                <>
-                  <button data-nav className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-                  <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
-                </>
-              ) : (
-                <>
-                  <button data-nav className="btn" onClick={() => p.onNew()}><Plus size={14} /> New <span className="kbd">F3</span></button>
-                  <button data-nav className="btn" disabled={!doc || !cfg.editable(doc)} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-                  <button data-nav className="btn" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
-                  {actions && <><span className="tape-sep mx-1" />{actions}</>}
-                </>
-              )}
-            </div>
-          </footer>
-        </section>
-        <PeekPanel open={peekOpen} onToggle={togglePeek} target={target} companyId={p.companyId} branchId={p.branchId} fiscalYear={peekFy} date={f.invoiceDate}
-          pending={pending} calendar={p.calendar} ownKind="JOURNAL" creditLimit={creditLimit}
-          extra={target ? <CustomerSide companyId={p.companyId} branchId={p.branchId} userId={p.userId} customerGLId={target.glId} doc={doc ? { id: doc.id, invoiceNumber: doc.invoiceNumber, state: doc.state, fiscalYear: doc.fiscalYear } : null} fiscalYears={lk?.fiscalYears} calendar={p.calendar} onOpen={p.onOpenDoc} /> : null} />
-      </div>
+          )}
+          {target ? <CustomerSide companyId={p.companyId} branchId={p.branchId} userId={p.userId} customerGLId={target.glId} doc={doc ? { id: doc.id, invoiceNumber: doc.invoiceNumber, state: doc.state, fiscalYear: doc.fiscalYear } : null} fiscalYears={lk.fiscalYears} calendar={p.calendar} onOpen={p.onOpenDoc} /> : <p className="p-3 text-[12px] text-slate-500">Choose a customer to see their recent invoices.</p>}
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={lk} productId={focusProduct} info={productInfo} calendar={p.calendar} currentRate={f.lines[shell.focusLine]?.rate ?? ""} />}
+        ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={peekFy} date={f.invoiceDate} vendorGLId={f.customerGLId} subLedgerId={f.subLedgerId} calendar={p.calendar} />}
+        footerMain={<PurchaseInvoiceTotals compact summaryOnly hideTerms={!hasHeaderTerms} noun="invoice" preview={preview} savedDoc={doc} readOnly={ro} hasLines={liveLines > 0}
+          termsAction={<button type="button" data-nav="header-terms" onClick={() => T.open({ scope: "header" })} title="F8 · Invoice terms" className="flex flex-col items-start text-left text-white hover:text-brass">
+            <span className="flex items-center gap-2 text-[12px] font-medium text-white/65">{ro ? "View terms" : "Net terms"}{s.err("terms") && <span className="font-semibold text-rose-300">Required</span>}</span>
+            <span className="flex items-center gap-2 text-[15px] font-semibold leading-tight tabular-nums">{signedMoney(T.header.amount)} <span className="kbd">F8</span></span>
+          </button>} />}
+        footerButtons={!ro ? (
+          <>
+            <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
+            <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
+          </>
+        ) : (
+          <>
+            <button data-nav className="btn" onClick={() => p.onNew()}><Plus size={14} /> New <span className="kbd">F3</span></button>
+            <button data-nav className="btn" disabled={!doc || !cfg.editable(doc)} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
+            <button data-nav className="btn" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
+            {actions && <><span className="tape-sep mx-1" />{actions}</>}
+          </>
+        )} />
       {T.node}
       {s.dialog && <Dialog spec={s.dialog} onClose={() => s.setDialog(null)} />}
       {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}

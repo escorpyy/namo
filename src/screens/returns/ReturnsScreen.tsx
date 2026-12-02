@@ -11,6 +11,9 @@ import { useWorkspaceFocus } from "../../lib/workspaceFocus";
 import { defaultDate } from "../../lib/purchaseForm";
 import { adToBs } from "../../lib/nepaliDate";
 import type { MsgKind } from "../../types";
+import { CountStrip, EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import NewReturnForm, { type ReturnFormSnapshot } from "./NewReturnForm";
 import { returnLookups, returnWords, shownDate, type ReturnsProps } from "./returnCommon";
 
@@ -238,7 +241,7 @@ function ReturnWorkspace(p: ReturnsProps) {
           <NewReturnForm key={activeTab.id} {...p} tabId={activeTab.id} invoiceId={activeTab.invoiceId} lookups={lookups}
             snapRef={snapOf(activeTab.id).form} onMeta={onMeta} onPosted={(message, noteId) => void onPosted(activeTab.id, message, noteId)} />
         ) : activeTab?.kind === "note" ? (
-          <Note key={`${activeTab.id}:${activeTab.doc.state}`} {...p} tabId={activeTab.id} doc={activeTab.doc}
+          <Note key={`${activeTab.id}:${activeTab.doc.state}`} {...p} lookups={lookups} tabId={activeTab.id} doc={activeTab.doc}
             snapRef={snapOf(activeTab.id).note} onMeta={onNoteMeta}
             onReversed={(doc) => {
               snapOf(activeTab.id).note.current = null;
@@ -308,7 +311,7 @@ function ReturnWorkspace(p: ReturnsProps) {
 }
 
 function Note(p: ReturnsProps & {
-  tabId: number; doc: ReturnNoteDoc; snapRef: MutableRefObject<NoteSnapshot | null>;
+  lookups: PLookups; tabId: number; doc: ReturnNoteDoc; snapRef: MutableRefObject<NoteSnapshot | null>;
   onMeta: (tabId: number, dirty: boolean) => void; onReversed: (doc: ReturnNoteDoc) => void;
 }) {
   const { doc } = p, w = returnWords(p.kind), dlg = useDialog();
@@ -334,39 +337,39 @@ function Note(p: ReturnsProps & {
     finally { setBusy(false); }
   };
 
-  const fact = (label: string, value: string | null | undefined) => value ? <div><dt className="text-[11px] text-slate-500">{label}</dt><dd className="text-slate-800">{value}</dd></div> : null;
+  const noInfo = useProductInfo(p.companyId, p.branchId, "");
+  const party = p.lookups.vendors.find((v) => v.code === doc.partyCode);
+  const shell = useEntryShell({ storageKey: p.kind === "SALES" ? "return.sales" : "return.purchase", docId: doc.id, errors: {}, partyField: "party" });
+  const fact = (label: string, value: string | null | undefined, span = 2) => value ? <HField label={label} span={span}><div className="flex h-8 items-center truncate text-[13px] text-slate-800" title={value}>{value}</div></HField> : null;
+  const ledgerFy = p.lookups.fiscalYears.find((y) => y.startDate <= doc.noteDate && doc.noteDate <= y.endDate)?.code ?? p.fyCode;
   return (
-    <section data-zone="form" className="lg-scroll min-h-0 flex-1 overflow-auto px-6 py-5">
-      <div className="mx-auto max-w-5xl rounded border border-slate-300 bg-white p-4 text-[13px]">
-        <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-[15px] font-semibold">{doc.noteNumber}</span><Pill text={doc.state} tone={doc.state === "POSTED" ? "green" : "red"} /></div>
-        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {fact(w.party, `${doc.partyCode} ${doc.partyName}`)}
+    <div data-zone="note" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <EntryFrame shell={shell} partyLabel={w.party} partyName={doc.partyName}
+        notice={doc.state === "REVERSED" ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">This return was reversed{doc.reversalVoucherNumber ? <> (voucher <b className="font-mono">{doc.reversalVoucherNumber}</b>)</> : ""}.</p> : undefined}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone: false, ro: true })}
+        summary={<HeaderSummary shell={shell} items={[doc.partyName, doc.noteNumber, shownDate(doc.noteDate, p.calendar), doc.invoiceNumber ? `${w.bill} ${doc.invoiceNumber}` : "Without " + w.bill]} trailing={<Pill text={doc.state} tone={doc.state === "POSTED" ? "green" : "red"} />} />}
+        header={<WideHeader>
+          {fact(w.party, `${doc.partyCode} ${doc.partyName}`, 4)}
+          {fact("Return no.", doc.noteNumber)}
           {fact("Return date", shownDate(doc.noteDate, p.calendar))}
           {fact(`Against ${w.bill}`, doc.invoiceNumber ?? `no ${w.bill}`)}
           {fact("Old bill no.", doc.referenceNo)}
           {fact("Old bill date", shownDate(doc.referenceDate, p.calendar))}
           {fact(w.note, doc.partyNoteNo)}
-          {fact("Reason", doc.reason)}
+          {fact("Reason", doc.reason, 4)}
           {fact("Voucher", doc.voucherNumber)}
           {fact("Reversal voucher", doc.reversalVoucherNumber)}
-        </dl>
-        <div className="mt-3 overflow-x-auto">
-          <table className="xl-table w-full">
+        </WideHeader>}
+        lines={<div className="lg-card min-h-0 flex-1 overflow-auto p-2"><div className="overflow-x-auto"><table className="xl-table w-full">
             <thead><tr><th className="text-left">#</th><th className="text-left">Product</th><th className="text-right">Qty</th><th className="text-left">Unit</th><th className="text-right">Rate</th><th className="text-right">Amount</th></tr></thead>
             <tbody>
               {doc.lines.map((line) => (
                 <tr key={line.id}><td>{line.lineNumber}</td><td>{line.code} {line.description}{line.batchNo ? ` (batch ${line.batchNo})` : ""}</td><td className="text-right tabular-nums">{Number(line.qty)}</td><td>{line.unit}</td><td className="text-right tabular-nums">{money(line.rate)}</td><td className="text-right tabular-nums">{money(line.basicAmount)}</td></tr>
               ))}
             </tbody>
-          </table>
-        </div>
-        <dl className="ml-auto mt-3 grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-4 tabular-nums">
-          <dt>Goods</dt><dd className="text-right">{money(doc.basicAmount)}</dd>
-          {doc.terms.map((term) => <div key={term.id} className="contents"><dt>{term.name}{term.rate ? ` ${Number(term.rate)}%` : ""}</dt><dd className="text-right">{term.nature === "DEDUCTIVE" ? "−" : ""}{money(term.amount)}</dd></div>)}
-          <dt className="border-t border-slate-300 font-semibold">Total</dt><dd className="border-t border-slate-300 text-right font-semibold">{money(doc.totalAmount)}</dd>
-        </dl>
-        {doc.state === "POSTED" && !reversing && <button type="button" className="btn mt-3" onClick={() => setReversing(true)}>Reverse this return</button>}
-        {reversing && doc.state === "POSTED" && (
+          </table></div></div>}
+        below={<div className="shrink-0 px-3 py-2">
+          {reversing && doc.state === "POSTED" && (
           <div className="mt-3 flex flex-wrap items-start gap-3 border-t border-slate-200 pt-3">
             <label className="text-[12px]">Reversal date ({p.calendar})<DateInput fieldName="reversalDate" value={date} onChange={setDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></label>
             <label className="min-w-[200px] flex-1 text-[12px]">Reason *<input data-field="reversal.reason" className="fld" maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
@@ -374,7 +377,16 @@ function Note(p: ReturnsProps & {
             <button type="button" className="btn mt-4" onClick={() => { setReversing(false); setDate(initialDate); setReason(""); }}>Cancel</button>
           </div>
         )}
-      </div>
-    </section>
+        </div>}
+        partyPanel={<div className="space-y-0.5 px-2 py-1.5 text-[12px]">
+          <div className="truncate font-semibold text-ink" title={doc.partyName}>{doc.partyName}</div>
+          {party?.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>{p.kind === "SALES" ? "Credit days" : "Payment terms"}</span><span>{party.paymentTermDays} days</span></div>}
+          {party?.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(party.creditLimit)}</span></div>}
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={p.lookups} productId="" info={noInfo} calendar={p.calendar} currentRate="" />}
+        ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFy} date={doc.noteDate} vendorGLId={party ? String(party.id) : ""} subLedgerId="" calendar={p.calendar} />}
+        footerMain={<CountStrip items={[["Goods", money(doc.basicAmount)], ...doc.terms.map((t): [string, string] => [t.name, `${t.nature === "DEDUCTIVE" ? "− " : ""}${money(t.amount)}`]), ["Total", money(doc.totalAmount)]]} />}
+        footerButtons={doc.state === "POSTED" && !reversing ? <button type="button" data-nav className="btn" onClick={() => setReversing(true)}>Reverse this return</button> : null} />
+    </div>
   );
 }

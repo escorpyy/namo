@@ -229,7 +229,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
             const quantityPrecisionError = quantityPrecisionErr(l.altQty || l.qty, quantityUnit, l.altQty ? "Alternate quantity" : "Quantity");
             const expectedDateOrderError = kind === "order" ? dateOrderErr(minimumExpectedDate ?? "", l.expectedDate, "Expected date cannot be before the order date.") : undefined;
             const bad = (c: string) => !!errors[`L.${i}.${c}`] || (c === (l.altQty ? "aq" : "q") && !!quantityPrecisionError) || (c === "xd" && !!expectedDateOrderError);
-            const cls = (c: string, extra = "") => `fld ${kind === "bill" ? "h-7" : "h-8"} ${extra} ${bad(c) ? "fld-err" : ""} ${off ? "bg-slate-100 text-slate-600" : ""}`;
+            const cls = (c: string, extra = "") => `fld h-8 ${extra} ${bad(c) ? "fld-err" : ""} ${off ? "bg-slate-100 text-slate-600" : ""}`;
             const altOpts: ReferenceOption[] = p ? p.alternateUnits.map((a) => ({ value: String(a.unitId), label: unitCode.get(a.unitId) ?? String(a.unitId), code: unitCode.get(a.unitId) ?? String(a.unitId), detail: `Alternate unit · factor ${a.conversionFactor}`, isActive: true })) : [];
             const altUnavailable = !p || altOpts.length === 0;
             const unitOpts: ReferenceOption[] = lookups.units.map((u) => ({ value: String(u.id), label: `${u.code} — ${u.name}`, display: u.code, code: u.code, name: u.name, detail: `${u.decimalPlaces} decimal place${u.decimalPlaces === 1 ? "" : "s"}`, isActive: true }));

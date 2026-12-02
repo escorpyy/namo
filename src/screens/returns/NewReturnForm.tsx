@@ -6,6 +6,9 @@ import { DateInput } from "../../components/DateInput";
 import { money } from "../../components/purchase/Bits";
 import { useDialog } from "../../components/Dialog";
 import { defaultDate, trimDec } from "../../lib/purchaseForm";
+import { CountStrip, EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import { useEntryControl } from "../../lib/useEntryControl";
 import { returnWords, shownDate, type ReturnsProps } from "./returnCommon";
 
@@ -158,30 +161,39 @@ export default function NewReturnForm(p: NewReturnFormProps) {
 
   const label = "block text-[12px] text-slate-600";
   const noop = () => {};
+  const shell = useEntryShell({ storageKey: sales ? "return.sales" : "return.purchase", errors: {}, partyField: "party", firstLine: mode === "BILL" ? '[data-field^="return.billLines"]' : '[data-field="return.freeLines.0.qty"]' });
+  const focusedProduct = mode === "FREE" ? lines[Math.min(shell.focusLine, lines.length - 1)]?.productId ?? "" : "";
+  const productInfo = useProductInfo(p.companyId, p.branchId, focusedProduct);
+  const headerDone = !!partyId && !!date && !date.startsWith("?") && (mode === "FREE" ? !!reason.trim() && (!party?.requiresSubLedger || !!subLedgerId) : !!billId);
+  const ledgerFy = lk.fiscalYears.find((y) => y.startDate <= date && date <= y.endDate)?.code ?? p.fyCode;
+  const totalQty = mode === "BILL" ? picked().reduce((a, l) => a + (Number(qtys[l.id]) || 0), 0) : lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
   return (
-    <div data-zone="form" onChangeCapture={() => setUserDirty(true)} className="mt-3 rounded border border-slate-300 bg-white p-4 text-[13px]">
-      <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="How the return is made">
-        {([["BILL", `Against ${a}`], ["FREE", `Without ${a} (very old or legacy goods)`]] as const).map(([value, text]) => (
-          <label key={value} className="flex items-center gap-1.5 font-medium"><input type="radio" name="returnMode" checked={mode === value} onChange={() => { setMode(value); setBillId(""); setQtys({}); }} /> {text}</label>
-        ))}
-      </div>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className={label}>{w.party} *<Combobox fieldName="party" required value={partyId} onChange={(v) => { if (v !== partyId) { setPartyId(v); setSubLedgerId(""); setBillId(""); setQtys({}); } }} options={lk.vendors.filter((v) => v.isActive).map((v) => ({ value: String(v.id), label: `${v.name} (${v.code})` }))} placeholder={`Choose ${w.party.toLowerCase()}`} /></div>
-        {mode === "BILL"
-          ? <div className={label}>{sales ? "Invoice" : "Bill"} *<Combobox fieldName="bill" required disabled={!partyId} value={billId} onChange={(v) => { if (v !== billId) { setBillId(v); setQtys({}); } }} options={documents.map((d) => ({ value: String(d.id), label: `${d.number} · ${shownDate(d.date, p.calendar)} · ${money(d.totalAmount)} · ${d.fiscalYear}` }))} placeholder={partyId && !documents.length ? `No ${w.bills} with goods to return` : `Choose ${w.bill}`} /></div>
-          : party?.requiresSubLedger
-            ? <div className={label}>Sub-ledger *<Combobox fieldName="subLedger" required value={subLedgerId} onChange={setSubLedgerId} options={subs.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }))} /></div>
-            : <div />}
-        <label className={label}>Return date ({p.calendar}) *<DateInput fieldName="returnDate" value={date} onChange={setDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></label>
-        {mode === "FREE" && <label className={label}>Old bill no. (if known)<input data-field="return.referenceNo" className="fld" maxLength={40} value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>}
-        {mode === "FREE" && <label className={label}>Old bill date ({p.calendar}, if known)<DateInput fieldName="referenceDate" value={referenceDate} onChange={setReferenceDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></label>}
-        {noteField.show && <label className={label}>{w.note}{noteField.mandatory ? " *" : ""}<input data-field="return.noteNo" className="fld" maxLength={30} value={noteNo} onChange={(e) => setNoteNo(e.target.value)} /></label>}
-        {(reasonField.show || mode === "FREE") && <label className={`${label} sm:col-span-2`}>Reason{reasonField.mandatory || mode === "FREE" ? " *" : ""}<input data-field="return.reason" className="fld" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
-      </div>
-
-      {mode === "BILL" && billId && (
-        <div className="mt-3 overflow-x-auto">
+    <div onChangeCapture={() => setUserDirty(true)} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <EntryFrame shell={shell} partyLabel={w.party} partyName={party?.name}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone, ro: false, afterHeader: mode === "BILL" ? '[data-field^="return.billLines"]' : '[data-field="return.freeLines.0.qty"]' })}
+        summary={<HeaderSummary shell={shell} items={[party?.name ?? w.party, mode === "BILL" ? `${sales ? "Invoice" : "Bill"} ${documents.find((d) => String(d.id) === billId)?.number ?? "—"}` : "Without bill", shownDate(date, p.calendar)]} />}
+        header={<WideHeader>
+          <HField label="How" span={10}>
+            <div className="flex flex-wrap gap-4 pt-1" role="radiogroup" aria-label="How the return is made">
+              {([["BILL", `Against ${a}`], ["FREE", `Without ${a} (very old or legacy goods)`]] as const).map(([value, text]) => (
+                <label key={value} className="flex items-center gap-1.5 text-[12px] font-medium"><input type="radio" name="returnMode" checked={mode === value} onChange={() => { setMode(value); setBillId(""); setQtys({}); }} /> {text}</label>
+              ))}
+            </div>
+          </HField>
+          <HField label={w.party} span={4} required><Combobox fieldName="party" required value={partyId} onChange={(v) => { if (v !== partyId) { setPartyId(v); setSubLedgerId(""); setBillId(""); setQtys({}); } }} options={lk.vendors.filter((v) => v.isActive).map((v) => ({ value: String(v.id), label: `${v.name} (${v.code})` }))} placeholder={`Choose ${w.party.toLowerCase()}`} /></HField>
+          {mode === "BILL"
+            ? <HField label={sales ? "Invoice" : "Bill"} span={4} required><Combobox fieldName="bill" required disabled={!partyId} value={billId} onChange={(v) => { if (v !== billId) { setBillId(v); setQtys({}); } }} options={documents.map((d) => ({ value: String(d.id), label: `${d.number} · ${shownDate(d.date, p.calendar)} · ${money(d.totalAmount)} · ${d.fiscalYear}` }))} placeholder={partyId && !documents.length ? `No ${w.bills} with goods to return` : `Choose ${w.bill}`} /></HField>
+            : party?.requiresSubLedger ? <HField label="Sub-ledger" span={4} required><Combobox fieldName="subLedger" required value={subLedgerId} onChange={setSubLedgerId} options={subs.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }))} /></HField> : null}
+          <HField label={`Return date (${p.calendar})`} span={2} required><DateInput fieldName="returnDate" value={date} onChange={setDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></HField>
+          {mode === "FREE" && <HField label="Old bill no. (if known)" span={2}><input data-field="return.referenceNo" className="fld" maxLength={40} value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></HField>}
+          {mode === "FREE" && <HField label={`Old bill date (${p.calendar})`} span={2}><DateInput fieldName="referenceDate" value={referenceDate} onChange={setReferenceDate} calendar={p.calendar} hasError={false} onBlurField={noop} /></HField>}
+          {noteField.show && <HField label={w.note + (noteField.mandatory ? " *" : "")} span={2}><input data-field="return.noteNo" className="fld" maxLength={30} value={noteNo} onChange={(e) => setNoteNo(e.target.value)} /></HField>}
+          {(reasonField.show || mode === "FREE") && <HField label={`Reason${reasonField.mandatory || mode === "FREE" ? " *" : ""}`} span={4}><input data-field="return.reason" className="fld" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></HField>}
+        </WideHeader>}
+        lines={<div className="lg-card min-h-0 flex-1 overflow-auto p-2">
+          {mode === "BILL" && !billId && <p className="p-3 text-[12px] text-slate-500">Choose the {w.party.toLowerCase()} and the {w.bill} to list what can come back.</p>}
+          {mode === "BILL" && billId && (
+            <div className="overflow-x-auto">
           <table className="xl-table w-full">
             <thead><tr><th className="text-left">#</th><th className="text-left">Product</th><th className="text-right">Rate</th><th className="text-right">Billed</th><th className="text-right">Can return</th><th className="text-right">Return qty</th></tr></thead>
             <tbody>
@@ -194,13 +206,12 @@ export default function NewReturnForm(p: NewReturnFormProps) {
               ))}
             </tbody>
           </table>
-          <p className="mt-1 text-[12px] text-slate-500">The {w.bill}'s discount and VAT are returned in the same share as the goods.</p>
-        </div>
-      )}
-
-      {mode === "FREE" && (
-        <>
-          <div className="mt-3 grid gap-2">
+              <p className="mt-1 text-[12px] text-slate-500">The {w.bill}'s discount and VAT are returned in the same share as the goods.</p>
+            </div>
+          )}
+          {mode === "FREE" && (
+            <>
+              <div className="mt-3 grid gap-2">
             {lines.map((l, i) => {
               const product = products.find((x) => String(x.id) === l.productId);
               return (
@@ -219,7 +230,7 @@ export default function NewReturnForm(p: NewReturnFormProps) {
             })}
           </div>
           <button type="button" className="btn mt-2" onClick={() => { setUserDirty(true); setLines((ls) => [...ls, blank()]); }}><Plus size={14} /> Add item</button>
-          {usableTerms.length > 0 && (
+              {usableTerms.length > 0 && (
             <fieldset className="mt-3">
               <legend className="text-[12px] font-semibold text-slate-600">Discount and VAT on the whole return (tick what applied on the old bill)</legend>
               <div className="mt-1 flex flex-wrap gap-x-6 gap-y-2">
@@ -236,10 +247,19 @@ export default function NewReturnForm(p: NewReturnFormProps) {
               </div>
             </fieldset>
           )}
-        </>
-      )}
-
-      <div className="mt-4 flex justify-end"><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void post()}>Review and post</button></div>
+            </>
+          )}
+        </div>}
+        partyPanel={<div className="space-y-0.5 px-2 py-1.5 text-[12px]">
+          {party ? <><div className="truncate font-semibold text-ink" title={party.name}>{party.name}</div>
+            {party.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>{sales ? "Credit days" : "Payment terms"}</span><span>{party.paymentTermDays} days</span></div>}
+            {party.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(party.creditLimit)}</span></div>}</>
+            : <p className="text-slate-500">Choose the {w.party.toLowerCase()}.</p>}
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={lk} productId={focusedProduct} info={productInfo} calendar={p.calendar} currentRate="" />}
+        ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFy} date={date} vendorGLId={partyId} subLedgerId={subLedgerId} calendar={p.calendar} />}
+        footerMain={<CountStrip items={[[mode === "BILL" ? "Lines returning" : "Items", mode === "BILL" ? picked().length : lines.filter((l) => l.productId).length], ["Total qty", totalQty]]} />}
+        footerButtons={<button type="button" data-nav data-save-button className="btn btn-primary" disabled={busy} onClick={() => void post()}>Review and post</button>} />
     </div>
   );
 }

@@ -4,8 +4,15 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { Check, Lock, Ban } from "lucide-react";
 import type { PDoc, PLookups } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
-import { COMMON_HELP, DocShell, HINTS, Pill, money } from "../../components/purchase/Bits";
-import { AgentCells, DateCell, FCell, FLabel, Filler, FormTable, RemarksTable, TextInput, VendorRow } from "../../components/purchase/BillTables";
+import { COMMON_HELP, HINTS, money } from "../../components/purchase/Bits";
+import { DateCell, RemarksTable, TextInput } from "../../components/purchase/BillTables";
+import { AgentPicker, SubLedgerPicker, VendorPicker, useVendorOptions } from "../../components/purchase/HeadFields";
+import { CountStrip, EMPTY_LOOKUPS, EntryButtons, EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
+import { Dialog } from "../../components/Dialog";
+import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
+import { adToBs } from "../../lib/nepaliDate";
 import { LinesGrid, TermsGrid } from "../../components/purchase/LinesGrid";
 import {
   alwaysShowTerms, blankLine, dateErr, dateOrderErr, defaultDate, isBlankLine, isBlankTerm, lineFromDoc, lineToPayload, str, termFromDoc, termToPayload, validateLines, validateTerms,
@@ -101,30 +108,31 @@ export default function PurchaseOrderEntry(p: PurchaseScreenProps & EntryTabProp
     </>
   );
 
+  const shell = useEntryShell({ storageKey: "order.purchase", docId: doc?.id, errors: s.errors, partyField: "vendorGLId" });
+  const productInfo = useProductInfo(p.companyId, p.branchId, f?.lines[shell.focusLine]?.productId ?? "");
+  const { vendor, vendors, subs, agents } = useVendorOptions(lk ?? EMPTY_LOOKUPS, f?.vendorGLId ?? "");
+  if (!f || !lk) return <section data-purchase-document className="grid min-h-0 flex-1 place-items-center text-slate-500">Loading…</section>;
+  const headerDone = Object.entries(cfg.validate(f, lk)).every(([key, message]) => !message || /^(L\.|T\.)/.test(key) || key === "lines" || key === "terms");
+  const fmtDate = (v: string) => (v ? (p.calendar === "BS" ? adToBs(v) ?? v : v) : "—");
+  const liveLines = f.lines.filter((l) => !isBlankLine(l)).length;
   return (
-    <DocShell s={s} title="Purchase Order" singular="Order" number={doc ? String(doc.orderNumber) : undefined} branchName={p.branchName} fyCode={p.fyCode} statusOptions={OPTIONS}
-      pill={status && <Pill text={status} tone={STATUS_TONE[status]} />} canEdit={!!doc && cfg.editable(doc)} canDelete={!!doc && cfg.deletable(doc)} actions={actions} help={HELP}
-      notice={doc && status !== "DRAFT" && <p className="mt-2 text-[12px] text-amber-800 bg-amber-50 border border-amber-300 px-2 py-1">{status === "APPROVED" ? "Approved orders cannot be edited." : `This order is ${status!.toLowerCase()}.`}</p>}>
-      {f && lk && (
-        <div className="space-y-3 pt-2">
-          <FormTable label="Order header" pairs={5}>
-            <tr>
-              <FLabel>Order No</FLabel>
-              <FCell><NumberField bare label="Order No" documentType="PURCHASE_ORDER" companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.orderNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></FCell>
-              <DateCell name="orderDate" label="Order Date" value={f.orderDate} onChange={(v) => { s.patch({ orderDate: v }); s.clearError("orderDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("orderDate")} />
-              <FLabel>Vendor Ref No</FLabel>
-              <FCell error={s.err("vendorRefNo")}><TextInput name="vendorRefNo" label="Vendor Ref No" value={f.vendorRefNo} onChange={(v) => s.patch({ vendorRefNo: v })} readOnly={ro} error={s.err("vendorRefNo")} /></FCell>
-              <DateCell name="vendorRefDate" label="Vendor Ref Date" value={f.vendorRefDate} onChange={(v) => { s.patch({ vendorRefDate: v }); s.clearError("vendorRefDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("vendorRefDate")} />
-              <DateCell name="expectedDate" label="Expected By" value={f.expectedDate} onChange={(v) => { s.patch({ expectedDate: v }); s.clearError("expectedDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("expectedDate") ?? expectedDateOrderError} />
-            </tr>
-            <VendorRow lk={lk} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} readOnly={ro} err={s.err} contextKey={String(p.companyId)} onChange={(c) => { s.patch(c); s.clearError("vendorGLId", "subLedgerId"); }} />
-            <tr>
-              <AgentCells lk={lk} agentId={f.agentId} readOnly={ro} err={s.err} contextKey={String(p.companyId)} onChange={(c) => s.patch(c)} />
-              <Filler pairs={4} />
-            </tr>
-          </FormTable>
-          <h2 className="text-[13px] font-semibold">Lines</h2>
-          <LinesGrid kind="order" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} minimumExpectedDate={f.orderDate} />
+    <>
+      <EntryFrame shell={shell} partyLabel="Vendor" partyName={vendor?.name}
+        notice={doc && status !== "DRAFT" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">{status === "APPROVED" ? "Approved orders cannot be edited." : `This order is ${status!.toLowerCase()}.`}</p>}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone, ro })}
+        summary={<HeaderSummary shell={shell} items={[vendor?.name ?? "Vendor", `Order ${doc ? String(doc.orderNumber) : f.docNumber || "—"}`, fmtDate(f.orderDate), `Expected ${fmtDate(f.expectedDate)}`]} />}
+        header={<WideHeader>
+          <HField label="Order No" span={2}><NumberField bare label="Order No" documentType="PURCHASE_ORDER" companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.orderNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></HField>
+          <HField label="Order Date" span={2} error={s.err("orderDate")}><DateCell name="orderDate" label="Order Date" value={f.orderDate} onChange={(v) => { s.patch({ orderDate: v }); s.clearError("orderDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("orderDate")} /></HField>
+          <HField label="Vendor Ref No" span={2} error={s.err("vendorRefNo")}><TextInput name="vendorRefNo" label="Vendor Ref No" value={f.vendorRefNo} onChange={(v) => s.patch({ vendorRefNo: v })} readOnly={ro} error={s.err("vendorRefNo")} /></HField>
+          <HField label="Vendor Ref Date" span={2} error={s.err("vendorRefDate")}><DateCell name="vendorRefDate" label="Vendor Ref Date" value={f.vendorRefDate} onChange={(v) => { s.patch({ vendorRefDate: v }); s.clearError("vendorRefDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("vendorRefDate")} /></HField>
+          <HField label="Expected By" span={2} error={s.err("expectedDate") ?? expectedDateOrderError}><DateCell name="expectedDate" label="Expected By" value={f.expectedDate} onChange={(v) => { s.patch({ expectedDate: v }); s.clearError("expectedDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("expectedDate") ?? expectedDateOrderError} /></HField>
+          <HField label="Vendor" span={4} required error={s.err("vendorGLId")}><VendorPicker vendors={vendors} vendorGLId={f.vendorGLId} readOnly={ro} contextKey={String(p.companyId)} onChange={(c) => { s.patch(c); s.clearError("vendorGLId", "subLedgerId"); }} /></HField>
+          <HField label={vendor?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (not needed)"} span={3} required={!!vendor?.requiresSubLedger} error={s.err("subLedgerId")}><SubLedgerPicker subs={subs} requiresSubLedger={!!vendor?.requiresSubLedger} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} readOnly={ro} contextKey={String(p.companyId)} onChange={(c) => s.patch(c)} /></HField>
+          <HField label="Agent" span={3} error={s.err("agentId")}><AgentPicker agents={agents} agentId={f.agentId} readOnly={ro} contextKey={String(p.companyId)} onChange={(c) => s.patch(c)} /></HField>
+        </WideHeader>}
+        lines={<LinesGrid fill kind="order" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} minimumExpectedDate={f.orderDate} />}
+        below={<div className="shrink-0 space-y-2">
           <RemarksTable value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} />
           {ro && doc && doc.lines.length > 0 && (
             <div className="overflow-x-auto rounded-sm border border-slate-300 bg-white/60" tabIndex={0} aria-label="Order line progress; scroll horizontally if needed">
@@ -139,21 +147,27 @@ export default function PurchaseOrderEntry(p: PurchaseScreenProps & EntryTabProp
               </div>
             </div>
           )}
-          <h2 className="text-[13px] font-semibold">Billing Terms</h2>
+          <h2 className="px-3 text-[13px] font-semibold">Billing Terms</h2>
           <TermsGrid terms={f.terms} onChange={(terms) => s.patch({ terms })} lookups={lk} masters={masters} lineCount={f.lines.filter((l) => !isBlankLine(l)).length} readOnly={ro} errors={s.errors} clearError={s.clearError} contextKey={String(p.companyId)} category="GENERAL" />
-          {doc && (
-            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-[13px] border border-slate-400 bg-slate-50 px-3 py-1.5">
-              <span>Basic <b className="tabular-nums ml-1">{money(doc.basicAmount)}</b></span><span>Terms <b className="tabular-nums ml-1">{money(doc.termAmount)}</b></span><span>Total <b className="tabular-nums ml-1">{money(doc.totalAmount)}</b></span>
-            </div>
-          )}
           {doc && ((doc.challans?.length ?? 0) > 0 || (doc.bills?.length ?? 0) > 0) && (
             <p className="text-[12px] text-slate-600">
               {doc.challans.length > 0 && <>Challans: {doc.challans.map((c: any) => `${c.challanNumber}${c.isConfirmed ? "" : " (draft)"}`).join(", ")}. </>}
               {doc.bills.length > 0 && <>Bills: {doc.bills.map((b: any) => `${b.invoiceNumber}${b.isPosted ? "" : " (draft)"}`).join(", ")}.</>}
             </p>
           )}
-        </div>
-      )}
-    </DocShell>
+        </div>}
+        partyPanel={<div className="space-y-0.5 px-2 py-1.5 text-[12px]">
+          {vendor ? <><div className="truncate font-semibold text-ink" title={vendor.name}>{vendor.name}</div>
+            {vendor.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>Payment terms</span><span>{vendor.paymentTermDays} days</span></div>}
+            {vendor.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(vendor.creditLimit)}</span></div>}</>
+            : <p className="text-slate-500">Choose a vendor.</p>}
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={lk} productId={f.lines[shell.focusLine]?.productId ?? ""} info={productInfo} calendar={p.calendar} currentRate={f.lines[shell.focusLine]?.rate ?? ""} />}
+        ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={lk.fiscalYears.find((y) => y.startDate <= f.orderDate && f.orderDate <= y.endDate)?.code ?? p.fyCode} date={f.orderDate} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} calendar={p.calendar} />}
+        footerMain={<CountStrip items={doc ? [["Basic", money(doc.basicAmount)], ["Terms", money(doc.termAmount)], ["Total", money(doc.totalAmount)], ["Status", status ?? ""]] : [["Lines", liveLines], ["Status", "Draft"]]} />}
+        footerButtons={<EntryButtons s={s} doc={doc} ro={ro} canEdit={!!doc && cfg.editable(doc)} canDelete={!!doc && cfg.deletable(doc)} onNew={() => p.onNew()} onClose={p.onClose} tabId={p.tabId} actions={actions} />} />
+      {s.dialog && <Dialog spec={s.dialog} onClose={() => s.setDialog(null)} />}
+      {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}
+    </>
   );
 }
