@@ -1,3 +1,4 @@
+import type { VatRegisterReport } from "../shared/vatRegister";
 import type { ContextData } from "./types";
 import type { Row } from "./lib/form";
 import type { CodeMode, CodeRuleRow, CodeSuggestion } from "../shared/codeRules";
@@ -365,6 +366,10 @@ export interface CbDoc {
 export interface CbListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; status: CbStatus; isReversal: boolean; cashBankLedgerName: string; payeeReference: string; totalReceipts: string; totalPayments: string }
 export interface CbBalance { net: string; side: "DR" | "CR"; amount: string }
 export interface CbWrite { result: { id: number; [k: string]: unknown }; document: CbDoc }
+
+export const vatApi = {
+  registers: (p: { companyId: number; branchId?: number; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
+};
 
 export const cashBankApi = {
   lookups: (companyId: number) => req<CbLookups>(`/api/cash-bank-vouchers/lookups?companyId=${companyId}`),

@@ -21,6 +21,7 @@ import {
     "sales-invoices",
     "purchase-returns",
     "sales-returns",
+    "rpt-vat",
     "rpt-outstanding",
     "rpt-ageing",
     "fs-ledgers",
@@ -107,6 +108,7 @@ const sections: Section[] = [
   {
     id: "reports", label: "Reports", icon: FileBarChart2,
     items: [
+      { id: "rpt-vat", label: "VAT Registers" },
       { id: "rpt-cash", label: "Cash Reports" },
       { id: "rpt-bank", label: "Bank Reports" },
       { id: "rpt-journal", label: "Journal Reports" },
