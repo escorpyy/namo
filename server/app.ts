@@ -32,6 +32,7 @@ import { glSetupRouter } from "./routes/glSetup";
 import { entryControlRouter } from "./routes/entryControl";
 import { productGlDefaultsRouter } from "./routes/productGlDefaults";
 import { yearEndCloseRouter } from "./routes/yearEndClose";
+import { bankReconciliationRouter } from "./routes/bankReconciliation";
 import { HttpError, pgError, wrap } from "./routes/_util";
 import { isTrashed } from "./services/companyTrash";
 
@@ -84,6 +85,7 @@ app.use("/api/gl-setup", glSetupRouter);
 app.use("/api/entry-control", entryControlRouter);
 app.use("/api/product-gl-defaults", productGlDefaultsRouter);
 app.use("/api/year-end-close", yearEndCloseRouter);
+app.use("/api/bank-reconciliation", bankReconciliationRouter);
 for (const { key, router } of masterRouters) app.use(`/api/masters/${key}`, router);
 
 // Production: build ki hui React app yahin se serve hoti hai (npm run build && npm start)

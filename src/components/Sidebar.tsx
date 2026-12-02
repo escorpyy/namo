@@ -11,6 +11,7 @@ import {
   export const CUSTOM_SCREENS = [
     "cash-bank",
     "rpt-cash",
+    "rpt-bank",
     "opening-balance",
     "stock-opening",
     "purchase-orders",
@@ -111,7 +112,7 @@ const sections: Section[] = [
     items: [
       { id: "rpt-vat", label: "VAT Registers" },
       { id: "rpt-cash", label: "Cash Reports" },
-      { id: "rpt-bank", label: "Bank Reports" },
+      { id: "rpt-bank", label: "Bank Reconciliation" },
       { id: "rpt-journal", label: "Journal Reports" },
       { id: "rpt-purchase", label: "Purchase Reports" },
       { id: "rpt-sales", label: "Sales Reports" },

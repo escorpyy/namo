@@ -395,6 +395,34 @@ export const cashBankApi = {
   balance: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; date: string; excludeId?: number }) => req<CbBalance>(`/api/cash-bank-vouchers/balance?${qstr(p)}`),
 };
 
+// ---- Bank reconciliation: statement matching is separate from Cash Reports and cash/bank vouchers ----
+export interface BankReconciliationLedger { id: number; code: string; name: string }
+export interface BankReconciliationTransaction {
+  sourceType: "JOURNAL" | "CASH_BANK"; sourceLineId: number; date: string; voucherNumber: string;
+  sourceLabel: string; memo: string; debit: string; credit: string; selected: boolean;
+}
+export interface BankReconciliationData {
+  ledgers: BankReconciliationLedger[];
+  previous: { statementDate: string; statementBalance: string } | null;
+  beginningBalance: string; bookBalance: string;
+  currentStatement: { id: number; statementEndingBalance: string; status: "IN_PROGRESS" | "RECONCILED" } | null;
+  transactions: BankReconciliationTransaction[];
+}
+export interface BankReconciliationBody {
+  companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; statementDate: string;
+  statementEndingBalance: string; userId?: number; items: { sourceType: "JOURNAL" | "CASH_BANK"; sourceLineId: number }[];
+}
+export interface BankReconciliationWrite {
+  id: number; status: "IN_PROGRESS" | "RECONCILED"; beginningBalance: string; adjustedBalance: string;
+  statementEndingBalance: string; difference: string;
+}
+export const bankReconciliationApi = {
+  get: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId?: number | ""; statementDate: string }) =>
+    req<BankReconciliationData>(`/api/bank-reconciliation?${qstr(p)}`),
+  save: (body: BankReconciliationBody) =>
+    req<BankReconciliationWrite>("/api/bank-reconciliation", { method: "POST", body: JSON.stringify(body) }),
+};
+
 // ---- Sales invoices: direct customer invoice flow ----
 export interface SalesLookups {
   customers: { id: number; code: string; name: string; requiresSubLedger: boolean; isCashOrBank: boolean; creditLimit: string | null; creditDays: number | null }[];

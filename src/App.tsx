@@ -23,6 +23,7 @@ import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen
 import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
 import CashFlowScreen from "./screens/reports/CashFlowScreen";
 import CashReportsScreen from "./screens/reports/CashReportsScreen";
+import BankReconciliationScreen from "./screens/reports/BankReconciliationScreen";
 import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
@@ -268,6 +269,12 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
+        ) : screen === "rpt-bank" ? (
+          <BankReconciliationScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-ageing" || screen === "rpt-outstanding" ? (
           <AgeingScreen
