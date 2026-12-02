@@ -67,7 +67,7 @@ export async function getStatementTemplate(companyId: number, templateId: number
   };
 }
 
-function validateDefinition(def: TemplateDefinition) {
+export function validateDefinition(def: TemplateDefinition) {
   if (!def || !Array.isArray(def.lines) || !Array.isArray(def.formulas) || !Array.isArray(def.mappings)) fail("lines, formulas, and mappings must be arrays.");
   if (def.lines.length > 1000 || def.formulas.length > 5000 || def.mappings.length > 5000) fail("Template definition exceeds the supported size.");
   if (def.lines.some((v) => !v || typeof v !== "object" || Array.isArray(v)) || def.formulas.some((v) => !v || typeof v !== "object" || Array.isArray(v)) || def.mappings.some((v) => !v || typeof v !== "object" || Array.isArray(v))) fail("Definition entries must be objects.");

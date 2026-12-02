@@ -12,6 +12,9 @@ import {
 import type { Row } from "../../lib/form";
 import type { StatusInfo } from "../../types";
 import { StatementDefinitionEditor } from "../../components/statementTemplates/StatementDefinitionEditor";
+import { StatementTreeEditor } from "../../components/statementTemplates/StatementTreeEditor";
+import { TREE_STATEMENTS, type Chart } from "../../lib/statementTree";
+import type { StatementEngineLineResult } from "../../api";
 import { StatementTemplateReport } from "../../components/statementTemplates/StatementTemplateReport";
 
 const STATEMENTS: StatementTemplateStatement[] = ["PL", "BS", "CFS", "SCOE"];
@@ -44,6 +47,14 @@ export default function StatementTemplatesScreen(p: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [lookupWarning, setLookupWarning] = useState("");
+  const [editorMode, setEditorMode] = useState<"simple" | "advanced">("simple");
+  const [values, setValues] = useState<Record<string, string | null>>({});
+  const [valuesBusy, setValuesBusy] = useState(false);
+  const [valuesError, setValuesError] = useState("");
+  const chart = useMemo<Chart>(() => ({
+    groups: lookups.groups.map((g) => ({ id: g.id, code: String(g.code ?? ""), name: String(g.description ?? g.name ?? g.code ?? ""), type: g.type })).filter((g) => g.type),
+    subgroups: lookups.subgroups.map((s) => ({ id: s.id, code: String(s.code ?? ""), name: String(s.description ?? s.name ?? s.code ?? ""), groupId: Number(s.accountGroupId) })),
+  }), [lookups.groups, lookups.subgroups]);
   const currentSnapshot = snapshot(name, description, definition);
   const dirty = !!savedSnapshot && !!template && !template.isSystem && currentSnapshot !== savedSnapshot;
   const activeLineCount = useMemo(() => definition.lines.filter((line) => line.statement === activeStatement).length, [definition.lines, activeStatement]);
@@ -98,6 +109,25 @@ export default function StatementTemplatesScreen(p: {
   useEffect(() => {
     p.setStatus({ mode: dirty ? "edit" : "view", count: templates.length, shown: templates.length, message: error || (loading ? "Loading statement templates…" : dirty ? "Unsaved template changes" : lookupWarning || (template ? `${template.name} ready` : "No statement templates configured")), kind: error ? "err" : dirty || lookupWarning ? "warn" : "info", hints: ["Custom templates only can be edited", "PL and BS reports are available"] });
   }, [dirty, error, loading, lookupWarning, template, templates.length, p.setStatus]);
+
+  const loadValues = async (templateId: number, statement: StatementTemplateStatement) => {
+    if (statement !== "PL" && statement !== "BS") { setValues({}); setValuesError(""); return; }
+    setValuesBusy(true); setValuesError("");
+    try {
+      const report = await statementTemplatesApi.report({ companyId: p.companyId, templateId, statement, branchId: p.branchId, fiscalYear: p.fyCode, from: p.fyStart, to: p.fyEnd });
+      const next: Record<string, string | null> = {};
+      const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { next[row.code] = row.amount; walk(row.children); });
+      walk(report.rows);
+      setValues(next);
+    } catch (e) { setValues({}); setValuesError((e as Error).message || "Could not load amounts."); }
+    finally { setValuesBusy(false); }
+  };
+  useEffect(() => {
+    if (!template || tab !== "definition" || editorMode !== "simple") return;
+    void loadValues(template.id, activeStatement);
+    // Amounts follow the saved layout; edits in progress do not refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template?.id, savedSnapshot, activeStatement, tab, editorMode, p.branchId, p.fyCode]);
 
   const openTemplate = (id: number) => {
     if (id === selectedId) return;
@@ -209,9 +239,18 @@ export default function StatementTemplatesScreen(p: {
             {dirty && <span className="ml-auto rounded bg-amber-100 px-2 py-1 text-[10px] font-medium text-amber-800">Unsaved changes</span>}
           </div>
           {tab === "definition" ? <>
-            <div className="mb-3 flex flex-wrap items-center gap-1 rounded border bg-white p-1">{STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-3 py-1.5 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-100"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-100"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}<span className="ml-auto px-2 text-[10px] text-slate-500">PL &amp; BS report preview supported in this phase</span></div>
-            {activeLineCount > 0 && !template.isSystem && <p className="mb-2 text-[11px] text-slate-500">Use the line editor to add statement rows, mappings and formula terms. Save validates parent and formula references.</p>}
-            <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} lookups={lookups} onChange={setDefinition} />
+            <div className="mb-3 flex flex-wrap items-center gap-1 rounded border bg-white p-1">{STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-3 py-1.5 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-100"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-100"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}<span className="ml-auto px-2 text-[10px] text-slate-500">{TREE_STATEMENTS.includes(activeStatement) ? "" : "Cash Flow and Changes in Equity use the line form for now"}</span></div>
+            {activeLineCount > 0 && !template.isSystem && !(TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple") && <p className="mb-2 text-[11px] text-slate-500">Use the line editor to add statement rows, mappings and formula terms. Save validates parent and formula references.</p>}
+            {TREE_STATEMENTS.includes(activeStatement) && <div className="mb-2 flex flex-wrap items-center justify-end gap-1 text-[11px]">
+              <span className="mr-1 text-slate-500">Editor:</span>
+              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
+              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Advanced (line form)</button>
+            </div>}
+            {TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
+              ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} chart={chart} values={values} valuesBusy={valuesBusy}
+                  valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
+                  onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={setDefinition} />
+              : <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} lookups={lookups} onChange={setDefinition} />}
           </> : <>
             {!template.isActive && <div className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">This template is inactive. Activate it before running a report.</div>}
             {template.isActive ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} /> : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
