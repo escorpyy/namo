@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest } from "../../lib/openRequest";
 import { BookOpen, Plus } from "lucide-react";
 import { flushSync } from "react-dom";
@@ -18,7 +19,7 @@ import type { JForm } from "../../lib/journalForm";
 // The Journal Voucher screen (same workspace as the Purchase Bill screen): a tab strip with the bill list first and one tab per bill being entered or viewed.
 // Only the open tab is on screen; the others keep their document in a snapshot and come back exactly as they were left.
 
-interface EntryTab { id: number; docId: number | null; title: string; dirty: boolean; initialForm?: JForm }
+interface EntryTab { rev?: number; id: number; docId: number | null; title: string; dirty: boolean; initialForm?: JForm }
 type Active = "list" | number;
 interface TabSnap { hook: MutableRefObject<DocSnapshot<JForm> | null> }
 
@@ -91,10 +92,11 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
     if (!listReady || initialViewHandled.current) return;
     initialViewHandled.current = true;
     if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = rows[rows.length - 1];
+    const firstRecord = rows[0]; // the lists are newest-first: open the latest record
     if (firstRecord) openDocId(firstRecord.id, firstRecord.voucherNumber);
   }, [listReady, openDocId, rows]);
   useOpenRequest(p.openRequest, (id) => openDocId(id));
+  const navigation = useRef(0);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
     if (typeof tabId !== "number") { openDocId(id); return; }
@@ -102,9 +104,15 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
     if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open voucher ${row.voucherNumber}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const request = ++navigation.current;
+    try { // the record on screen stays until the next one has arrived
+      const record = await journalApi.get(id, p.companyId);
+      if (request !== navigation.current) return; // a later arrow press won
+      parkRecord(id, record);
+    } catch (e) { void dlg.error((e as Error).message); return; }
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.hook.current = null;
-    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: row.voucherNumber, dirty: false, initialForm: undefined } : t));
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, rev: (t.rev ?? 0) + 1, title: row.voucherNumber, dirty: false, initialForm: undefined } : t));
   }, [dlg, openDocId, rows]);
   const closeTab = useCallback(async (id: number, force = false) => {
     if (!force && tabsRef.current.find((t) => t.id === id)?.dirty
@@ -192,8 +200,8 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <JournalVoucherEntry key={`${activeTab.id}:${activeTab.docId ?? "new"}`} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm}
-            hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onOpenDoc={(id) => openDocId(id)} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} />
+          <RecordCount.Provider value={rows.length}><JournalVoucherEntry key={`${activeTab.id}:${activeTab.rev ?? 0}`} {...p} externalMessage={note} tabId={activeTab.id} lookups={lookups} docId={activeTab.docId} initialForm={activeTab.initialForm}
+            hookSnapRef={snapOf(activeTab.id).hook} onMeta={onMeta} onNew={openNew} onOpenDoc={(id) => openDocId(id)} onClose={(id) => closeTab(id, true)} onListChanged={() => void loadList()} /></RecordCount.Provider>
         ) : (
           <section data-purchase-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

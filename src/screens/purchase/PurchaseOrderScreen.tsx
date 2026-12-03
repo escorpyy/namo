@@ -93,7 +93,7 @@ export default function PurchaseOrderEntry(p: PurchaseScreenProps & EntryTabProp
     onNew: () => p.onNew(), onDeleted: () => p.onClose(p.tabId), onListChanged: p.onListChanged,
   });
   lookupsRef.current = s.lookups;
-  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.orderNumber) : "New order", dirty: s.dirty, docId: s.doc?.id ?? null }); }, [s.doc?.orderNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.orderNumber) : "New order", dirty: s.dirty, docId: s.doc?.id ?? p.docId ?? null }); }, [s.doc?.orderNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
   const f = s.form, lk = s.lookups, doc = s.doc, ro = s.readOnly;
   const expectedDateOrderError = f ? dateOrderErr(f.orderDate, f.expectedDate, "Expected date cannot be before the order date.") : undefined;
   const products = useMemo(() => new Map((lk?.products ?? []).map((x) => [String(x.id), x])), [lk]);

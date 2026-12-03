@@ -1,4 +1,5 @@
 import { NarrationInput } from "../../components/NarrationInput";
+import { takeRecord } from "../../lib/recordView";
 import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ArrowRight, Copy, Download, FileCheck2, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { ApiError, importAssessmentApi, type ImportAssessmentPreview, type ImportAssessmentTermInput, type PLookups } from "../../api";
@@ -103,18 +104,19 @@ const chargeValue = (t: AssessmentTerm) => (t.isOverridden ? t.overrideAmount : 
 export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const { lookups, imports } = p;
   const restored = useRef(p.snapRef.current);
+  const [fetched] = useState(() => (restored.current ? undefined : takeRecord<{ document: Doc }>(p.docId)?.document));
   const first = useRef<Form | null>(restored.current ? null : p.docId ? null : p.initialForm ?? blankForm(lookups, p.fyCode));
-  const [doc, setDoc] = useState<Doc | null>(restored.current?.doc ?? null);
-  const [form, setForm] = useState<Form | null>(restored.current?.form ?? first.current);
+  const [doc, setDoc] = useState<Doc | null>(restored.current?.doc ?? fetched ?? null);
+  const [form, setForm] = useState<Form | null>(restored.current?.form ?? (fetched ? asForm(fetched) : first.current));
   const [editing, setEditing] = useState(restored.current?.editing ?? !p.docId);
   const [stage, setStage] = useState<Stage>(restored.current?.stage ?? (p.docId ? "work" : "header"));
   const [workTab, setWorkTab] = useState<WorkTab>(restored.current?.workTab ?? "charges");
-  const [preview, setPreview] = useState<ImportAssessmentPreview | null>(restored.current?.preview ?? null);
+  const [preview, setPreview] = useState<ImportAssessmentPreview | null>(restored.current?.preview ?? fetched?.preview ?? null);
   const [previewError, setPreviewError] = useState("");
   const [previewPending, setPreviewPending] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(restored.current?.message ?? (p.docId ? "Loading…" : "New cost assessment"));
+  const [message, setMessage] = useState(restored.current?.message ?? (fetched ? `Opened assessment ${fetched.assessmentNumber}` : p.docId ? "Loading…" : "New cost assessment"));
   const dlg = useDialog();
   // setMessage keeps the text in the header; a warning or an error also stops the person with a dialog.
   const alertUser = (text: string, kind: "warn" | "err" = "err", title?: string) => {
@@ -123,13 +125,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   };
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
   const [rightCollapsed, toggleRight] = usePanelState("assessment-right-collapsed");
-  const baseSig = useRef(restored.current?.baseSig ?? (first.current ? JSON.stringify(first.current) : ""));
+  const baseSig = useRef(restored.current?.baseSig ?? (fetched ? JSON.stringify(asForm(fetched)) : first.current ? JSON.stringify(first.current) : ""));
   const seq = useRef(0);
   const dirty = !!form && editing && JSON.stringify(form) !== baseSig.current;
 
   // open a saved assessment in this tab
   useEffect(() => {
-    if (restored.current || !p.docId) return;
+    if (restored.current || fetched || !p.docId) return;
     let live = true;
     importAssessmentApi.get(p.docId, p.companyId).then((r) => {
       if (!live) return;
@@ -141,7 +143,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   }, []);
 
   // what the workspace and the next visit to this tab need to know
-  useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.assessmentNumber) : "New assessment", dirty, docId: doc?.id ?? null }); }, [doc?.assessmentNumber, doc?.id, dirty, p.tabId]);
+  useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.assessmentNumber) : "New assessment", dirty, docId: doc?.id ?? p.docId ?? null }); }, [doc?.assessmentNumber, doc?.id, dirty, p.tabId]);
   useEffect(() => { if (form) p.snapRef.current = { doc, form, editing, preview, stage, workTab, baseSig: baseSig.current, message }; });
   useEffect(() => {
     p.setStatus({
@@ -162,7 +164,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   );
   const importOptions: ReferenceOption[] = useMemo(
     () => imports.map((b) => ({
-      value: String(b.id), label: `${b.invoiceNumber} — ${b.invoiceDate}`, code: b.invoiceNumber, name: b.invoiceNumber,
+      value: String(b.id), label: `${b.invoiceNumber} — ${String(b.invoiceDate).slice(0, 10)}`, code: b.invoiceNumber, name: b.invoiceNumber,
       detail: `${safeMoney(b.cifValue)} ${b.invoiceType === "IMPORT" ? "CIF" : "base value"} · ${b.lines?.length ?? 0} product lines`, isActive: true,
     })),
     [imports],

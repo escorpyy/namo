@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, purchaseApi, type PDoc, type PListRow, type PLookups, type PurchaseKind } from "../../api";
 import { useDialog, type DialogSpec } from "../../components/Dialog";
 import { useOnMasterChanged } from "../../lib/masterEvents";
+import { takeRecord, useStatusCount } from "../../lib/recordView";
 import type { Mode, MsgKind, StatusInfo } from "../../types";
 
 // The behaviour every purchase document screen shares: the list on the right, the selected document, new / view / edit, the
@@ -134,7 +135,8 @@ export function useDocScreen<F extends object>(cfg: DocConfig<F>, ctx: Ctx, extr
 
   const show = (f: F, m: Mode) => { setFormState(f); setBaseSig(sig(f)); setMode(m); setErrors({}); };
 
-  useEffect(() => {
+  // layout effect: a record the workspace already fetched is on screen in the first painted frame
+  useLayoutEffect(() => {
     let live = true;
     const init = async (l: PLookups) => {
       setLookups(l);
@@ -146,7 +148,7 @@ export function useDocScreen<F extends object>(cfg: DocConfig<F>, ctx: Ctx, extr
       }
       if (extra.initialDocId) {
         try {
-          const d = await A.get(extra.initialDocId, ctx.companyId);
+          const d = takeRecord<PDoc>(extra.initialDocId) ?? await A.get(extra.initialDocId, ctx.companyId);
           if (!live) return;
           setSelectedId(d.id); setDoc(d); show(cfg.toForm(d, l), "view");
           flash(`Opened ${cfg.singular.toLowerCase()}`, "info");
@@ -171,7 +173,8 @@ export function useDocScreen<F extends object>(cfg: DocConfig<F>, ctx: Ctx, extr
   }, !extra.sharedLookups);
   useEffect(() => { if (extra.snapshotRef && form) extra.snapshotRef.current = { doc, mode, form, baseSig, selectedId }; });
   useEffect(() => { if (extra.externalMessage) flash(extra.externalMessage.text, "info"); }, [extra.externalMessage, flash]);
-  useEffect(() => extra.setStatus({ mode, count: total, shown: rows.length, message: msg.text, kind: msg.kind, hints: extra.hints }), [mode, total, rows.length, msg, extra.hints, extra.setStatus]);
+  const status = useStatusCount({ mode, count: total, shown: rows.length, message: msg.text, kind: msg.kind, hints: extra.hints });
+  useEffect(() => extra.setStatus(status), [mode, status.count, status.shown, msg, extra.hints, extra.setStatus]);
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();

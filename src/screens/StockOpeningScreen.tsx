@@ -272,7 +272,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
 
   return (
     <>
-      <main className="flex-1 min-w-0 flex flex-col min-h-0">
+      <main data-view-mode={editing ? undefined : ""} className="flex-1 min-w-0 flex flex-col min-h-0">
         <div className="px-4 pt-3 pb-2 shrink-0">
           <div className="flex items-end gap-3">
             <h1 className="text-[22px] font-semibold">Stock Opening Balance</h1>

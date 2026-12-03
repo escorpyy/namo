@@ -154,7 +154,7 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
     onNew: () => p.onNew(), onDeleted: () => p.onClose(p.tabId), onListChanged: p.onListChanged,
   });
   lookupsRef.current = s.lookups;
-  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.invoiceNumber) : "New invoice", dirty: s.dirty, docId: s.doc?.id ?? null }); }, [s.doc?.invoiceNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.invoiceNumber) : "New invoice", dirty: s.dirty, docId: s.doc?.id ?? p.docId ?? null }); }, [s.doc?.invoiceNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
   const f = s.form, lk = s.lookups, doc = s.doc, ro = s.readOnly;
   const products = useMemo(() => new Map((lk?.products ?? []).map((x) => [String(x.id), x])), [lk]);
   const masters = useMemo(() => new Map((lk?.terms ?? []).map((x) => [String(x.id), x])), [lk]);

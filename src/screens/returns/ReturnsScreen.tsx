@@ -117,7 +117,7 @@ function ReturnWorkspace(p: ReturnsProps) {
     if (!listReady || initialViewHandled.current) return;
     initialViewHandled.current = true;
     if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = rows[rows.length - 1];
+    const firstRecord = rows[0]; // newest first
     if (!firstRecord) return;
     if (firstRecord.source === "BILL") p.onOpenBill(firstRecord.id);
     else void openNote(firstRecord.id);

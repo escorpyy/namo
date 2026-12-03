@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { parkRecord } from "../../lib/recordView";
 import { useOpenRequest } from "../../lib/openRequest";
 import { Calculator, Plus } from "lucide-react";
 import { importAssessmentApi, purchaseApi, type PLookups } from "../../api";
@@ -14,7 +15,7 @@ import type { PurchaseScreenProps } from "./PurchaseOrderScreen";
 // The Cost Assessment screen: a tab strip with the assessment list first and one tab per assessment being entered or viewed.
 // Only the open tab is on screen; the others keep their document in a snapshot and come back exactly as they were left.
 
-interface EntryTab { id: number; docId: number | null; title: string; dirty: boolean; initialForm?: Form }
+interface EntryTab { rev?: number; id: number; docId: number | null; title: string; dirty: boolean; initialForm?: Form }
 type Active = "list" | number;
 type Row = Record<string, any> & { id: number; assessmentNumber: string; state: string };
 
@@ -112,9 +113,10 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     if (!listReady || initialViewHandled.current) return;
     initialViewHandled.current = true;
     if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = all[all.length - 1];
+    const firstRecord = all[0]; // the lists are newest-first: open the latest record
     if (firstRecord) openDoc(firstRecord);
   }, [all, listReady, openDoc]);
+  const navigation = useRef(0);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
     if (typeof tabId !== "number") {
@@ -126,9 +128,15 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
     if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open assessment ${row.assessmentNumber}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const request = ++navigation.current;
+    try { // the record on screen stays until the next one has arrived
+      const record = await importAssessmentApi.get(id, p.companyId);
+      if (request !== navigation.current) return; // a later arrow press won
+      parkRecord(id, record);
+    } catch (e) { void dlg.error((e as Error).message); return; }
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.current = null;
-    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: row.assessmentNumber, dirty: false, initialForm: undefined } : t));
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, rev: (t.rev ?? 0) + 1, title: row.assessmentNumber, dirty: false, initialForm: undefined } : t));
   }, [all, dlg, openDoc, rows]);
   useOpenRequest(p.openRequest, (id) => {
     const open = tabsRef.current.find((t) => t.docId === id);
@@ -216,7 +224,7 @@ export default function ImportCostAssessmentWorkspace(p: PurchaseScreenProps) {
       {loadError ? <p className="p-4 text-red-700">{loadError}</p>
         : !lookups ? <p className="p-4 text-slate-500">Loading…</p>
         : activeTab ? (
-          <ImportCostAssessmentEntry key={`${activeTab.id}:${activeTab.docId ?? "new"}`} {...p} tabId={activeTab.id} lookups={lookups} imports={imports} assessments={all} docId={activeTab.docId} initialForm={activeTab.initialForm}
+          <ImportCostAssessmentEntry key={`${activeTab.id}:${activeTab.rev ?? 0}`} {...p} tabId={activeTab.id} lookups={lookups} imports={imports} assessments={all} docId={activeTab.docId} initialForm={activeTab.initialForm}
             snapRef={snapOf(activeTab.id)} onMeta={onMeta} onNew={openNew} onClose={(id) => closeTab(id, true)} onChanged={() => void refresh()} />
         ) : (
           <section data-assessment-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">

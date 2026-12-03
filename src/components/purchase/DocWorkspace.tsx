@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest, type OpenRequest } from "../../lib/openRequest";
 import { Plus } from "lucide-react";
 import { flushSync } from "react-dom";
@@ -55,10 +56,11 @@ export interface DocWorkspaceConfig<F extends object, R extends { id: number }, 
   searchPlaceholder: string;
   loadLookups: (companyId: number) => Promise<L>;
   list: (q: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) => Promise<{ rows: R[]; total: number }>;
+  get: (id: number, companyId: number) => Promise<unknown>;   // one saved record, as the entry screen reads it
   remove: (id: number, companyId: number, userId: number) => Promise<unknown>;
 }
 
-interface EntryTab<F extends object> { id: number; docId: number | null; title: string; dirty: boolean; initialForm?: F }
+interface EntryTab<F extends object> { rev?: number; id: number; docId: number | null; title: string; dirty: boolean; initialForm?: F }
 type Active = "list" | number;
 
 // A request from another screen to open a new, pre-filled document (e.g. "Create Invoice" on a challan). Acted on once per n.
@@ -132,7 +134,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     if (!listReady || initialViewHandled.current) return;
     initialViewHandled.current = true;
     if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = rows[rows.length - 1]; // API rows are newest-first; arrows browse chronologically.
+    const firstRecord = rows[0]; // the lists are newest-first: open the latest record
     if (firstRecord) openDoc(firstRecord);
   }, [listReady, openDoc, rows]);
   const openDocId = useCallback((id: number) => {
@@ -142,6 +144,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activate, addTab]);
   useOpenRequest(ctx.openRequest, openDocId);
+  const navigation = useRef(0);
   const navigateRecord = useCallback(async (id: number) => {
     const tabId = activeRef.current;
     if (typeof tabId !== "number") {
@@ -153,9 +156,15 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     const row = rows.find((r) => r.id === id);
     if (!tab || !row || tab.docId === id) return;
     if (tab.dirty && !(await dlg.confirm(`Discard unsaved changes and open ${singular} ${cfg.numberOf(row)}?`, { title: "Discard unsaved changes?", variant: "warning", confirmLabel: "Discard", cancelLabel: "Stay here" }))) return;
+    const request = ++navigation.current;
+    try { // the record on screen stays until the next one has arrived
+      const record = await cfg.get(id, ctx.companyId);
+      if (request !== navigation.current) return; // a later arrow press won
+      parkRecord(id, record);
+    } catch (e) { void dlg.error((e as Error).message); return; }
     const snapshot = snaps.current.get(tabId);
     if (snapshot) snapshot.current = null;
-    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, title: cfg.numberOf(row), dirty: false, initialForm: undefined } : t));
+    setTabs((current) => current.map((t) => t.id === tabId ? { ...t, docId: id, rev: (t.rev ?? 0) + 1, title: cfg.numberOf(row), dirty: false, initialForm: undefined } : t));
   }, [cfg, dlg, openDoc, rows, singular]);
   useEffect(() => {
     if (!seed || !lookups || consumedSeed === seed.n) return;
@@ -248,11 +257,11 @@ export default function DocWorkspace<F extends object, R extends { id: number },
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <div key={`${activeTab.id}:${activeTab.docId ?? "new"}`} className="flex min-h-0 min-w-0 flex-1">
-            {renderEntry({
+          <div key={`${activeTab.id}:${activeTab.rev ?? 0}`} className="flex min-h-0 min-w-0 flex-1">
+            <RecordCount.Provider value={rows.length}>{renderEntry({
               tabId: activeTab.id, lookups, docId: activeTab.docId, initialForm: activeTab.initialForm, hookSnapRef: snapOf(activeTab.id), externalMessage: note,
               onMeta, onNew: openNew, onOpenDoc: openDocId, onClose: (id) => void closeTab(id, true), onListChanged: () => void loadList(),
-            })}
+            })}</RecordCount.Provider>
           </div>
         ) : (
           <section data-purchase-document className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">

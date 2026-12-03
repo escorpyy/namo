@@ -60,8 +60,8 @@ export function useEntryShell(o: EntryShellOptions) {
   }, [ledgerPeek, closeLedgerPeek]);
   const selectPanel = useCallback((tab: ShellTab) => { setRightTab(tab); setRightOff(false); }, [setRightOff]);
 
-  // an opened document starts folded; a new one starts open
-  useEffect(() => { setHdrOff(!!docId); }, [docId]);
+  // every document opens with its header showing, so a saved record can be read at a glance; Alt+Shift+H folds it
+  useEffect(() => { setHdrOff(false); }, [docId]);
   // a save that found a problem in a header field opens the header again
   useEffect(() => {
     if (Object.entries(errors).some(([key, message]) => message && !nonHeader.test(key))) setHdrOff(false);

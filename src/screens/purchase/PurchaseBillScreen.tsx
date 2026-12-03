@@ -206,7 +206,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   }, [T.isOpen, f, ro]);
 
   // ---- tab state: title / unsaved mark for the tab strip (Alt+, / Alt+. move between tabs, Alt+W closes this one; the workspace handles those) ----
-  useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.invoiceNumber) : "New bill", dirty: s.dirty, docId: doc?.id ?? null, state: doc?.state ?? null }); }, [doc?.invoiceNumber, doc?.id, doc?.state, s.dirty, p.tabId]);
+  useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.invoiceNumber) : "New bill", dirty: s.dirty, docId: doc?.id ?? p.docId ?? null, state: doc?.state ?? null }); }, [doc?.invoiceNumber, doc?.id, doc?.state, s.dirty, p.tabId]);
   // A save that found a problem in the import details opens their dialog and puts the cursor on the field; every other field is already on screen
   // and useDocScreen moves the cursor to it.
   useEffect(() => {
@@ -337,7 +337,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     setRightTab(tab);
     setRightOff(false);
   }, [setRightOff]);
-  useEffect(() => { setHdrOff(!!doc); }, [doc?.id]);
+  useEffect(() => { setHdrOff(false); }, [doc?.id]);
   const [focusLine, setFocusLine] = useState(0); // the line the cursor is on drives the stock panel
   const focusProduct = f?.lines[focusLine]?.productId ?? "";
   const productInfo = useProductInfo(p.companyId, p.branchId, focusProduct);

@@ -21,6 +21,7 @@ export default function SalesInvoiceWorkspace(p: SalesScreenProps & { fromChalla
     numberOf: (r) => r.invoiceNumber, stateOf: (r) => r.state, deletableStates: ["DRAFT"],
     cannotDeleteText: (no, state) => `Invoice ${no} is ${state.toLowerCase()}; only a draft invoice can be deleted. Reverse a posted invoice instead.`,
     statusOptions: STATE_OPTIONS, searchPlaceholder: "Search by number or customer…  (/)",
+    get: (id, companyId) => salesInvoiceApi.get(id, companyId),
     loadLookups: async (companyId) => toPLookups(await salesInvoiceApi.lookups({ companyId, branchId: p.branchId, userId: p.userId })),
     list: (q) => salesInvoiceApi.list(q),
     remove: (id, companyId, userId) => salesInvoiceApi.remove(id, companyId, userId),

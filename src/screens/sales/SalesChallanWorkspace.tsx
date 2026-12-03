@@ -21,6 +21,7 @@ export default function SalesChallanWorkspace(p: SalesScreenProps & { onCreateIn
     numberOf: (r) => r.challanNumber, stateOf: (r) => r.status, deletableStates: ["DRAFT"],
     cannotDeleteText: (no) => `Challan ${no} is confirmed; a confirmed challan cannot be deleted.`,
     statusOptions: CHALLAN_OPTIONS, searchPlaceholder: "Search by number or customer…  (/)",
+    get: (id, companyId) => salesChallanApi.get(id, companyId),
     loadLookups: async (companyId) => toPLookups(await salesChallanApi.lookups({ companyId, branchId: p.branchId, userId: p.userId })),
     list: (q) => salesChallanApi.list(q),
     remove: (id, companyId, userId) => salesChallanApi.remove(id, companyId, userId),

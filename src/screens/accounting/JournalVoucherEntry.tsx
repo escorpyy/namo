@@ -114,7 +114,7 @@ export default function JournalVoucherEntry(p: JournalEntryProps) {
     return () => { live = false; window.clearTimeout(timer); };
   }, [f?.voucherDate, lk.fiscalYears, p.companyId, p.branchId, p.fyCode, doc?.id]);
 
-  useEffect(() => { p.onMeta(p.tabId, { title: doc ? doc.voucherNumber : "New voucher", dirty: s.dirty, docId: doc?.id ?? null }); }, [doc?.voucherNumber, doc?.id, s.dirty, p.tabId]);
+  useEffect(() => { p.onMeta(p.tabId, { title: doc ? doc.voucherNumber : "New voucher", dirty: s.dirty, docId: doc?.id ?? p.docId ?? null }); }, [doc?.voucherNumber, doc?.id, s.dirty, p.tabId]);
 
   // Posted vouchers: a change needs a reason. Save stops here, asks, then saves again with the reason.
   beforeSave.current = () => {
@@ -213,7 +213,7 @@ export default function JournalVoucherEntry(p: JournalEntryProps) {
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section data-purchase-document className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DocHeader title="Journal voucher" number={doc?.voucherNumber} pill={state ? <Pill text={state} tone={J_TONE[state]} /> : undefined} branchName={p.branchName} fyCode={p.fyCode} dirty={s.dirty}
           right={<span className="flex items-center gap-3"><PeekToggle open={peekOpen} onClick={togglePeek} /><span className="text-[12px] text-slate-500">F1 help</span></span>} />
         {notice}

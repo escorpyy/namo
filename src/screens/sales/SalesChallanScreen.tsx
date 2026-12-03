@@ -90,7 +90,7 @@ export default function SalesChallanEntry(p: SalesScreenProps & EntryTabProps<CF
     onNew: () => p.onNew(), onDeleted: () => p.onClose(p.tabId), onListChanged: p.onListChanged,
   });
   lkRef.current = s.lookups;
-  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.challanNumber) : "New challan", dirty: s.dirty, docId: s.doc?.id ?? null }); }, [s.doc?.challanNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.challanNumber) : "New challan", dirty: s.dirty, docId: s.doc?.id ?? p.docId ?? null }); }, [s.doc?.challanNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
   const f = s.form, lk = s.lookups, doc = s.doc, ro = s.readOnly;
   const products = useMemo(() => new Map((lk?.products ?? []).map((x) => [String(x.id), x])), [lk]);
   // a challan carries stock items only
