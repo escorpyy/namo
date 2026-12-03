@@ -159,7 +159,7 @@ export function validateDefinition(def: TemplateDefinition) {
     if (mapping.accountFlag && mapping.statement !== "BS" && mapping.statement !== "CFS") fail("accountFlag is valid only for BS or CFS mappings.", "mappings");
     for (const [kind, value] of [["accountGroupId", mapping.accountGroupId], ["accountSubGroupId", mapping.accountSubGroupId], ["generalLedgerId", mapping.generalLedgerId], ["glSetupRole", mapping.glSetupRole], ["accountFlag", mapping.accountFlag], ["fallbackGeneralLedgerId", mapping.fallbackGeneralLedgerId]] as const) {
       if (value === undefined || value === null) continue;
-      if (kind !== "glSetupRole" && !asInt(value)) fail(`Invalid mapping target ${kind}.`, "mappings");
+      if (kind !== "glSetupRole" && kind !== "accountFlag" && !asInt(value)) fail(`Invalid mapping target ${kind}.`, "mappings"); // role and flag targets are names, not IDs
       const targetKey = `${mapping.statement}:${kind}:${value}`;
       if (targets.has(targetKey)) fail(`Duplicate mapping target ${kind}=${value} in ${mapping.statement}.`, "mappings");
       targets.add(targetKey);
@@ -199,7 +199,7 @@ async function validateTargets(tx: Tx, companyId: number, mappings: DefinitionMa
   }
 }
 
-async function writeDefinition(tx: Tx, companyId: number, templateId: number, def: TemplateDefinition) {
+export async function writeDefinition(tx: Tx, companyId: number, templateId: number, def: TemplateDefinition) {
   validateDefinition(def);
   await validateTargets(tx, companyId, def.mappings);
   await tx.delete(S.statementLineMapping).where(eq(S.statementLineMapping.templateId, templateId));

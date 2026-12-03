@@ -179,10 +179,13 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   const specials = SPECIALS.filter((s) => s.statements.includes(statement) && !specialInUse(definition, statement, s.key));
   const noteFor = (code: string) => values[code];
 
-  return <section className="space-y-3" aria-label={`${title[statement]} layout`}>
-    <div className="rounded border bg-slate-50 px-3 py-2">
+  const showSide = !readOnly && unplaced.length > 0;
+  // Layout: the statement rows take the page (about 80%+); the "not placed yet" helper is a narrow side panel (about 20%).
+  return <section className={`grid items-start gap-2 ${showSide ? "xl:grid-cols-[minmax(0,1fr)_minmax(210px,20%)]" : ""}`} aria-label={`${title[statement]} layout`}>
+    <div className="min-w-0 space-y-2">
+    <div className="rounded border bg-slate-50 px-2 py-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="font-semibold text-slate-800">{title[statement]} layout</h2><p className="text-xs text-slate-500">Groups and subgroups in order, with your own totals between them. Click a row, then add new rows below it.</p></div>
+        <h2 className="text-sm font-semibold text-slate-800">{title[statement]} layout</h2>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn" disabled={readOnly} onClick={buildFromChart}><Sparkles size={14} /> Build from chart</button>
           <button type="button" className="btn" disabled={readOnly} onClick={() => setAccountDlg({ addTo: null, after: selected })}><Plus size={14} /> Accounts</button>
@@ -191,7 +194,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
           {specials.length > 0 && !readOnly && <select className="fld h-8 w-40" value="" aria-label="Add a built-in row" onChange={(e) => { if (e.target.value) newSpecial(e.target.value as SpecialKey); }}><option value="">+ Built-in row…</option>{specials.map((s) => <option key={s.key} value={s.key} title={s.hint}>{s.label}</option>)}</select>}
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
         <span>{selected ? <>New rows go below <strong className="text-slate-700">{rows.find((r) => r.line.code === selected)?.line.label}</strong> ({lastKind ? kindHelp[lastKind].toLowerCase() : ""})</> : "New rows go at the end — click a row to place them below it."}</span>
         <span className="ml-auto flex items-center gap-2">{valuesNote && <span className="text-amber-700">{valuesNote}</span>}<button type="button" className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={11} className={valuesBusy ? "animate-spin" : ""} />Refresh amounts</button></span>
       </div>
@@ -234,15 +237,16 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
       })}
     </div>}
 
-    {!readOnly && unplaced.length > 0 && <div className="rounded border bg-white">
+    </div>
+    {showSide && <aside className="min-w-0 xl:sticky xl:top-0" aria-label="Accounts not on this statement"><div className="rounded border bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-700">Not on this statement yet</h3><p className="text-[11px] text-slate-500">Account groups and subgroups with no row. Their balances will show as unmapped.</p></div><button type="button" className="btn h-7" onClick={addAllUnplaced}><Plus size={13} /> Add all</button></div>
-      <div className="max-h-56 overflow-auto p-2 text-xs">
+      <div className="max-h-[calc(100vh-14rem)] overflow-auto p-2 text-xs">
         {unplaced.map(({ group, subs, groupFree }) => <div key={group.id} className="mb-1.5 flex flex-wrap items-center gap-1.5">
           <button type="button" className="rounded border bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:bg-blue-50" disabled={!groupFree} title="Add the whole group as one row" onClick={() => addOneGroup({ kind: "group", id: group.id })}>+ {group.name}</button>
           {subs.map((s) => <button key={s.id} type="button" className="rounded border border-dashed px-2 py-0.5 text-slate-600 hover:bg-blue-50" onClick={() => addOneGroup({ kind: "subgroup", id: s.id })}>+ {s.name}</button>)}
         </div>)}
       </div>
-    </div>}
+    </div></aside>}
 
     {totalDlg && <TotalBuilder definition={definition} statement={statement} edit={totalDlg.edit} afterCode={totalDlg.after} values={values} onApply={apply} onClose={() => setTotalDlg(null)} />}
     {accountDlg && <AccountPicker definition={definition} statement={statement} chart={chart} addTo={accountDlg.addTo} afterCode={accountDlg.after} onApply={apply} onClose={() => setAccountDlg(null)} />}

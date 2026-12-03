@@ -59,33 +59,37 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     link.download = `${statement.toLowerCase()}-${fyCode}-${to}.csv`; link.click(); URL.revokeObjectURL(link.href);
   };
 
-  return <div className="space-y-3">
-    <section className="rounded border bg-white p-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs font-medium text-slate-600">Statement<select className="fld mt-1 w-52" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select></label>
-        <label className="text-xs font-medium text-slate-600">From<input className="fld mt-1 w-40" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
-        <label className="text-xs font-medium text-slate-600">To<input className="fld mt-1 w-40" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
-        <div className="mr-auto pb-1 text-xs text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</div>
-        <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run statement"}</button>
-        {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Refresh unmapped"}</button>}
+  const side = !!report;
+  // Layout: one compact control row, then the statement (about 78%) beside a narrow checks panel (about 22%).
+  return <div className="flex min-h-0 flex-col gap-2">
+    <section className="rounded border bg-white px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Statement" className="fld h-8 w-44" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select>
+        <label className="flex items-center gap-1 text-xs text-slate-600">From<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
+        <label className="flex items-center gap-1 text-xs text-slate-600">To<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
+        <span className="mr-auto text-[11px] text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</span>
+        <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run"}</button>
+        {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Unmapped"}</button>}
         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
       </div>
-      {error && <div role="alert" className="mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
+      {error && <div role="alert" className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
     </section>
 
-    {report && <>
-      {report.warnings.length > 0 && <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"><h3 className="font-semibold">Report warnings</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-xs">{report.warnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></section>}
-      {report.stockOpeningMismatches?.length ? <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"><h3 className="font-semibold">Stock-opening mismatches</h3><ul className="mt-1 list-disc pl-5 text-xs">{report.stockOpeningMismatches.map((row, index) => <li key={`${index}:${row.ledger}`}>{row.ledger}: stock opening {row.stock} vs ledger opening {row.ledgerBalance}</li>)}</ul></section> : null}
-      <section className="overflow-hidden rounded border bg-white shadow-sm">
-        <div className="border-b px-4 py-3 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="mt-1 font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
-        <div className="overflow-auto"><table className="w-full min-w-[620px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Amount (NPR)</th></tr></thead><tbody><StatementRows rows={report.rows} /></tbody></table></div>
+    {report && <div className={`grid items-start gap-2 ${side ? "xl:grid-cols-[minmax(0,1fr)_minmax(220px,22%)]" : ""}`}>
+      <section className="min-w-0 overflow-hidden rounded border bg-white shadow-sm" aria-label="Statement">
+        <div className="border-b px-4 py-2 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
+        <div className="overflow-auto"><table className="w-full min-w-[420px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Amount (NPR)</th></tr></thead><tbody><StatementRows rows={report.rows} /></tbody></table></div>
         {!report.rows.length && <div className="p-8 text-center text-sm text-slate-500">This template has no lines for the selected statement.</div>}
       </section>
-      <section className="overflow-hidden rounded border bg-white">
-        <div className="flex items-center justify-between gap-3 border-b px-4 py-3"><div><h3 className="font-semibold text-slate-800">Unmapped ledgers</h3><p className="text-xs text-slate-500">Non-zero balances not claimed by a mapping selector.</p></div><span className="rounded bg-slate-100 px-2 py-1 text-xs tabular-nums">{unmapped.length}</span></div>
-        {unmapped.length ? <div className="overflow-auto"><table className="w-full min-w-[560px] text-xs"><thead><tr className="bg-slate-50 text-left text-slate-600"><th className="px-3 py-2">Ledger</th><th className="px-3 py-2">Account type</th><th className="px-3 py-2 text-right">Amount</th></tr></thead><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-3 py-2">{row.code} — {row.name}</td><td className="px-3 py-2">{row.accountType}</td><td className="px-3 py-2 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-4 text-center text-xs text-emerald-700">No non-zero unmapped balances for this report.</p>}
-      </section>
-    </>}
+      <aside className="min-w-0 space-y-2" aria-label="Checks">
+        {report.warnings.length > 0 && <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950"><h3 className="text-xs font-semibold">Report warnings</h3><ul className="mt-1 list-disc space-y-1 pl-4 text-[11px]">{report.warnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></section>}
+        {report.stockOpeningMismatches?.length ? <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950"><h3 className="text-xs font-semibold">Stock-opening mismatches</h3><ul className="mt-1 list-disc pl-4 text-[11px]">{report.stockOpeningMismatches.map((row, index) => <li key={`${index}:${row.ledger}`}>{row.ledger}: stock opening {row.stock} vs ledger opening {row.ledgerBalance}</li>)}</ul></section> : null}
+        <section className="overflow-hidden rounded border bg-white">
+          <div className="flex items-center justify-between gap-2 border-b px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-800">Unmapped ledgers</h3><p className="text-[11px] text-slate-500">Non-zero balances no line claims.</p></div><span className="rounded bg-slate-100 px-2 py-0.5 text-xs tabular-nums">{unmapped.length}</span></div>
+          {unmapped.length ? <div className="max-h-[calc(100vh-18rem)] overflow-auto"><table className="w-full text-[11px]"><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-2 py-1.5">{row.code} — {row.name}<div className="text-[10px] text-slate-500">{row.accountType}</div></td><td className="px-2 py-1.5 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-3 text-center text-[11px] text-emerald-700">No non-zero unmapped balances.</p>}
+        </section>
+      </aside>
+    </div>}
     {!report && !busy && !error && <div className="rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Choose a statement and date range, then run the report to preview its lines and unmapped ledgers.</div>}
   </div>;
 }
