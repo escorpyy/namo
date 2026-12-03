@@ -269,10 +269,14 @@ interface Props {
 
 export function Sidebar({ collapsed, active, onToggle, onNavigate, onNotify }: Props) {
   // With ~11 groups, only the group of the current screen starts open.
+  // Groups you opened stay open after a reload.
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    let saved: Record<string, boolean> = {};
+    try { saved = JSON.parse(localStorage.getItem("sb-groups") ?? "{}") ?? {}; } catch { /* storage is optional */ }
     const s = sectionOf(active);
-    return s ? { [s]: true } : {};
+    return s ? { ...saved, [s]: true } : saved;
   });
+  useEffect(() => { try { localStorage.setItem("sb-groups", JSON.stringify(open)); } catch { /* storage is optional */ } }, [open]);
 
   useEffect(() => {
     const s = sectionOf(active);

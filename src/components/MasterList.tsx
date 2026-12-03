@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Search } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, Search } from "lucide-react";
+import { useRail } from "./purchase/Rails";
 import type { MasterDef, Opt } from "../../shared/masters";
 import type { Row } from "../lib/form";
 import { OptBadge } from "./OptBadge";
@@ -25,6 +26,7 @@ const KIND: Record<NonNullable<MasterDef["columns"][number]["kind"]>, ColKind> =
 
 export function MasterList({ def, items, total, selectedId, search, onSearch, onSelect, searchRef, onSearchKeyDown, lookups, onDeleteSelected }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useRail("master-list");
 
   // Selected row hamesha dikhni chahiye
   useEffect(() => {
@@ -51,9 +53,13 @@ export function MasterList({ def, items, total, selectedId, search, onSearch, on
   })), [def, lookups]); // eslint-disable-line react-hooks/exhaustive-deps
   const selected = useMemo(() => new Set<string | number>(selectedId != null ? [selectedId] : []), [selectedId]);
 
+  // Folded, not unmounted: the search box stays reachable by ref, and F4 or a click brings the list back.
   return (
-    <aside data-zone="list" className="w-[320px] shrink-0 border-l border-slate-400 bg-white/50 flex flex-col min-h-0">
-      <div className="px-3 pt-3 pb-2">
+    <aside data-zone="list" aria-label={`${def.title} list panel`} onFocus={() => hidden && setHidden(false)} className={`${hidden ? "w-10" : "w-[320px]"} shrink-0 border-l border-slate-400 bg-white/50 flex flex-col min-h-0 overflow-hidden`}>
+      <button type="button" tabIndex={-1} aria-expanded={!hidden} onClick={() => setHidden(!hidden)} title={hidden ? "Show list" : "Hide list"} aria-label={hidden ? "Show list" : "Hide list"} className="m-1.5 grid h-7 w-7 shrink-0 place-items-center self-start rounded-sm hover:bg-slate-100">
+        {hidden ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
+      </button>
+      <div className={hidden ? "sr-only" : "px-3 pb-2"}>
         <h2 className="text-[15px] font-semibold mb-2">{def.title}s</h2>
         <div className="relative">
           <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -63,7 +69,7 @@ export function MasterList({ def, items, total, selectedId, search, onSearch, on
           />
         </div>
       </div>
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto">
+      <div ref={listRef} className={hidden ? "hidden" : "flex-1 min-h-0 overflow-y-auto"}>
         <DataTable
           label={`${def.title} list`} fixed rows={items} rowKey={(r) => r.id} columns={columns} selected={selected}
           onSelectedChange={(k) => { const id = [...k][0]; if (typeof id === "number") onSelect(id); }}
