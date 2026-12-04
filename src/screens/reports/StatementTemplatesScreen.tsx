@@ -309,8 +309,8 @@ export default function StatementTemplatesScreen(p: {
           {STATEMENTS.map((statement) => <button key={statement} type="button" className={`statement-designer-subtab rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "is-active" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className="ml-1.5 rounded px-1">{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}
           {TREE_STATEMENTS.includes(activeStatement)
             ? <span className="ml-auto flex items-center gap-1 py-1 text-[11px]">
-              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
-              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Line form</button>
+              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} title="Arrange rows visually and map account groups" onClick={() => setEditorMode("simple")}>Visual layout</button>
+              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} title="Edit codes, formulas, mappings, and advanced line settings" onClick={() => setEditorMode("advanced")}>Advanced setup</button>
             </span>
             : <span className="ml-auto px-2 text-[10px] text-slate-500">Cash Flow and Changes in Equity use the line form for now</span>}
         </>}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, List, Plus, RotateCw, Sigma, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
 import type { StatementTemplateDefinition as Def, StatementTemplateStatement as St } from "../../api";
 import {
   SPECIALS, STATEMENT_TYPES, addAccountRow, addHeading, addSpecial, addTargets, autoBuild, availableTerms, canIndent, evaluateTerms, flatten, formulaText, indentRow, insertTotal,
@@ -145,9 +145,18 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   const rows = useMemo(() => flatten(definition, statement), [definition, statement]);
   const kindByCode = useMemo(() => new Map(rows.map((r) => [r.line.code, r.kind])), [rows]);
   const [pickedRow, setPickedRow] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [totalDlg, setTotalDlg] = useState<{ edit: string | null; after: string | null } | null>(null);
   const [accountDlg, setAccountDlg] = useState<{ addTo: string | null; after: string | null } | null>(null);
   const selected = pickedRow && kindByCode.has(pickedRow) ? pickedRow : null;
+  const visibleRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter(({ line }) => {
+      const mappings = definition.mappings.filter((mapping) => mapping.statement === statement && mapping.lineCode === line.code).map((mapping) => mappingLabel(chart, mapping)).join(" ");
+      return `${line.code} ${line.label} ${mappings}`.toLowerCase().includes(needle);
+    });
+  }, [chart, definition.mappings, query, rows, statement]);
   const unplaced = useMemo(() => unplacedAccounts(definition, statement, chart), [definition, statement, chart]);
   const lastKind = selected ? kindByCode.get(selected) : undefined;
   const apply = (next: Def) => onChange(next);
@@ -189,7 +198,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
     <div className="rounded border bg-white shadow-sm">
       <div className="rounded-t border-b bg-slate-50 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="text-sm font-semibold text-slate-900">{title[statement]} layout</h2><p className="text-[10px] text-slate-500">Arrange statement lines, map balances, then preview before saving.</p></div>
+        <div><h2 className="text-sm font-semibold text-slate-900">{title[statement]} layout</h2><p className="text-[10px] text-slate-500">Click a row to inspect it. Use the buttons below to add accounts, sections, and totals.</p></div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn" disabled={readOnly} onClick={buildFromChart}><Sparkles size={14} /> Build from chart</button>
           <button type="button" className="btn" disabled={readOnly} onClick={() => setAccountDlg({ addTo: null, after: selected })}><Plus size={14} /> Accounts</button>
@@ -202,6 +211,11 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
         <span>{selected ? <>New rows go below <strong className="text-slate-700">{rows.find((r) => r.line.code === selected)?.line.label}</strong> ({lastKind ? kindHelp[lastKind].toLowerCase() : ""})</> : "New rows go at the end — click a row to place them below it."}</span>
         <span className="ml-auto flex items-center gap-2">{valuesNote && <span className="text-amber-700">{valuesNote}</span>}<button type="button" className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={11} className={valuesBusy ? "animate-spin" : ""} />Refresh amounts</button></span>
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="relative flex min-w-[220px] flex-1 items-center"><Search size={13} className="pointer-events-none absolute left-2 text-slate-400" /><input className="fld h-7 pl-7" aria-label={`Search ${title[statement]} lines`} placeholder="Search lines, codes, or mappings" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <span className="text-[10px] text-slate-500">{query ? `${visibleRows.length} of ${rows.length} lines` : `${rows.length} lines`}</span>
+        {query && <button type="button" className="text-[11px] text-cyan-800 hover:underline" onClick={() => setQuery("")}>Clear search</button>}
+      </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(160px,24%)] border-b bg-white px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
         <span>Statement line · mapping</span><span className="text-right">Saved-period amount</span>
@@ -212,7 +226,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
       <p>No rows yet for {title[statement]}.</p>
       {!readOnly && <button type="button" className="btn btn-primary mt-3" onClick={buildFromChart}><Sparkles size={14} /> Build it from my chart of accounts</button>}
     </div> : <div className="overflow-hidden rounded border bg-white" role="tree" aria-label={`${title[statement]} rows`}>
-      {rows.map(({ line, depth, kind }) => {
+      {visibleRows.length ? visibleRows.map(({ line, depth, kind }) => {
         const sel = selected === line.code;
         const parentCode = line.parentCode ?? null;
         const underRollup = !!parentCode && kindByCode.get(parentCode) === "rollup";
@@ -242,7 +256,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
             <button type="button" className={`${iconBtn} hover:!text-rose-700`} title="Delete this row (rows under it move up)" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete “${line.label}”?`)) apply(removeRow(definition, statement, line.code)); }}><Trash2 size={13} /></button>
           </div>}
         </div>;
-      })}
+      }) : <div className="p-8 text-center text-sm text-slate-500">No statement lines match “{query}”. <button type="button" className="text-cyan-800 underline" onClick={() => setQuery("")}>Clear search</button></div>}
     </div>}
 
     </div>
