@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Copy, FilePlus2, LoaderCircle, Save, Settings2, Star, Trash2 } from "lucide-react";
+import { Copy, FilePlus2, LoaderCircle, RotateCcw, Save, Settings2, Star, Trash2 } from "lucide-react";
 import {
   glSetupApi,
   masterApi,
@@ -169,6 +169,12 @@ export default function StatementTemplatesScreen(p: {
     } catch (e) { setError((e as Error).message || "Could not save template changes."); }
     finally { setBusy(false); }
   };
+  const discardChanges = () => {
+    if (!template || !dirty) return;
+    const original = definitionFrom(template);
+    setName(template.name); setDescription(template.description ?? ""); setDefinition(original);
+    setSavedSnapshot(snapshot(template.name, template.description ?? "", original)); setError("");
+  };
   const setDefault = async () => {
     if (!template || template.isDefault || busy) return;
     setBusy(true); setError("");
@@ -197,13 +203,13 @@ export default function StatementTemplatesScreen(p: {
   };
 
   const [showDetails, setShowDetails] = useState(false);
-  const tabBtn = (active: boolean) => `border-b-2 px-3 py-1.5 text-xs font-semibold ${active ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`;
+  const tabBtn = (active: boolean) => `flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${active ? "border-blue-700 bg-white text-blue-800" : "border-transparent text-slate-500 hover:bg-white/70 hover:text-slate-800"}`;
   const readOnlyTemplate = !template || template.isSystem || !template.isActive || busy;
 
   // Layout: ~10-15% of the page is controls (one toolbar row + one tab row); everything else is the statement format itself.
   return <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Statement Templates">
     <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
-      <h1 className="text-sm font-semibold text-slate-900">Statements</h1>
+      <h1 className="text-sm font-semibold text-slate-900">Statement designer</h1>
       <select aria-label="Statement template" className="fld h-8 w-64 max-w-full" value={selectedId || ""} disabled={loading && !templates.length} onChange={(e) => openTemplate(Number(e.target.value))}>
         {!templates.length && <option value="">No templates</option>}
         {templates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.isSystem ? " · System" : ""}{row.isDefault ? " · Default" : ""}{!row.isActive ? " · Inactive" : ""}</option>)}
@@ -222,6 +228,7 @@ export default function StatementTemplatesScreen(p: {
         {template && !template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
         {template && !template.isSystem && <button type="button" className="btn" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>Rename</button>}
         {template && !template.isSystem && <button type="button" className="btn btn-danger" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Delete custom template"} onClick={() => void deleteTemplate()}><Trash2 size={14} />Delete</button>}
+        {template && <button type="button" className="btn" disabled={!dirty || busy || template.isSystem} title="Discard draft changes and restore the last saved template" onClick={discardChanges}><RotateCcw size={14} />Discard</button>}
         {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save"}</button>}
       </div>
     </header>
@@ -234,9 +241,10 @@ export default function StatementTemplatesScreen(p: {
 
     {loading && !template ? <div className="m-3 rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div>
       : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
-      <nav className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-300 bg-slate-50 px-3" aria-label="Statement views">
-        <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
-        <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Report</button>
+      <nav className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-300 bg-slate-50 px-3" aria-label="Statement design workflow">
+        <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}><span className={`grid h-5 w-5 place-items-center rounded-full text-[10px] ${tab === "definition" ? "bg-blue-800 text-white" : "bg-slate-200 text-slate-600"}`}>1</span>Layout</button>
+        <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}><span className={`grid h-5 w-5 place-items-center rounded-full text-[10px] ${tab === "report" ? "bg-blue-800 text-white" : "bg-slate-200 text-slate-600"}`}>2</span>Preview &amp; validate</button>
+        <span className={`ml-auto hidden rounded px-2 py-1 text-[10px] font-medium sm:inline ${dirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`} role="status">{dirty ? "Draft · unsaved changes" : template.isSystem ? "System template · read-only" : "Saved template"}</span>
         {tab === "definition" && <>
           <span className="mx-2 h-4 w-px bg-slate-300" aria-hidden />
           {STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-200"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}
