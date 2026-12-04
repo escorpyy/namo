@@ -44,7 +44,7 @@ export default function StatementTemplatesScreen(p: {
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [activeStatement, setActiveStatement] = useState<StatementTemplateStatement>("PL");
   const [tab, setTab] = useState<"definition" | "notes" | "report">("definition");
-  const [lookups, setLookups] = useState<{ groups: Row[]; subgroups: Row[]; ledgers: Awaited<ReturnType<typeof glSetupApi.get>>["ledgers"]; roles: Awaited<ReturnType<typeof glSetupApi.get>>["roles"] }>({ groups: [], subgroups: [], ledgers: [], roles: [] });
+  const [lookups, setLookups] = useState<{ groups: Row[]; subgroups: Row[]; chartLedgers: Row[]; ledgers: Awaited<ReturnType<typeof glSetupApi.get>>["ledgers"]; roles: Awaited<ReturnType<typeof glSetupApi.get>>["roles"] }>({ groups: [], subgroups: [], chartLedgers: [], ledgers: [], roles: [] });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,12 +54,14 @@ export default function StatementTemplatesScreen(p: {
   const [valuesBusy, setValuesBusy] = useState(false);
   const [valuesError, setValuesError] = useState("");
   const [history, setHistory] = useState<StatementTemplateDefinition[]>([]);
+  const [editing, setEditing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const chart = useMemo<Chart>(() => ({
     groups: lookups.groups.map((g) => ({ id: g.id, code: String(g.code ?? ""), name: String(g.description ?? g.name ?? g.code ?? ""), type: g.type })).filter((g) => g.type),
     subgroups: lookups.subgroups.map((s) => ({ id: s.id, code: String(s.code ?? ""), name: String(s.description ?? s.name ?? s.code ?? ""), groupId: Number(s.accountGroupId) })),
-  }), [lookups.groups, lookups.subgroups]);
+    ledgers: lookups.chartLedgers.map((l) => ({ id: l.id, code: String(l.code ?? ""), name: String(l.name ?? l.description ?? l.code ?? ""), groupId: Number(l.accountGroupId), subgroupId: l.accountSubGroupId == null ? null : Number(l.accountSubGroupId), type: lookups.groups.find((g) => Number(g.id) === Number(l.accountGroupId))?.type })).filter((l) => l.type),
+  }), [lookups.groups, lookups.subgroups, lookups.chartLedgers]);
   const currentSnapshot = snapshot(name, description, definition);
   const dirty = !!savedSnapshot && !!template && !template.isSystem && currentSnapshot !== savedSnapshot;
   const activeLineCount = useMemo(() => definition.lines.filter((line) => line.statement === activeStatement).length, [definition.lines, activeStatement]);
@@ -78,15 +80,17 @@ export default function StatementTemplatesScreen(p: {
     Promise.allSettled([
       masterApi("account-groups").list(p.companyId),
       masterApi("account-sub-groups").list(p.companyId),
+      masterApi("general-ledger").list(p.companyId),
       glSetupApi.get(p.companyId),
-    ]).then(([groupsResult, subgroupsResult, setupResult]) => {
+    ]).then(([groupsResult, subgroupsResult, ledgerResult, setupResult]) => {
       if (!live) return;
       const groups = groupsResult.status === "fulfilled" ? groupsResult.value : [];
       const subgroups = subgroupsResult.status === "fulfilled" ? subgroupsResult.value : [];
+      const chartLedgers = ledgerResult.status === "fulfilled" ? ledgerResult.value : [];
       const setup = setupResult.status === "fulfilled" ? setupResult.value : { ledgers: [], roles: [] };
-      const failures = [groupsResult, subgroupsResult, setupResult].filter((result) => result.status === "rejected").length;
+      const failures = [groupsResult, subgroupsResult, ledgerResult, setupResult].filter((result) => result.status === "rejected").length;
       setLookupWarning(failures ? `Template management is available, but ${failures} mapping lookup${failures === 1 ? " is" : "s are"} unavailable. Some selector lists may be incomplete.` : "");
-      setLookups({ groups, subgroups, ledgers: setup.ledgers, roles: setup.roles });
+      setLookups({ groups, subgroups, chartLedgers, ledgers: setup.ledgers, roles: setup.roles });
     });
     statementTemplatesApi.list(p.companyId).then((list) => {
       if (!live) return;
@@ -104,7 +108,7 @@ export default function StatementTemplatesScreen(p: {
     statementTemplatesApi.get(p.companyId, selectedId).then((result) => {
       if (!live) return;
       const nextDefinition = definitionFrom(result);
-      setTemplate(result); setName(result.name); setDescription(result.description ?? ""); setDefinition(nextDefinition); setSavedSnapshot(snapshot(result.name, result.description ?? "", nextDefinition)); setHistory([]);
+      setTemplate(result); setName(result.name); setDescription(result.description ?? ""); setDefinition(nextDefinition); setSavedSnapshot(snapshot(result.name, result.description ?? "", nextDefinition)); setHistory([]); setEditing(false);
     }).catch((e: Error) => { if (live) { setTemplate(null); setError(e.message || "Could not load this template."); } })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -171,6 +175,7 @@ export default function StatementTemplatesScreen(p: {
       const [fresh, list] = await Promise.all([statementTemplatesApi.get(p.companyId, template.id), statementTemplatesApi.list(p.companyId)]);
       const freshDefinition = definitionFrom(fresh);
       setTemplate(fresh); setTemplates(list); setName(fresh.name); setDescription(fresh.description ?? ""); setDefinition(freshDefinition); setSavedSnapshot(snapshot(fresh.name, fresh.description ?? "", freshDefinition));
+      setEditing(false);
     } catch (e) { setError((e as Error).message || "Could not save template changes."); }
     finally { setBusy(false); }
   };
@@ -197,7 +202,7 @@ export default function StatementTemplatesScreen(p: {
     if (!template || !dirty) return;
     const original = definitionFrom(template);
     setName(template.name); setDescription(template.description ?? ""); setDefinition(original);
-    setSavedSnapshot(snapshot(template.name, template.description ?? "", original)); setHistory([]); setError("");
+    setSavedSnapshot(snapshot(template.name, template.description ?? "", original)); setHistory([]); setError(""); setEditing(false);
   };
   const applyDefinition = (next: StatementTemplateDefinition) => {
     if (JSON.stringify(next) === JSON.stringify(definition)) return;
@@ -279,7 +284,7 @@ export default function StatementTemplatesScreen(p: {
 
   const [showDetails, setShowDetails] = useState(false);
   const tabBtn = (active: boolean) => `statement-designer-tab flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${active ? "border-cyan-700 bg-white text-slate-900" : "border-transparent text-slate-500 hover:bg-white/70 hover:text-slate-800"}`;
-  const readOnlyTemplate = !template || template.isSystem || !template.isActive || busy;
+  const readOnlyTemplate = !template || template.isSystem || !template.isActive || busy || !editing;
 
   // Layout: ~10-15% of the page is controls (one toolbar row + one tab row); everything else is the statement format itself.
   return <main className="ledger statement-designer flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Statement Templates">
@@ -308,8 +313,8 @@ export default function StatementTemplatesScreen(p: {
         {template && !template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
         {template && !template.isSystem && <button type="button" className="btn" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>Rename</button>}
         {template && !template.isSystem && <button type="button" className="btn btn-danger" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Delete custom template"} onClick={() => void deleteTemplate()}><Trash2 size={14} />Delete</button>}
-        {template && <button type="button" className="btn" disabled={!dirty || busy || template.isSystem} title="Discard draft changes and restore the last saved template" onClick={discardChanges}><RotateCcw size={14} />Reset draft</button>}
-        {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save"}</button>}
+        {template && editing && <button type="button" className="btn" disabled={!dirty || busy || template.isSystem} title="Discard draft changes and restore the last saved template" onClick={discardChanges}><RotateCcw size={14} />Reset draft</button>}
+        {template && !template.isSystem && <button type="button" className="btn btn-primary" disabled={busy || !template.isActive} title={editing ? (dirty ? "Save the statement template" : "Exit edit mode") : "Enable editing for this statement template"} onClick={() => { if (!editing) setEditing(true); else if (dirty) void save(); else setEditing(false); }}><Save size={14} />{busy ? "Saving…" : editing ? (dirty ? "Save" : "Done") : "Edit"}</button>}
       </div>
     </header>
     {error && <div role="alert" className="mx-3 mt-2 shrink-0 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
@@ -323,7 +328,7 @@ export default function StatementTemplatesScreen(p: {
       : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
       <nav className="statement-designer-tabs flex shrink-0 flex-wrap items-center gap-1 border-b px-3" aria-label="Statement design workflow">
         <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
-        <button type="button" className={tabBtn(tab === "notes")} onClick={() => setTab("notes")}>Notes to the Accounts <span className="rounded bg-slate-100 px-1.5 text-[10px]">{definition.notes.length}</span></button>
+        <button type="button" className={tabBtn(tab === "notes")} onClick={() => setTab("notes")}>Notes to Accounts <span className="rounded bg-slate-100 px-1.5 text-[10px]">{definition.notes.length}</span></button>
         <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Preview &amp; validate</button>
         <span className={`ml-auto hidden rounded px-2 py-1 text-[10px] font-medium sm:inline ${dirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`} role="status">{dirty ? "Draft · unsaved changes" : template.isSystem ? "System template · read-only" : "Saved template"}</span>
         {tab === "definition" && <>
@@ -331,7 +336,7 @@ export default function StatementTemplatesScreen(p: {
           {STATEMENTS.map((statement) => <button key={statement} type="button" className={`statement-designer-subtab rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "is-active" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className="ml-1.5 rounded px-1">{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}
           {TREE_STATEMENTS.includes(activeStatement)
             ? <span className="ml-auto flex items-center gap-1 py-1 text-[11px]">
-              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} title="Arrange rows visually and map account groups" onClick={() => setEditorMode("simple")}>Visual layout</button>
+              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} title="Arrange rows visually and map account groups, subgroups, and ledgers" onClick={() => setEditorMode("simple")}>Visual layout</button>
               <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} title="Edit codes, formulas, mappings, and advanced line settings" onClick={() => setEditorMode("advanced")}>Advanced setup</button>
             </span>
             : <span className="ml-auto px-2 text-[10px] text-slate-500">Cash Flow and Changes in Equity use the line form for now</span>}

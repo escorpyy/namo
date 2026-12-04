@@ -12,7 +12,8 @@ import type {
 
 export type ChartGroup = { id: number; code: string; name: string; type: StatementAccountType };
 export type ChartSubGroup = { id: number; code: string; name: string; groupId: number };
-export type Chart = { groups: ChartGroup[]; subgroups: ChartSubGroup[] };
+export type ChartLedger = { id: number; code: string; name: string; groupId: number; subgroupId: number | null; type: StatementAccountType };
+export type Chart = { groups: ChartGroup[]; subgroups: ChartSubGroup[]; ledgers?: ChartLedger[] };
 
 /** heading = title only; account = picks accounts; rollup = adds up the rows nested under it; total = custom formula; builtin = engine-supplied value */
 export type RowKind = "heading" | "account" | "rollup" | "total" | "builtin";
@@ -232,6 +233,21 @@ export function moveRow(def: Def, st: St, code: string, dir: -1 | 1): Def {
   return normalize({ ...def, lines: def.lines.map((l) => (l.statement === st && swap.has(l.code) ? { ...l, sortOrder: swap.get(l.code)! } : l)) }, st);
 }
 
+/** Move a row beside a target sibling. Used by the visual editor's drag-and-drop affordance. */
+export function moveRowTo(def: Def, st: St, code: string, targetCode: string, position: "before" | "after" = "before"): Def {
+  const lines = linesOf(def, st);
+  const me = lines.find((l) => l.code === code);
+  const target = lines.find((l) => l.code === targetCode);
+  if (!me || !target || me.code === target.code || (me.parentCode ?? null) !== (target.parentCode ?? null)) return def;
+  const siblings = childrenOf(lines, me.parentCode ?? null).filter((l) => l.code !== code);
+  const targetIndex = siblings.findIndex((l) => l.code === target.code);
+  if (targetIndex < 0) return def;
+  const insertAt = position === "after" ? targetIndex + 1 : targetIndex;
+  const next = [...siblings.slice(0, insertAt), me, ...siblings.slice(insertAt)];
+  const order = new Map(next.map((l, i) => [l.code, (i + 1) * STEP]));
+  return normalize({ ...def, lines: def.lines.map((l) => (l.statement === st && order.has(l.code) ? { ...l, sortOrder: order.get(l.code)! } : l)) }, st);
+}
+
 /** Can this row be nested under the row just above it? */
 export function canIndent(def: Def, st: St, code: string): boolean {
   const lines = linesOf(def, st);
@@ -275,10 +291,10 @@ export function removeRow(def: Def, st: St, code: string): Def {
 }
 
 // ---------- accounts ----------
-export type Target = { kind: "group" | "subgroup"; id: number };
+export type Target = { kind: "group" | "subgroup" | "ledger"; id: number };
 const targetKey = (kind: Target["kind"], id: number) => `${kind}:${id}`;
 const mappingTarget = (m: Mapping): string | null =>
-  m.accountGroupId != null ? targetKey("group", m.accountGroupId) : m.accountSubGroupId != null ? targetKey("subgroup", m.accountSubGroupId)
+  m.accountGroupId != null ? targetKey("group", m.accountGroupId) : m.accountSubGroupId != null ? targetKey("subgroup", m.accountSubGroupId) : m.generalLedgerId != null ? targetKey("ledger", m.generalLedgerId)
     : m.glSetupRole ? `role:${m.glSetupRole}` : m.accountFlag ? `flag:${m.accountFlag}` : null;
 
 /** target key -> line code that already holds it in this statement */
@@ -291,17 +307,20 @@ export const targetKeyOf = targetKey;
 
 export function targetType(chart: Chart, t: Target): StatementAccountType | undefined {
   if (t.kind === "group") return chart.groups.find((g) => g.id === t.id)?.type;
+  if (t.kind === "ledger") return chart.ledgers?.find((l) => l.id === t.id)?.type;
   const sub = chart.subgroups.find((s) => s.id === t.id);
   return sub ? chart.groups.find((g) => g.id === sub.groupId)?.type : undefined;
 }
 export function targetName(chart: Chart, t: Target): string {
   if (t.kind === "group") return chart.groups.find((g) => g.id === t.id)?.name ?? `Group ${t.id}`;
+  if (t.kind === "ledger") { const ledger = chart.ledgers?.find((l) => l.id === t.id); return ledger ? `${ledger.code} — ${ledger.name}` : `Ledger ${t.id}`; }
   const sub = chart.subgroups.find((s) => s.id === t.id);
   return sub ? `${chart.groups.find((g) => g.id === sub.groupId)?.name ?? ""} › ${sub.name}` : `Subgroup ${t.id}`;
 }
 export function mappingLabel(chart: Chart, m: Mapping): string {
   if (m.accountGroupId != null) return targetName(chart, { kind: "group", id: m.accountGroupId });
   if (m.accountSubGroupId != null) return targetName(chart, { kind: "subgroup", id: m.accountSubGroupId });
+  if (m.generalLedgerId != null) return targetName(chart, { kind: "ledger", id: m.generalLedgerId });
   if (m.glSetupRole) return `GL Setup: ${m.glSetupRole.replaceAll("_", " ").toLowerCase()}`;
   if (m.accountFlag) return "All cash & bank ledgers";
   return "Account";
@@ -313,13 +332,13 @@ function reshape(def: Def, st: St, code: string, chart: Chart): Def {
   const line = linesOf(def, st).find((l) => l.code === code);
   if (!line || line.lineType !== "MAPPED") return def;
   if (ms.some((m) => m.glSetupRole || m.accountFlag)) return def; // built-in rows keep their own shape
-  const types = [...new Set(ms.map((m) => (m.accountGroupId != null ? targetType(chart, { kind: "group", id: m.accountGroupId }) : m.accountSubGroupId != null ? targetType(chart, { kind: "subgroup", id: m.accountSubGroupId }) : undefined)).filter((t): t is StatementAccountType => !!t))];
+  const types = [...new Set(ms.map((m) => (m.accountGroupId != null ? targetType(chart, { kind: "group", id: m.accountGroupId }) : m.accountSubGroupId != null ? targetType(chart, { kind: "subgroup", id: m.accountSubGroupId }) : m.generalLedgerId != null ? targetType(chart, { kind: "ledger", id: m.generalLedgerId }) : undefined)).filter((t): t is StatementAccountType => !!t))];
   if (!types.length) return def;
   return { ...def, lines: def.lines.map((l) => (l.statement === st && l.code === code ? { ...l, nature: SIDE_OF[types[0]], allowedTypes: types } : l)) };
 }
 const withMapping = (def: Def, st: St, code: string, t: Target): Def => ({
   ...def,
-  mappings: [...def.mappings, { statement: st, lineCode: code, sortOrder: mappingsOf(def, st, code).length, ...(t.kind === "group" ? { accountGroupId: t.id } : { accountSubGroupId: t.id }) }],
+  mappings: [...def.mappings, { statement: st, lineCode: code, sortOrder: mappingsOf(def, st, code).length, ...(t.kind === "group" ? { accountGroupId: t.id } : t.kind === "subgroup" ? { accountSubGroupId: t.id } : { generalLedgerId: t.id }) }],
 });
 
 /** New account row holding the chosen groups/subgroups. */
@@ -392,18 +411,18 @@ const sectionsOf = (st: St): { code: string; label: string; types: StatementAcco
  * Each group adds up its subgroups; anything not in a listed subgroup lands in "Other".
  * Replaces this statement only.
  */
-export function autoBuild(def: Def, st: St, chart: Chart): Def {
+export function autoBuild(def: Def, st: St, chart: Chart, scope?: { groupIds?: number[]; subgroupIds?: number[] }): Def {
   if (!TREE_STATEMENTS.includes(st)) return def;
   let next: Def = { lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st), notes: def.notes };
   const add = (line: Line, parent: string | null) => { next = place(next, st, line, parent, childrenOf(linesOf(next, st), parent).slice(-1)[0]?.code ?? null); };
   const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
   const sections = sectionsOf(st);
   for (const sec of sections) {
-    const groups = chart.groups.filter((g) => sec.types.includes(g.type)).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    const groups = chart.groups.filter((g) => sec.types.includes(g.type) && (!scope?.groupIds || scope.groupIds.includes(g.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
     if (!groups.length) continue;
     add(asComputed(blank(st, sec.code, sec.label, null), null), null);
     for (const g of groups) {
-      const subs = chart.subgroups.filter((s) => s.groupId === g.id).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+      const subs = chart.subgroups.filter((s) => s.groupId === g.id && (!scope?.subgroupIds || scope.subgroupIds.includes(s.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
       const gCode = freshCode(next, st, `G_${g.code}`);
       if (!subs.length) {
         add(asMapped(blank(st, gCode, g.name, sec.code), [g.type], SIDE_OF[g.type]), sec.code);

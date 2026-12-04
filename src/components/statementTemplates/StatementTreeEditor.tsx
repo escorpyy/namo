@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, GripVertical, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
 import type { StatementTemplateDefinition as Def, StatementTemplateStatement as St } from "../../api";
 import {
   SPECIALS, STATEMENT_TYPES, addAccountRow, addHeading, addSpecial, addTargets, autoBuild, availableTerms, canIndent, evaluateTerms, flatten, formulaText, indentRow, insertTotal,
-  linesOf, mappingLabel, moveRow, outdentRow, placedTargets, removeRow, removeTarget, setChildSign, setTerms, signOfChild, specialInUse, targetKeyOf, termsOf, toggleShowTotal,
+  linesOf, mappingLabel, moveRow, moveRowTo, outdentRow, placedTargets, removeRow, removeTarget, setChildSign, setTerms, signOfChild, specialInUse, targetKeyOf, termsOf, toggleShowTotal,
   unplacedAccounts, updateRow, type Chart, type RowKind, type SpecialKey, type Target, type Term,
 } from "../../lib/statementTree";
 
@@ -128,10 +128,11 @@ function AccountPicker({ definition, statement, chart, addTo, afterCode, onApply
     <div className="space-y-3 overflow-auto p-4">
       <input className="fld" autoFocus placeholder="Search groups and subgroups" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="max-h-72 overflow-auto rounded border">
-        {groups.length ? groups.map(({ g, subs }) => <div key={g.id}>
-          {item({ kind: "group", id: g.id }, `${g.name} — whole group`, false)}
-          {subs.filter((s) => !needle || g.name.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)).map((s) => item({ kind: "subgroup", id: s.id }, s.name, true))}
-        </div>) : <p className="p-4 text-center text-xs text-slate-500">No account groups for this statement.</p>}
+          {groups.length ? groups.map(({ g, subs }) => <div key={g.id}>
+            {item({ kind: "group", id: g.id }, `${g.name} — whole group`, false)}
+            {subs.filter((s) => !needle || g.name.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)).map((s) => item({ kind: "subgroup", id: s.id }, s.name, true))}
+            {(chart.ledgers ?? []).filter((l) => l.groupId === g.id && (!needle || `${l.code} ${l.name}`.toLowerCase().includes(needle))).map((l) => item({ kind: "ledger", id: l.id }, `${l.code} — ${l.name}`, true))}
+          </div>) : <p className="p-4 text-center text-xs text-slate-500">No account groups for this statement.</p>}
       </div>
       {!addTo && picked.length > 1 && <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={oneEach} onChange={(e) => setOneEach(e.target.checked)} />One row for each chosen item</label>}
       {!addTo && (picked.length === 1 || (picked.length > 1 && !oneEach)) && <label className="block text-xs font-medium text-slate-600">Row name (optional)<input className="fld mt-1" maxLength={160} value={label} onChange={(e) => setLabel(e.target.value)} /></label>}
@@ -148,6 +149,9 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   const [query, setQuery] = useState("");
   const [totalDlg, setTotalDlg] = useState<{ edit: string | null; after: string | null } | null>(null);
   const [accountDlg, setAccountDlg] = useState<{ addTo: string | null; after: string | null } | null>(null);
+  const [buildDlg, setBuildDlg] = useState(false);
+  const [buildGroups, setBuildGroups] = useState<number[]>([]);
+  const [dragCode, setDragCode] = useState<string | null>(null);
   const selected = pickedRow && kindByCode.has(pickedRow) ? pickedRow : null;
   const visibleRows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -163,9 +167,15 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
 
   const buildFromChart = () => {
     if (rows.length && !window.confirm(`Replace the ${title[statement]} rows with a fresh layout built from your chart of accounts? Your current rows for this statement will be removed.`)) return;
-    setPickedRow(null);
-    apply(autoBuild(definition, statement, chart));
+    setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id));
+    setBuildDlg(true);
   };
+  const confirmBuild = () => { setPickedRow(null); apply(autoBuild(definition, statement, chart, { groupIds: buildGroups })); setBuildDlg(false); };
+  useEffect(() => {
+    if (!readOnly && !rows.length && chart.groups.length) apply(autoBuild(definition, statement, chart));
+    // Only bootstrap a genuinely empty statement; subsequent edits remain user-controlled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statement, chart.groups.length]);
   const newSection = () => {
     const name = window.prompt("Section name:", "New section");
     if (!name?.trim()) return;
@@ -251,8 +261,9 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
         const maps = kind === "account" ? definition.mappings.filter((m) => m.statement === statement && m.lineCode === line.code) : [];
         const builtinAccount = maps.some((m) => m.glSetupRole || m.accountFlag);
         const amount = noteFor(line.code);
-        return <div key={line.code} role="treeitem" aria-selected={sel} className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-300" : kind === "rollup" || kind === "total" ? "bg-slate-50" : ""}`} onClick={() => setPickedRow(line.code)}>
+        return <div key={line.code} role="treeitem" aria-selected={sel} draggable={!readOnly} onDragStart={() => setDragCode(line.code)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragCode) apply(moveRowTo(definition, statement, dragCode, line.code)); setDragCode(null); }} className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-300" : kind === "rollup" || kind === "total" ? "bg-slate-50" : ""}`} onClick={() => setPickedRow(line.code)}>
           <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-1.5" style={{ paddingLeft: depth * 22 }}>
+            {!readOnly && <GripVertical size={14} className="shrink-0 cursor-grab text-slate-400" aria-label="Drag to reorder" />}
             {underRollup && <button type="button" disabled={readOnly} title={sign < 0 ? "Subtracted from the section total — click to add instead" : "Added to the section total — click to subtract instead"} className={`h-5 w-5 shrink-0 rounded border text-xs font-bold leading-none ${sign < 0 ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-300 bg-white text-slate-500"}`} onClick={(e) => { e.stopPropagation(); apply(setChildSign(definition, statement, line.code, sign < 0 ? 1 : -1)); }}>{sign < 0 ? "−" : "+"}</button>}
             <span title={kindHelp[kind]}><KindIcon kind={kind} /></span>
             <input className={`fld h-7 min-w-[120px] flex-1 ${kind === "heading" || kind === "rollup" ? "font-semibold" : ""}`} aria-label="Row name" disabled={readOnly} maxLength={160} value={line.label} onChange={(e) => apply(updateRow(definition, statement, line.code, { label: e.target.value }))} />
@@ -305,6 +316,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
       </section>}
     </aside>}
 
+    {buildDlg && <Overlay onClose={() => setBuildDlg(false)}><div className="border-b px-4 py-3"><h3 className="font-semibold text-slate-900">Build {title[statement]} from chart</h3><p className="mt-1 text-xs text-slate-500">Choose all groups or select the groups that should appear. Subgroups and ledgers remain available inside selected groups.</p></div><div className="max-h-[55vh] overflow-auto p-4"><div className="mb-3 flex gap-2"><button type="button" className="btn" onClick={() => setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id))}>Show all</button><button type="button" className="btn" onClick={() => setBuildGroups([])}>Clear</button></div><div className="space-y-1">{chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => <label key={g.id} className="flex items-center gap-2 rounded border px-3 py-2 text-sm hover:bg-blue-50"><input type="checkbox" checked={buildGroups.includes(g.id)} onChange={(e) => setBuildGroups((cur) => e.target.checked ? [...cur, g.id] : cur.filter((id) => id !== g.id))} /><span className="font-medium">{g.code}</span><span>{g.name}</span></label>)}</div></div><div className="flex justify-end gap-2 border-t px-4 py-3"><button type="button" className="btn" onClick={() => setBuildDlg(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={!buildGroups.length} onClick={confirmBuild}><Sparkles size={14} />Build selected</button></div></Overlay>}
     {totalDlg && <TotalBuilder definition={definition} statement={statement} edit={totalDlg.edit} afterCode={totalDlg.after} values={values} onApply={apply} onClose={() => setTotalDlg(null)} />}
     {accountDlg && <AccountPicker definition={definition} statement={statement} chart={chart} addTo={accountDlg.addTo} afterCode={accountDlg.after} onApply={apply} onClose={() => setAccountDlg(null)} />}
   </section>;

@@ -58,6 +58,19 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     link.download = `${statement.toLowerCase()}-${fyCode}-${to}.csv`; link.click(); URL.revokeObjectURL(link.href);
   };
+  const exportPdf = () => {
+    if (!report) return;
+    const rows: string[] = [];
+    const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => {
+      rows.push(`<tr class="${row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${row.code} <span>${row.label}</span></td><td>${money(row.amount)}</td></tr>`);
+      if (row.children.length) walk(row.children, depth + 1);
+    });
+    walk(report.rows);
+    const popup = window.open("", "_blank", "noopener,noreferrer");
+    if (!popup) { setError("Allow pop-ups to export the statement as PDF."); return; }
+    popup.document.write(`<!doctype html><html><head><title>${report.template.name} - ${statement}</title><style>body{font:12px Arial;color:#172033;margin:32px}h1{font-size:18px;text-align:center;margin:0 0 4px}p{color:#64748b;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:8px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:7px}.heading{font-weight:700;background:#f8fafc}.heading td{border-top:1px solid #cbd5e1}</style></head><body><h1>${report.template.name} — ${statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h1><p>${report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY ${report.fiscalYear}</p><table><thead><tr><th>Particulars</th><th>Amount (NPR)</th></tr></thead><tbody>${rows.join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
+    popup.document.close();
+  };
 
   const side = !!report;
   // Layout: one compact control row, then the statement (about 78%) beside a narrow checks panel (about 22%).
@@ -71,6 +84,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run"}</button>
         {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Unmapped"}</button>}
         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
+        {report && <button type="button" className="btn" onClick={exportPdf}><Download size={14} />PDF</button>}
       </div>
       {error && <div role="alert" className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
     </section>
