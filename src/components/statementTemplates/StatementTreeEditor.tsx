@@ -170,9 +170,9 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
     setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id));
     setBuildDlg(true);
   };
-  const confirmBuild = () => { setPickedRow(null); apply(autoBuild(definition, statement, chart, { groupIds: buildGroups })); setBuildDlg(false); };
+  const confirmBuild = () => { setPickedRow(null); apply(autoBuild(definition, statement, chart, { groupIds: buildGroups, exactHierarchy: true })); setBuildDlg(false); };
   useEffect(() => {
-    if (!readOnly && !rows.length && chart.groups.length) apply(autoBuild(definition, statement, chart));
+    if (!readOnly && !rows.length && chart.groups.length) apply(autoBuild(definition, statement, chart, { exactHierarchy: true }));
     // Only bootstrap a genuinely empty statement; subsequent edits remain user-controlled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statement, chart.groups.length]);
@@ -261,7 +261,8 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
         const maps = kind === "account" ? definition.mappings.filter((m) => m.statement === statement && m.lineCode === line.code) : [];
         const builtinAccount = maps.some((m) => m.glSetupRole || m.accountFlag);
         const amount = noteFor(line.code);
-        return <div key={line.code} role="treeitem" aria-selected={sel} draggable={!readOnly} onDragStart={() => setDragCode(line.code)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragCode) apply(moveRowTo(definition, statement, dragCode, line.code)); setDragCode(null); }} className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-300" : kind === "rollup" || kind === "total" ? "bg-slate-50" : ""}`} onClick={() => setPickedRow(line.code)}>
+        const roleClass = line.role === "MASTER_GROUP" ? "bg-slate-100 font-semibold uppercase tracking-wide text-slate-700" : line.role === "ACCOUNT_GROUP" ? "border-t font-semibold text-slate-700" : line.role === "ACCOUNT_GROUP_TOTAL" ? "border-t-2 bg-slate-50 font-bold" : line.role === "MASTER_GROUP_TOTAL" ? "border-t-2 bg-blue-100 font-bold [border-bottom:3px_double_#94a3b8]" : kind === "rollup" || kind === "total" ? "bg-slate-50" : "";
+        return <div key={line.code} role="treeitem" aria-selected={sel} draggable={!readOnly} onDragStart={() => setDragCode(line.code)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragCode) apply(moveRowTo(definition, statement, dragCode, line.code)); setDragCode(null); }} className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-300" : roleClass}`} onClick={() => setPickedRow(line.code)}>
           <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-1.5" style={{ paddingLeft: depth * 22 }}>
             {!readOnly && <GripVertical size={14} className="shrink-0 cursor-grab text-slate-400" aria-label="Drag to reorder" />}
             {underRollup && <button type="button" disabled={readOnly} title={sign < 0 ? "Subtracted from the section total — click to add instead" : "Added to the section total — click to subtract instead"} className={`h-5 w-5 shrink-0 rounded border text-xs font-bold leading-none ${sign < 0 ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-300 bg-white text-slate-500"}`} onClick={(e) => { e.stopPropagation(); apply(setChildSign(definition, statement, line.code, sign < 0 ? 1 : -1)); }}>{sign < 0 ? "−" : "+"}</button>}

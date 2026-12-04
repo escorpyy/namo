@@ -45,6 +45,9 @@ function isRollup(def: Def, st: St, line: Line): boolean {
 }
 
 export function kindOf(def: Def, line: Line): RowKind {
+  if (line.role === "MASTER_GROUP" || line.role === "ACCOUNT_GROUP") return "heading";
+  if (line.role === "SUBGROUP") return "account";
+  if (line.role === "ACCOUNT_GROUP_TOTAL" || line.role === "MASTER_GROUP_TOTAL") return "total";
   if (line.lineType === "HEADING") return "heading";
   if (line.lineType === "MAPPED") return "account";
   if (isRollup(def, line.statement, line)) return "rollup";
@@ -113,9 +116,9 @@ export function freshCode(def: Def, st: St, seed: string): string {
 const blank = (st: St, code: string, label: string, parentCode: string | null): Line => ({
   statement: st, code, label, parentCode, sortOrder: 0, axis: "LINE", lineType: "HEADING", nature: null, role: null, allowedTypes: [], noteNo: null, drillDepth: "NONE", showWhenZero: true,
 });
-const asHeading = (l: Line): Line => ({ ...l, lineType: "HEADING", nature: null, role: null, allowedTypes: [] });
+const asHeading = (l: Line, role: string | null = null): Line => ({ ...l, lineType: "HEADING", nature: null, role, allowedTypes: [] });
 const asComputed = (l: Line, role: string | null = l.role ?? null): Line => ({ ...l, lineType: "COMPUTED", nature: null, role, allowedTypes: [] });
-const asMapped = (l: Line, types: StatementAccountType[], nature: "DEBIT" | "CREDIT"): Line => ({ ...l, lineType: "MAPPED", nature, role: null, allowedTypes: types });
+const asMapped = (l: Line, types: StatementAccountType[], nature: "DEBIT" | "CREDIT", role: string | null = null): Line => ({ ...l, lineType: "MAPPED", nature, role, allowedTypes: types });
 
 /** Place `line` as a child of `parent`, right after `afterCode` when that row is a sibling, else last. */
 function place(source: Def, st: St, line: Line, parentCode: string | null, afterCode: string | null): Def {
@@ -411,8 +414,9 @@ const sectionsOf = (st: St): { code: string; label: string; types: StatementAcco
  * Each group adds up its subgroups; anything not in a listed subgroup lands in "Other".
  * Replaces this statement only.
  */
-export function autoBuild(def: Def, st: St, chart: Chart, scope?: { groupIds?: number[]; subgroupIds?: number[] }): Def {
+export function autoBuild(def: Def, st: St, chart: Chart, scope?: { groupIds?: number[]; subgroupIds?: number[]; exactHierarchy?: boolean }): Def {
   if (!TREE_STATEMENTS.includes(st)) return def;
+  if (scope?.exactHierarchy) return autoBuildExact(def, st, chart, scope);
   let next: Def = { lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st), notes: def.notes };
   const add = (line: Line, parent: string | null) => { next = place(next, st, line, parent, childrenOf(linesOf(next, st), parent).slice(-1)[0]?.code ?? null); };
   const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
@@ -460,6 +464,48 @@ export function autoBuild(def: Def, st: St, chart: Chart, scope?: { groupIds?: n
     const liab = linesOf(next, st).find((l) => l.code === "LIABILITIES"), eq = linesOf(next, st).find((l) => l.code === "EQUITY");
     if (liab && eq) next = insertTotal(next, st, "Total Equity & Liabilities", [{ code: "LIABILITIES", sign: 1 }, { code: "EQUITY", sign: 1 }], "EQUITY").def;
   }
+  return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)], notes: def.notes };
+}
+
+const alphaCode = (index: number) => {
+  let n = index + 1, out = "";
+  while (n > 0) { n--; out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26); }
+  return out;
+};
+
+/** Build the exact master -> account group -> subgroup -> totals hierarchy. */
+export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupIds?: number[]; subgroupIds?: number[] }): Def {
+  let next: Def = { lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st), notes: def.notes };
+  const groups = chart.groups.filter((g) => (STATEMENT_TYPES[st] ?? []).includes(g.type) && (!scope?.groupIds || scope.groupIds.includes(g.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  if (!groups.length) return { ...def, lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st) };
+  const add = (line: Line, parent: string | null) => { next = place(next, st, line, parent, childrenOf(linesOf(next, st), parent).slice(-1)[0]?.code ?? null); };
+  const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
+  const masterCode = "AM";
+  add(asHeading(blank(st, masterCode, st === "PL" ? "Profit & Loss" : "Balance Sheet", null), "MASTER_GROUP"), null);
+  const groupTotals: string[] = [];
+  groups.forEach((group, groupIndex) => {
+    const prefix = alphaCode(groupIndex), groupCode = `${prefix}1`;
+    const subgroups = chart.subgroups.filter((s) => s.groupId === group.id && (!scope?.subgroupIds || scope.subgroupIds.includes(s.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    add(asHeading(blank(st, groupCode, group.name, masterCode), "ACCOUNT_GROUP"), masterCode);
+    const subgroupCodes: string[] = [];
+    if (subgroups.length) subgroups.forEach((subgroup, subgroupIndex) => {
+      const code = `${groupCode}.${subgroupIndex + 1}`;
+      add(asMapped(blank(st, code, subgroup.name, groupCode), [group.type], SIDE_OF[group.type], "SUBGROUP"), groupCode);
+      map(code, { kind: "subgroup", id: subgroup.id }); subgroupCodes.push(code);
+    });
+    if (!subgroups.length) {
+      const code = `${groupCode}.1`;
+      add(asMapped(blank(st, code, group.name, groupCode), [group.type], SIDE_OF[group.type], "SUBGROUP"), groupCode);
+      map(code, { kind: "group", id: group.id }); subgroupCodes.push(code);
+    }
+    const totalCode = `${prefix}T`;
+    add(asComputed(blank(st, totalCode, `Total ${group.name}`, groupCode), "ACCOUNT_GROUP_TOTAL"), groupCode);
+    next = setTerms(next, st, totalCode, subgroupCodes.map((code) => ({ code, sign: 1 as const })));
+    groupTotals.push(totalCode);
+  });
+  const masterTotal = "AMT";
+  add(asComputed(blank(st, masterTotal, `Total ${st === "PL" ? "Profit & Loss" : "Balance Sheet"}`, masterCode), "MASTER_GROUP_TOTAL"), masterCode);
+  next = setTerms(next, st, masterTotal, groupTotals.map((code) => ({ code, sign: 1 as const })));
   return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)], notes: def.notes };
 }
 

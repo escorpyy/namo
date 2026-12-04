@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { StatementTemplateDefinition as Def } from "../src/api";
 import {
-  addAccountRow, addHeading, addSpecial, autoBuild, availableTerms, canIndent, evaluateTerms, flatten, indentRow, insertTotal, kindOf, linesOf, moveRow,
+  addAccountRow, addHeading, addSpecial, autoBuild, autoBuildExact, availableTerms, canIndent, evaluateTerms, flatten, indentRow, insertTotal, kindOf, linesOf, moveRow,
   normalize, outdentRow, removeRow, setChildSign, setTerms, signOfChild, termsOf, toggleShowTotal, unplacedAccounts, type Chart,
 } from "../src/lib/statementTree";
 
@@ -99,6 +99,23 @@ describe("auto build", () => {
   it("leaves nothing unplaced after building", () => {
     const def = autoBuild(empty(), "PL", chart);
     expect(unplacedAccounts(def, "PL", chart)).toEqual([]);
+  });
+
+  it("exact hierarchy creates semantic headings, subgroup amounts, account totals, and a master total", () => {
+    const def = autoBuildExact(empty(), "PL", chart, { groupIds: [5, 6] });
+    const lines = linesOf(def, "PL");
+    expect(flatten(def, "PL").map((row) => row.line.code)).toEqual(["AM", "A1", "A1.1", "AT", "B1", "B1.1", "BT", "AMT"]);
+    expect(lines.find((line) => line.code === "AM")?.role).toBe("MASTER_GROUP");
+    expect(lines.find((line) => line.code === "A1")?.role).toBe("ACCOUNT_GROUP");
+    expect(lines.find((line) => line.code === "A1.1")?.role).toBe("SUBGROUP");
+    expect(lines.find((line) => line.code === "A1.1")?.lineType).toBe("MAPPED");
+    expect(lines.find((line) => line.code === "AT")?.role).toBe("ACCOUNT_GROUP_TOTAL");
+    expect(lines.find((line) => line.code === "BT")?.role).toBe("ACCOUNT_GROUP_TOTAL");
+    expect(lines.find((line) => line.code === "AMT")?.role).toBe("MASTER_GROUP_TOTAL");
+    expect(termsOf(def, "PL", "AT").map((term) => term.code)).toEqual(["A1.1"]);
+    expect(termsOf(def, "PL", "BT").map((term) => term.code)).toEqual(["B1.1"]);
+    expect(termsOf(def, "PL", "AMT").map((term) => term.code)).toEqual(["AT", "BT"]);
+    expect(() => validate(def)).not.toThrow();
   });
 });
 

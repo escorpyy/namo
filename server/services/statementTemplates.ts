@@ -123,12 +123,12 @@ export function validateDefinition(def: TemplateDefinition) {
     const key = keyOf(line.statement, line.code);
     if (lineByKey.has(key)) fail(`Duplicate line code ${line.code} in ${line.statement}.`, "lines");
     lineByKey.set(key, line);
-    if (line.role && line.role !== "SCOE_COLUMN") {
+    if (line.role && !["SCOE_COLUMN", "MASTER_GROUP", "ACCOUNT_GROUP", "SUBGROUP", "ACCOUNT_GROUP_TOTAL", "MASTER_GROUP_TOTAL"].includes(line.role)) {
       if (roleKeys.has(line.role)) fail(`Role ${line.role} may appear only once per template.`, "lines");
       roleKeys.add(line.role);
     }
     const allowed = line.allowedTypes ?? [];
-    if (line.lineType === "HEADING" && (line.nature != null || line.role != null || allowed.length)) fail(`Heading ${line.code} cannot have nature, role, or allowed types.`, "lines");
+    if (line.lineType === "HEADING" && (line.nature != null || (line.role != null && !["MASTER_GROUP", "ACCOUNT_GROUP"].includes(line.role)) || allowed.length)) fail(`Heading ${line.code} cannot have nature, role, or allowed types.`, "lines");
     if (line.lineType === "MAPPED" && (!line.nature || !allowed.length)) fail(`Mapped line ${line.code} requires a nature and allowedTypes.`, "lines");
     if (line.lineType === "COMPUTED" && line.nature != null) fail(`Computed line ${line.code} cannot have a nature.`, "lines");
     const validAxis = line.statement === "SCOE" ? (line.axis === "ROW" || line.axis === "COLUMN") : (line.axis === undefined || line.axis === "LINE");
