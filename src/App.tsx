@@ -15,6 +15,7 @@ import OpeningBalanceScreen from "./screens/OpeningBalanceScreen";
 import StockOpeningScreen from "./screens/StockOpeningScreen";
 import CashBankVoucherWorkspace from "./screens/cashBank/CashBankVoucherWorkspace";
 import JournalVoucherWorkspace from "./screens/accounting/JournalVoucherWorkspace";
+import DayBookScreen from "./screens/reports/DayBookScreen";
 import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
@@ -270,6 +271,13 @@ export default function App() {
           <VatRegisterScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
+        ) : screen === "rpt-day-book" ? (
+          <DayBookScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-cash" ? (
           <CashReportsScreen

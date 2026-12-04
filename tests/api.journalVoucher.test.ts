@@ -176,4 +176,45 @@ describe.skipIf(!DB_READY)("Journal Voucher (API)", () => {
     expect(r.status).toBe(409);
     expect((await call("GET", `/api/journal-vouchers/${b.jv}?companyId=${companyId}`)).body.source).toMatch(/Purchase bill/);
   });
+
+  it("keeps a sales invoice's voucher out of this screen, and the Day Book shows it as Sales", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { inActorTx } = await import("../server/services/purchase/common");
+    const tag = `DBK${uniq()}`;
+    const manual = (await make({ remarks: tag })).body.result;
+    const owned = (await make({ remarks: tag })).body.result;
+    expect((await call("POST", `/api/journal-vouchers/${owned.id}/post?companyId=${companyId}`, {})).status).toBe(200);
+    // make the second voucher belong to a sales invoice, the way posting an invoice links them
+    const [inv] = await inActorTx({ userId: null, reason: "test link" }, undefined, async (tx) => await tx.execute(sql`
+      insert into "SalesInvoice" ("companyId", "branchId", "invoiceNumber", "invoiceDate", "fiscalYear", "customerGLId", "isPosted", "postedAt", "journalVoucherId", "updatedAt")
+      select ${companyId}, ${branchId}, ${tag}, ${date}::date, v."fiscalYear", ${glA}, true, now(), v.id, now() from "JournalVoucher" v where v.id = ${owned.id}
+      returning id, "fiscalYear"`)) as any[];
+
+    const list = (await call("GET", `/api/journal-vouchers?companyId=${companyId}&search=${tag}`)).body;
+    expect(list.rows.map((r: any) => r.id)).toEqual([manual.id]);
+    expect(list.total).toBe(1);
+
+    const doc = (await call("GET", `/api/journal-vouchers/${owned.id}?companyId=${companyId}`)).body;
+    expect(doc).toMatchObject({ source: `Sales invoice ${tag}`, editable: false, deletable: false, reversible: false });
+    for (const r of [
+      await call("PUT", `/api/journal-vouchers/${owned.id}?companyId=${companyId}`, body([line(glA, "5.00", ""), line(glB, "", "5.00")], { reason: "try" })),
+      await call("POST", `/api/journal-vouchers/${owned.id}/reverse?companyId=${companyId}`, { reason: "try" }),
+      await call("DELETE", `/api/journal-vouchers/${owned.id}?companyId=${companyId}&reason=try`),
+    ]) {
+      expect(r.status).toBe(409);
+      expect(r.body.message).toMatch(/made by Sales invoice/);
+    }
+
+    const book = (extra: string) => call("GET", `/api/day-book?companyId=${companyId}&branchId=${branchId}&fiscalYear=${encodeURIComponent(inv.fiscalYear)}&from=${date}&to=${date}&status=ALL&search=${tag}${extra}`);
+    const all = (await book("")).body;
+    expect(all.total).toBe(2);
+    expect(all.amount).toBe("200.00");
+    expect(all.types.map((t: any) => `${t.type}:${t.count}`).sort()).toEqual(["JOURNAL:1", "SALES:1"]);
+    const sales = (await book("&type=SALES")).body;
+    expect(sales.rows).toHaveLength(1);
+    expect(sales.rows[0]).toMatchObject({ voucherId: owned.id, screen: "sales-invoices", docId: inv.id, amount: "100.00", posted: true });
+    expect(sales.types).toHaveLength(2); // the counts per type do not depend on the chosen type
+    expect((await book("&type=JOURNAL")).body.rows[0]).toMatchObject({ voucherId: manual.id, screen: "journal", docId: manual.id });
+    expect((await book("&type=NOPE")).status).toBe(400);
+  });
 });

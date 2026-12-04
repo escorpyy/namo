@@ -94,7 +94,7 @@ export function reopenFiscalYearClose(companyId: number, code: string, actor: Ac
     await tx.execute(sql`select set_config('namo.year_end_close_operation', 'true', true)`);
     const links = await tx.select({ voucherId: S.fiscalYearCloseVoucher.journalVoucherId }).from(S.fiscalYearCloseVoucher).where(eq(S.fiscalYearCloseVoucher.fiscalYearCloseId, close.id));
     const endDate = new Date(fy.endDate).toISOString().slice(0, 10);
-    for (const link of links) await reverseJournalVoucher(link.voucherId, companyId, actor, { tx, date: endDate, reason: `Reopen year-end close ${code}: ${cleanReason}` });
+    for (const link of links) await reverseJournalVoucher(link.voucherId, companyId, actor, { tx, date: endDate, reason: `Reopen year-end close ${code}: ${cleanReason}`, yearEndReopen: true });
     await tx.update(S.fiscalYearClose).set({ status: "REOPENED", reopenedAt: new Date(), reopenedBy: actor.userId, reopenReason: cleanReason }).where(eq(S.fiscalYearClose.id, close.id));
     return { fiscalYear: code, closeId: close.id, reopened: true, reversedVouchers: links.length };
   });

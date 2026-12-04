@@ -1,4 +1,5 @@
 import type { VatRegisterReport } from "../shared/vatRegister";
+import type { DayBookResult } from "../shared/dayBook";
 import type { ContextData } from "./types";
 import type { Row } from "./lib/form";
 import type { CodeMode, CodeRuleRow, CodeSuggestion } from "../shared/codeRules";
@@ -267,6 +268,11 @@ export interface LedgerReportLookups {
 /** Debit/credit/line count of one deepest group over the WHOLE filtered report (all pages). Parent groups are the sum of the entries under them. */
 export interface LedgerReportGroupTotal { keys: (string | null)[]; debit: string; credit: string; count: number }
 export interface LedgerReportResult { rows: LedgerReportRow[]; summary: LedgerReportSummary[]; total: number; page: number; pageSize: number; fiscalYear: string; from: string; to: string; groupBy?: string[]; groupTotals?: LedgerReportGroupTotal[] }
+export const dayBookApi = {
+  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; type?: string; status?: string; search?: string; page?: number; pageSize?: number }) =>
+    req<DayBookResult>(`/api/day-book?${qstr(p)}`),
+};
+
 export const ledgerReportApi = {
   lookups: (companyId: number) => req<LedgerReportLookups>(`/api/ledger-report/lookups?companyId=${companyId}`),
   get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; ledgerIds?: string; subLedgerId?: number | ""; page?: number; pageSize?: number; status?: string; voucherType?: string; productId?: number | ""; search?: string; groupBy?: string; monthBounds?: string }) =>
@@ -309,7 +315,7 @@ export interface JDoc {
   isPosted: boolean; postedAt: string | null; state: JState; source: string | null; reversalOf: { id: number; voucherNumber: string } | null; reversedBy: { id: number; voucherNumber: string } | null;
   totalDebit: string; totalCredit: string; editable: boolean; deletable: boolean; reversible: boolean; lines: JDocLine[]; settlements?: CbSettlement[];
 }
-export interface JListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; totalAmount: string; source: string | null }
+export interface JListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; totalAmount: string }
 export interface JWrite { result: Record<string, any>; document: JDoc }
 export const journalApi = {
   lookups: (companyId: number) => req<JLookups>(`/api/journal-vouchers/lookups?companyId=${companyId}`),

@@ -10,6 +10,7 @@ import {
   // Custom screens that are not driven by the master engine (grids etc.)
   export const CUSTOM_SCREENS = [
     "cash-bank",
+    "rpt-day-book",
     "rpt-cash",
     "rpt-bank",
     "opening-balance",
@@ -112,6 +113,7 @@ const sections: Section[] = [
   {
     id: "reports", label: "Reports", icon: FileBarChart2,
     items: [
+      { id: "rpt-day-book", label: "Day Book" },
       { id: "rpt-vat", label: "VAT Registers" },
       { id: "rpt-cash", label: "Cash Reports" },
       { id: "rpt-bank", label: "Bank Reconciliation" },
