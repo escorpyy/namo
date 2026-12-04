@@ -5,7 +5,7 @@ import { statementTemplatesApi, type StatementEngineLineResult, type StatementTe
 type Props = { companyId: number; templateId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string };
 const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lineVisible = (row: StatementEngineLineResult): boolean => row.visible || row.children.some(lineVisible);
-function StatementRows({ rows, depth = 0 }: { rows: StatementEngineLineResult[]; depth?: number }) {
+function StatementRows({ rows, previous, depth = 0 }: { rows: StatementEngineLineResult[]; previous?: Map<string, string | null>; depth?: number }) {
   return <>
     {rows.filter(lineVisible).map((row) => <Fragment key={row.id}>
       <tr className={`${row.lineType === "HEADING" ? "bg-slate-50 font-semibold text-slate-700" : "border-t text-slate-800"}`}>
@@ -13,9 +13,9 @@ function StatementRows({ rows, depth = 0 }: { rows: StatementEngineLineResult[];
           {row.code}<span className="ml-2 font-normal">{row.label}</span>
           {row.role && <span className="ml-2 rounded border px-1.5 py-0.5 text-[9px] font-normal uppercase text-slate-500">{row.role.replaceAll("_", " ")}</span>}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums">{money(row.amount)}</td>
+        <td className="px-3 py-2 text-right tabular-nums">{money(row.amount)}</td>{previous && <td className="px-3 py-2 text-right tabular-nums text-slate-500">{money(previous.get(row.code))}</td>}
       </tr>
-      {row.children.length > 0 && <StatementRows rows={row.children} depth={depth + 1} />}
+      {row.children.length > 0 && <StatementRows rows={row.children} previous={previous} depth={depth + 1} />}
     </Fragment>)}
   </>;
 }
@@ -25,20 +25,36 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   const [from, setFrom] = useState(fyStart);
   const [to, setTo] = useState(fyEnd);
   const [report, setReport] = useState<StatementTemplateReport | null>(null);
+  const [previousReport, setPreviousReport] = useState<StatementTemplateReport | null>(null);
+  const [compare, setCompare] = useState(false);
   const [unmapped, setUnmapped] = useState<StatementTemplateReport["unmapped"]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [unmappedBusy, setUnmappedBusy] = useState(false);
 
-  useEffect(() => { setReport(null); setUnmapped([]); setError(""); }, [templateId, companyId, branchId, fyCode]);
+  useEffect(() => { setReport(null); setPreviousReport(null); setUnmapped([]); setError(""); }, [templateId, companyId, branchId, fyCode]);
 
   const query = (): StatementTemplateReportQuery => ({ companyId, templateId, statement, branchId, fiscalYear: fyCode, from, to });
+  const previousQuery = (): StatementTemplateReportQuery | null => {
+    const start = new Date(`${from}T00:00:00Z`), end = new Date(`${to}T00:00:00Z`);
+    if (statement === "BS") {
+      const prior = new Date(start); prior.setUTCDate(prior.getUTCDate() - 1);
+      const priorTo = prior.toISOString().slice(0, 10);
+      return priorTo >= fyStart ? { ...query(), from: fyStart, to: priorTo } : null;
+    }
+    const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    const priorEnd = new Date(start); priorEnd.setUTCDate(priorEnd.getUTCDate() - 1);
+    const priorStart = new Date(priorEnd); priorStart.setUTCDate(priorStart.getUTCDate() - days + 1);
+    const priorFrom = priorStart.toISOString().slice(0, 10), priorTo = priorEnd.toISOString().slice(0, 10);
+    return priorFrom >= fyStart ? { ...query(), from: priorFrom, to: priorTo } : null;
+  };
   const run = async () => {
     if (!from || !to || from > to || from < fyStart || to > fyEnd) { setError(`Choose dates within ${fyCode} (${fyStart} to ${fyEnd}).`); return; }
-    setBusy(true); setError(""); setReport(null); setUnmapped([]);
+    setBusy(true); setError(""); setReport(null); setPreviousReport(null); setUnmapped([]);
     try {
-      const result = await statementTemplatesApi.report(query());
-      setReport(result); setUnmapped(result.unmapped);
+      const prior = compare ? previousQuery() : null;
+      const [result, previous] = await Promise.all([statementTemplatesApi.report(query()), prior ? statementTemplatesApi.report(prior) : Promise.resolve(null)]);
+      setReport(result); setPreviousReport(previous); setUnmapped(result.unmapped);
     } catch (e) { setError((e as Error).message || "Could not run the statement."); }
     finally { setBusy(false); }
   };
@@ -50,26 +66,51 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   };
   const exportCsv = () => {
     if (!report) return;
-    const rows: string[][] = [["Code", "Statement line", "Amount"]];
-    const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { if (row.visible) rows.push([row.code, row.label, row.amount ?? ""]); walk(row.children); });
+    const previous = new Map<string, string | null>();
+    const collect = (items: StatementEngineLineResult[]) => items.forEach((row) => { previous.set(row.code, row.amount); collect(row.children); });
+    if (previousReport) collect(previousReport.rows);
+    const rows: string[][] = [["Code", "Statement line", "Current amount", ...(previousReport ? ["Comparative amount"] : [])]];
+    const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { if (row.visible) rows.push([row.code, row.label, row.amount ?? "", ...(previousReport ? [previous.get(row.code) ?? ""] : [])]); walk(row.children); });
     walk(report.rows);
-    if (unmapped.length) { rows.push(["", "Unmapped ledgers", ""]); unmapped.forEach((row) => rows.push([row.code, row.name, row.amount])); }
+    if (unmapped.length) { rows.push(["", "Unmapped ledgers", "", ...(previousReport ? [""] : [])]); unmapped.forEach((row) => rows.push([row.code, row.name, row.amount, ...(previousReport ? [""] : [])])); }
     const content = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
     const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     link.download = `${statement.toLowerCase()}-${fyCode}-${to}.csv`; link.click(); URL.revokeObjectURL(link.href);
   };
   const exportPdf = () => {
     if (!report) return;
+    const previous = new Map<string, string | null>();
+    const collect = (items: StatementEngineLineResult[]) => items.forEach((row) => { previous.set(row.code, row.amount); collect(row.children); });
+    if (previousReport) collect(previousReport.rows);
     const rows: string[] = [];
     const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => {
-      rows.push(`<tr class="${row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${row.code} <span>${row.label}</span></td><td>${money(row.amount)}</td></tr>`);
+      rows.push(`<tr class="${row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${row.code} <span>${row.label}</span></td><td>${money(row.amount)}</td>${previousReport ? `<td>${money(previous.get(row.code))}</td>` : ""}</tr>`);
       if (row.children.length) walk(row.children, depth + 1);
     });
     walk(report.rows);
     const popup = window.open("", "_blank", "noopener,noreferrer");
     if (!popup) { setError("Allow pop-ups to export the statement as PDF."); return; }
-    popup.document.write(`<!doctype html><html><head><title>${report.template.name} - ${statement}</title><style>body{font:12px Arial;color:#172033;margin:32px}h1{font-size:18px;text-align:center;margin:0 0 4px}p{color:#64748b;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:8px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:7px}.heading{font-weight:700;background:#f8fafc}.heading td{border-top:1px solid #cbd5e1}</style></head><body><h1>${report.template.name} — ${statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h1><p>${report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY ${report.fiscalYear}</p><table><thead><tr><th>Particulars</th><th>Amount (NPR)</th></tr></thead><tbody>${rows.join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
+    popup.document.write(`<!doctype html><html><head><title>${report.template.name} - ${statement}</title><style>body{font:12px Arial;color:#172033;margin:32px}h1{font-size:18px;text-align:center;margin:0 0 4px}p{color:#64748b;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:8px}th:not(:first-child),td:not(:first-child){text-align:right}td{border-bottom:1px solid #e2e8f0;padding:7px}.heading{font-weight:700;background:#f8fafc}.heading td{border-top:1px solid #cbd5e1}</style></head><body><h1>${report.template.name} — ${statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h1><p>${report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY ${report.fiscalYear}${previousReport ? " · comparative included" : ""}</p><table><thead><tr><th>Particulars</th><th>Current</th>${previousReport ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
     popup.document.close();
+  };
+
+  const exportBundlePdf = async () => {
+    if (!report) return;
+    setBusy(true); setError("");
+    try {
+      const other = statement === "PL" ? "BS" : "PL";
+      const second = await statementTemplatesApi.report({ ...query(), statement: other });
+      const section = (title: string, source: StatementTemplateReport) => {
+        const rows: string[] = [];
+        const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => { rows.push(`<tr><td style="padding-left:${12 + depth * 22}px">${row.code} ${row.label}</td><td>${money(row.amount)}</td></tr>`); if (row.children.length) walk(row.children, depth + 1); });
+        walk(source.rows);
+        return `<h2>${title}</h2><table><thead><tr><th>Particulars</th><th>Amount</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+      };
+      const popup = window.open("", "_blank", "noopener,noreferrer");
+      if (!popup) { setError("Allow pop-ups to export the statement bundle as PDF."); return; }
+      popup.document.write(`<!doctype html><html><head><title>${report.template.name} statements</title><style>body{font:12px Arial;color:#172033;margin:28px}h1{text-align:center;font-size:18px}h2{margin-top:28px;border-bottom:2px solid #334155;padding-bottom:4px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:7px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:6px}</style></head><body><h1>${report.template.name} · Financial Statements</h1><p style="text-align:center">${report.from} to ${report.to} · FY ${report.fiscalYear}</p>${section(statement === "PL" ? "Profit & Loss" : "Balance Sheet", report)}${section(other === "PL" ? "Profit & Loss" : "Balance Sheet", second)}<script>window.onload=()=>window.print();</script></body></html>`); popup.document.close();
+    } catch (e) { setError((e as Error).message || "Could not export the statement bundle."); }
+    finally { setBusy(false); }
   };
 
   const side = !!report;
@@ -77,14 +118,16 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   return <div className="flex min-h-0 flex-col gap-2">
     <section className="rounded border bg-white px-2 py-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Statement" className="fld h-8 w-44" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select>
+        <select aria-label="Statement" className="fld h-8 w-44" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setPreviousReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select>
         <label className="flex items-center gap-1 text-xs text-slate-600">From<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
         <label className="flex items-center gap-1 text-xs text-slate-600">To<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
         <span className="mr-auto text-[11px] text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</span>
+        <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={compare} onChange={(e) => { setCompare(e.target.checked); setPreviousReport(null); }} />Compare prior period</label>
         <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run"}</button>
         {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Unmapped"}</button>}
         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
         {report && <button type="button" className="btn" onClick={exportPdf}><Download size={14} />PDF</button>}
+        {report && <button type="button" className="btn" onClick={() => void exportBundlePdf()}><Download size={14} />Bundle PDF</button>}
       </div>
       {error && <div role="alert" className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
     </section>
@@ -92,7 +135,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     {report && <div className={`grid items-start gap-2 ${side ? "xl:grid-cols-[minmax(0,1fr)_minmax(220px,22%)]" : ""}`}>
       <section className="min-w-0 overflow-hidden rounded border bg-white shadow-sm" aria-label="Statement">
         <div className="border-b px-4 py-2 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
-        <div className="overflow-auto"><table className="w-full min-w-[420px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Amount (NPR)</th></tr></thead><tbody><StatementRows rows={report.rows} /></tbody></table></div>
+        <div className="overflow-auto"><table className="w-full min-w-[420px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Current (NPR)</th>{previousReport && <th className="px-3 py-2 text-right">Comparative (NPR)</th>}</tr></thead><tbody><StatementRows rows={report.rows} previous={previousReport ? new Map((() => { const map = new Map<string, string | null>(); const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { map.set(row.code, row.amount); walk(row.children); }); walk(previousReport.rows); return map; })()) : undefined} /></tbody></table></div>
         {!report.rows.length && <div className="p-8 text-center text-sm text-slate-500">This template has no lines for the selected statement.</div>}
       </section>
       <aside className="min-w-0 space-y-2" aria-label="Checks">
