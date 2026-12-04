@@ -200,7 +200,31 @@ describe.skipIf(!DB_READY)("bill-wise settlement", () => {
       expect([mine.total, mine.advance, mine.net, mine.bills]).toEqual(["110.00", "100.00", "10.00", 3]);
       expect([other.d90, other.total, other.advance, other.net]).toEqual(["900.00", "900.00", "500.00", "400.00"]);
       expect(r.totals).toMatchObject({ total: "1010.00", advance: "600.00", net: "410.00", d90: "900.00", bills: 4 });
+      const o = await bs.outstandingReport(tx, { companyId: w.companyId, kind: "SALES_INVOICE", asOf: "2025-11-20" });
+      expect(o.parties.find((x) => x.generalLedgerId === w.customerGLId)!.bills.map((b) => [b.outstanding, b.days])).toEqual([["40.00", 41], ["40.00", 5], ["30.00", 0]]);
+      expect(o.totals).toEqual({ total: "1010.00", advance: "600.00", net: "410.00", bills: 4 });
       await expect(bs.ageingReport(tx, { companyId: w.companyId, kind: "SALES_INVOICE", asOf: "20-11-2025" })).rejects.toMatchObject({ status: 400 });
+    });
+  });
+
+  it("opening bills: listed as outstanding, settled by a receipt, and no longer counted as advance", async () => {
+    await run(async (tx, w) => {
+      const ob = await import("../server/services/openingBill");
+      const input = { companyId: w.companyId, branchId: w.branchId, generalLedgerId: w.customerGLId, kind: "SALES_INVOICE" as const, billNumber: "OLD-1", billDate: "2025-05-01", amount: "50000" };
+      const { id } = await ob.addOpeningBill(input, ACTOR, { tx });
+      await expect(ob.addOpeningBill(input, ACTOR, { tx })).rejects.toMatchObject({ status: 409 });
+      await expect(ob.addOpeningBill({ ...input, billNumber: "OLD-2", generalLedgerId: w.cashGLId }, ACTOR, { tx })).rejects.toMatchObject({ status: 400 });
+      expect((await open(tx, w)).map((d) => [d.kind, d.number, d.outstanding])).toEqual([["OPENING_BILL", "OLD-1", "50000.00"]]);
+      await expect(cb.createVoucher(receipt(w, 60000, [{ kind: "OPENING_BILL", documentId: id, amount: 50001 }]), ACTOR, { tx })).rejects.toMatchObject({ status: 409 });
+      const v = await cb.createVoucher(receipt(w, 20000, [{ kind: "OPENING_BILL", documentId: id, amount: 20000 }]), ACTOR, { tx, post: true });
+      expect((await open(tx, w)).map((d) => d.outstanding)).toEqual(["30000.00"]);
+      expect(await bs.openAdvances(tx, { companyId: w.companyId, kind: "SALES_INVOICE", generalLedgerId: w.customerGLId })).toEqual([]);
+      expect((await bs.settlementsOf(tx, v.id)).map((s) => [s.kind, s.number, s.amount])).toEqual([["OPENING_BILL", "OLD-1", "20000.00"]]);
+      const r = await bs.outstandingReport(tx, { companyId: w.companyId, kind: "SALES_INVOICE", asOf: "2025-11-20" });
+      expect(r.totals).toMatchObject({ total: "30000.00", advance: "0.00", net: "30000.00", bills: 1 });
+      expect(r.parties[0].bills[0].days).toBe(203);
+      await expect(ob.removeOpeningBill({ companyId: w.companyId, id }, ACTOR, { tx })).rejects.toMatchObject({ status: 409 });
+      expect((await ob.listOpeningBills(tx, { companyId: w.companyId, kind: "SALES_INVOICE", generalLedgerId: w.customerGLId })).rows[0].used).toBe(true);
     });
   });
 

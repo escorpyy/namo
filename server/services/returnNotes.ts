@@ -294,7 +294,7 @@ export function createReturnNote(input: ReturnNoteInput, actor: Actor, opts: Wri
 
     // Entry Control: more coming back than is still unpaid on the invoice means money already received covers goods returned.
     if (inv && !party.isCashOrBank) {
-      const open = (await openDocuments(tx, { companyId: input.companyId, kind: "SALES_INVOICE", generalLedgerId: partyGLId })).find((d) => d.id === inv.id);
+      const open = (await openDocuments(tx, { companyId: input.companyId, kind: "SALES_INVOICE", generalLedgerId: partyGLId })).find((d) => d.kind === "SALES_INVOICE" && d.id === inv.id);
       const outstanding = open ? toMicro(open.outstanding) : ZERO;
       if (total > outstanding) ruleOutcome((await entryControlsOf(tx, input.companyId)).SALES_RETURN.returnAfterPayment.rule, opts.acknowledge,
         `This return (${fmt(total, 2)}) is more than the ${fmt(outstanding, 2)} still outstanding on invoice ${inv.invoiceNumber}; receipts already cover some of these goods, so the customer is owed a refund.`, "lines");

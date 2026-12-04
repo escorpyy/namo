@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Copy, FilePlus2, FileText, LoaderCircle, Save, Settings2, Star, Trash2 } from "lucide-react";
+import { Copy, FilePlus2, LoaderCircle, Save, Settings2, Star, Trash2 } from "lucide-react";
 import {
   glSetupApi,
   masterApi,
@@ -196,67 +196,69 @@ export default function StatementTemplatesScreen(p: {
     finally { setBusy(false); }
   };
 
+  const [showDetails, setShowDetails] = useState(false);
+  const tabBtn = (active: boolean) => `border-b-2 px-3 py-1.5 text-xs font-semibold ${active ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`;
+  const readOnlyTemplate = !template || template.isSystem || !template.isActive || busy;
+
+  // Layout: ~10-15% of the page is controls (one toolbar row + one tab row); everything else is the statement format itself.
   return <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Statement Templates">
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
-      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">Financial Statements · {p.companyName}</div><h1 className="lg-title">Statement Templates</h1><p className="mt-1 text-xs text-slate-500">Manage mapped statement layouts and preview PL/BS reports for {p.branchName} · FY {p.fyCode}.</p></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Create a blank company template"} onClick={() => void createTemplate()}><FilePlus2 size={14} />New template</button>
-        {template && <button type="button" className="btn" disabled={busy || loading || dirty} onClick={() => void copyTemplate()}><Copy size={14} />Copy</button>}
+    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
+      <h1 className="text-sm font-semibold text-slate-900">Statements</h1>
+      <select aria-label="Statement template" className="fld h-8 w-64 max-w-full" value={selectedId || ""} disabled={loading && !templates.length} onChange={(e) => openTemplate(Number(e.target.value))}>
+        {!templates.length && <option value="">No templates</option>}
+        {templates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.isSystem ? " · System" : ""}{row.isDefault ? " · Default" : ""}{!row.isActive ? " · Inactive" : ""}</option>)}
+      </select>
+      {template && <span className="flex items-center gap-1">
+        {template.isSystem && <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800">System · read-only</span>}
+        {template.isDefault && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Default</span>}
+        {!template.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">Inactive</span>}
+        {dirty && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Unsaved changes</span>}
+      </span>}
+      <span className="hidden text-[11px] text-slate-500 2xl:inline">{p.companyName} · {p.branchName} · FY {p.fyCode}</span>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <button type="button" className="btn" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Create a blank company template"} onClick={() => void createTemplate()}><FilePlus2 size={14} />New</button>
+        {template && <button type="button" className="btn" disabled={busy || loading || dirty} title="Copy this template" onClick={() => void copyTemplate()}><Copy size={14} />{template.isSystem ? "Save as copy" : "Copy"}</button>}
+        {template && !template.isDefault && template.isActive && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void setDefault()}><Star size={14} />Set default</button>}
+        {template && !template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
+        {template && !template.isSystem && <button type="button" className="btn" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>Rename</button>}
         {template && !template.isSystem && <button type="button" className="btn btn-danger" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Delete custom template"} onClick={() => void deleteTemplate()}><Trash2 size={14} />Delete</button>}
-        {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save changes"}</button>}
+        {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save"}</button>}
       </div>
     </header>
-    {error && <div role="alert" className="mx-4 mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
-    {lookupWarning && <div role="status" className="mx-4 mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{lookupWarning}</div>}
-    <div className="lg-scroll grid min-h-0 flex-1 grid-cols-1 overflow-auto xl:grid-cols-[270px_minmax(0,1fr)]">
-      <aside className="border-b bg-slate-100 p-3 xl:border-b-0 xl:border-r" aria-label="Template list">
-        <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Company templates</h2><span className="lg-count">{templates.length}</span></div>
-        {loading && !templates.length ? <div className="rounded border bg-white p-4 text-center text-xs text-slate-500"><LoaderCircle className="mr-1 inline animate-spin" size={14} />Loading…</div> : templates.length ? <div className="space-y-2">
-          {templates.map((row) => <button key={row.id} type="button" className={`w-full rounded border p-3 text-left transition-colors ${row.id === selectedId ? "border-blue-500 bg-white shadow-sm ring-1 ring-blue-200" : "border-slate-200 bg-white hover:border-slate-400"}`} onClick={() => openTemplate(row.id)}>
-            <span className="flex items-start justify-between gap-2"><span className="font-semibold text-slate-800">{row.name}</span>{row.isDefault && <Star size={14} className="shrink-0 fill-amber-400 text-amber-500" aria-label="Default template" />}</span>
-            <span className="mt-2 flex flex-wrap gap-1">{row.isSystem && <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[9px] font-medium text-purple-800">SYSTEM</span>}{row.isDefault && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-medium text-amber-800">DEFAULT</span>}{!row.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-medium text-slate-700">INACTIVE</span>}</span>
-            <span className="mt-2 block text-[10px] text-slate-500">{row.statementsPresent?.length ? row.statementsPresent.map((s) => statementTitle[s]).join(" · ") : "No statement lines yet"}</span>
-          </button>)}
-        </div> : <div className="rounded border border-dashed bg-white p-5 text-center text-xs text-slate-500"><FileText className="mx-auto mb-2 text-slate-400" size={20} />No templates found. Create a template to define statement lines and mappings.</div>}
-      </aside>
+    {error && <div role="alert" className="mx-3 mt-2 shrink-0 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
+    {lookupWarning && <div role="status" className="mx-3 mt-2 shrink-0 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{lookupWarning}</div>}
+    {template && !template.isSystem && showDetails && <section className="grid shrink-0 gap-2 border-b bg-white px-3 py-2 md:grid-cols-[minmax(180px,0.7fr)_minmax(280px,1.3fr)]">
+      <label className="text-xs font-medium text-slate-600">Template name<input className="fld mt-1" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="text-xs font-medium text-slate-600">Description<input className="fld mt-1" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional purpose or reporting basis" /></label>
+    </section>}
 
-      <section className="min-w-0 p-3 sm:p-4">
-        {loading && !template ? <div className="rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div> : !template ? <div className="rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded border bg-white p-3">
-            <div className="min-w-[220px] flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-slate-900">{template.name}</h2>{template.isSystem && <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-semibold text-purple-800">System · read-only</span>}{template.isDefault && <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Default</span>}{!template.isActive && <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">Inactive</span>}</div><p className="mt-1 text-xs text-slate-500">{template.isSystem ? "Copy this system template to make company-specific changes." : "Changes affect this company only."}</p></div>
-            <div className="flex flex-wrap gap-2">
-              {!template.isDefault && template.isActive && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void setDefault()}><Star size={14} />Set default</button>}
-              {!template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
-            </div>
-          </div>
-          {!template.isSystem && <section className="mb-3 grid gap-3 rounded border bg-white p-3 md:grid-cols-[minmax(180px,0.7fr)_minmax(280px,1.3fr)]">
-            <label className="text-xs font-medium text-slate-600">Template name<input className="fld mt-1" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <label className="text-xs font-medium text-slate-600">Description<input className="fld mt-1" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional purpose or reporting basis" /></label>
-          </section>}
-          <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-slate-300">
-            <button type="button" className={`border-b-2 px-3 py-2 text-xs font-semibold ${tab === "definition" ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`} onClick={() => setTab("definition")}>Definition</button>
-            <button type="button" className={`border-b-2 px-3 py-2 text-xs font-semibold ${tab === "report" ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`} onClick={() => setTab("report")}>Report preview</button>
-            {dirty && <span className="ml-auto rounded bg-amber-100 px-2 py-1 text-[10px] font-medium text-amber-800">Unsaved changes</span>}
-          </div>
-          {tab === "definition" ? <>
-            <div className="mb-3 flex flex-wrap items-center gap-1 rounded border bg-white p-1">{STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-3 py-1.5 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-100"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-100"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}<span className="ml-auto px-2 text-[10px] text-slate-500">{TREE_STATEMENTS.includes(activeStatement) ? "" : "Cash Flow and Changes in Equity use the line form for now"}</span></div>
-            {activeLineCount > 0 && !template.isSystem && !(TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple") && <p className="mb-2 text-[11px] text-slate-500">Use the line editor to add statement rows, mappings and formula terms. Save validates parent and formula references.</p>}
-            {TREE_STATEMENTS.includes(activeStatement) && <div className="mb-2 flex flex-wrap items-center justify-end gap-1 text-[11px]">
-              <span className="mr-1 text-slate-500">Editor:</span>
-              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
-              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Advanced (line form)</button>
-            </div>}
-            {TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
-              ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} chart={chart} values={values} valuesBusy={valuesBusy}
-                  valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
-                  onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={setDefinition} />
-              : <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} lookups={lookups} onChange={setDefinition} />}
-          </> : <>
-            {!template.isActive && <div className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">This template is inactive. Activate it before running a report.</div>}
-            {template.isActive ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} /> : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
-          </>}
+    {loading && !template ? <div className="m-3 rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div>
+      : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
+      <nav className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-300 bg-slate-50 px-3" aria-label="Statement views">
+        <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
+        <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Report</button>
+        {tab === "definition" && <>
+          <span className="mx-2 h-4 w-px bg-slate-300" aria-hidden />
+          {STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-200"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}
+          {TREE_STATEMENTS.includes(activeStatement)
+            ? <span className="ml-auto flex items-center gap-1 py-1 text-[11px]">
+              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
+              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Line form</button>
+            </span>
+            : <span className="ml-auto px-2 text-[10px] text-slate-500">Cash Flow and Changes in Equity use the line form for now</span>}
         </>}
-      </section>
-    </div>
+      </nav>
+      <div className="lg-scroll min-h-0 flex-1 overflow-auto p-2">
+        {tab === "definition"
+          ? (TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
+            ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} chart={chart} values={values} valuesBusy={valuesBusy}
+                valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
+                onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={setDefinition} />
+            : <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} lookups={lookups} onChange={setDefinition} />)
+          : template.isActive
+            ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
+            : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
+      </div>
+    </>}
   </main>;
 }

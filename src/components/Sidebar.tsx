@@ -10,8 +10,11 @@ import {
   // Custom screens that are not driven by the master engine (grids etc.)
   export const CUSTOM_SCREENS = [
     "cash-bank",
+    "rpt-day-book",
     "rpt-cash",
+    "rpt-bank",
     "opening-balance",
+    "opening-bills",
     "stock-opening",
     "purchase-orders",
     "purchase-challans",
@@ -22,6 +25,8 @@ import {
     "sales-invoices",
     "purchase-returns",
     "sales-returns",
+    "debit-note",
+    "credit-note",
     "rpt-vat",
     "rpt-outstanding",
     "rpt-ageing",
@@ -60,6 +65,7 @@ const sections: Section[] = [
       { id: "general-ledger", label: "Ledger Master" },
       { id: "sub-ledger", label: "Sub-Ledger Master" },
       { id: "opening-balance", label: "Opening Balance Master" },
+      { id: "opening-bills", label: "Opening Bills" },
       { id: "party", label: "Party Master" },
       { id: "areas", label: "Area Master" },
       { id: "sub-areas", label: "Sub-Area Master" },
@@ -109,9 +115,10 @@ const sections: Section[] = [
   {
     id: "reports", label: "Reports", icon: FileBarChart2,
     items: [
+      { id: "rpt-day-book", label: "Day Book" },
       { id: "rpt-vat", label: "VAT Registers" },
       { id: "rpt-cash", label: "Cash Reports" },
-      { id: "rpt-bank", label: "Bank Reports" },
+      { id: "rpt-bank", label: "Bank Reconciliation" },
       { id: "rpt-journal", label: "Journal Reports" },
       { id: "rpt-purchase", label: "Purchase Reports" },
       { id: "rpt-sales", label: "Sales Reports" },
@@ -268,10 +275,14 @@ interface Props {
 
 export function Sidebar({ collapsed, active, onToggle, onNavigate, onNotify }: Props) {
   // With ~11 groups, only the group of the current screen starts open.
+  // Groups you opened stay open after a reload.
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    let saved: Record<string, boolean> = {};
+    try { saved = JSON.parse(localStorage.getItem("sb-groups") ?? "{}") ?? {}; } catch { /* storage is optional */ }
     const s = sectionOf(active);
-    return s ? { [s]: true } : {};
+    return s ? { ...saved, [s]: true } : saved;
   });
+  useEffect(() => { try { localStorage.setItem("sb-groups", JSON.stringify(open)); } catch { /* storage is optional */ } }, [open]);
 
   useEffect(() => {
     const s = sectionOf(active);

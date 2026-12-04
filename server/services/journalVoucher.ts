@@ -10,6 +10,7 @@ import { type Actor, type Opts, type Tx, assertBranch, assertDecimalPlaces, inAc
 import { ZERO, fmt, toMicro, type Micro } from "./purchase/money";
 import { assertGlEntryAllowed } from "./glEntryControl";
 import { assertMandatory } from "./entryControl";
+import { voucherSourceSql, type VoucherSource } from "./voucherSource";
 
 async function assertNotActiveClose(tx: Tx, companyId: number, fiscalYearCode: string) {
   const [operation] = await tx.execute(sql`select current_setting('namo.year_end_close_operation', true) as allowed`) as any[];
@@ -27,8 +28,8 @@ async function assertNotActiveClose(tx: Tx, companyId: number, fiscalYearCode: s
 // sub-ledger), an optional agent, ONE side (Dr or Cr) and a narration. The database also refuses an unbalanced voucher at commit
 // (migration 0007); the checks here give the person a readable message first.
 //
-// Vouchers made by other modules (a purchase bill, a cost assessment) are listed but never edited here: they are changed from
-// the document that made them.
+// Vouchers made by other modules are not listed or changed here: they are changed from the document that made them. The Day Book lists
+// every voucher. See voucherSource.ts.
 
 export type JvLineInput = {
   generalLedgerId: number;
@@ -63,17 +64,10 @@ const money = (v: string | null | undefined) => fmt(toMicro(v), 2);
 // ---------------------------------------------------------------------------------------------------------------------------
 // WHO MADE THE VOUCHER
 // ---------------------------------------------------------------------------------------------------------------------------
-// A voucher written by the purchase bill (or its reversal) or by an import-cost assessment belongs to that document.
-async function sourceOf(tx: Tx, id: number): Promise<string | null> {
-  const [b] = await tx.select({ n: S.purchaseBill.invoiceNumber }).from(S.purchaseBill).where(eq(S.purchaseBill.journalVoucherId, id)).limit(1);
-  if (b) return `Purchase bill ${b.n}`;
-  const [a] = await tx.select({ n: S.purchaseImportAssessment.assessmentNumber }).from(S.purchaseImportAssessment)
-    .where(or(eq(S.purchaseImportAssessment.journalVoucherId, id), eq(S.purchaseImportAssessment.reversalVoucherId, id))).limit(1);
-  if (a) return `Import cost assessment ${a.n}`;
-  const [r] = await tx.select({ n: S.returnNote.noteNumber, kind: S.returnNote.kind }).from(S.returnNote)
-    .where(or(eq(S.returnNote.journalVoucherId, id), eq(S.returnNote.reversalVoucherId, id))).limit(1);
-  if (r) return `${r.kind === "SALES" ? "Sales" : "Purchase"} return ${r.n}`;
-  return null;
+// The document that owns this voucher, or null for a manual journal.
+async function sourceOf(tx: Tx, id: number): Promise<VoucherSource | null> {
+  const [owner] = await tx.execute(sql`select * from ${voucherSourceSql(sql`${id}::int`)} owner limit 1`) as unknown as VoucherSource[];
+  return owner ?? null;
 }
 
 async function lockVoucher(tx: Tx, id: number, companyId?: number | null) {
@@ -86,9 +80,9 @@ async function reversalOf(tx: Tx, id: number) {
     .where(and(eq(S.journalVoucher.reversalOfId, id), eq(S.journalVoucher.isPosted, true))).limit(1);
   return r ?? null;
 }
-async function assertOwnVoucher(tx: Tx, v: typeof S.journalVoucher.$inferSelect) {
+async function assertOwnVoucher(tx: Tx, v: typeof S.journalVoucher.$inferSelect, allow?: VoucherSource["type"]) {
   const src = await sourceOf(tx, v.id);
-  if (src) throw new HttpError(409, `This voucher was made by ${src}. Change it from that document.`);
+  if (src && src.type !== allow) throw new HttpError(409, `This voucher was made by ${src.label}. Change it from that document.`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -286,11 +280,14 @@ export function deleteJournalVoucher(id: number, companyId: number | null, actor
 // ---------------------------------------------------------------------------------------------------------------------------
 // REVERSE: a new voucher with Dr and Cr swapped; the original is never changed
 // ---------------------------------------------------------------------------------------------------------------------------
-export function reverseJournalVoucher(id: number, companyId: number | null, actor: Actor, opts: Opts & LockOpts & { date?: string | Date; reason?: string } = {}) {
+export function reverseJournalVoucher(id: number, companyId: number | null, actor: Actor, opts: Opts & LockOpts & { date?: string | Date; reason?: string; internalSource?: boolean; yearEndReopen?: boolean } = {}) {
   return inActorTx({ ...actor, reason: opts.reason }, opts.tx, async (tx) => {
     const orig = await lockVoucher(tx, id, companyId);
     await assertNotActiveClose(tx, orig.companyId, orig.fiscalYear);
-    await assertOwnVoucher(tx, orig);
+    const source = await sourceOf(tx, orig.id);
+    const internalFinancialNote = opts.internalSource && (source?.type === "CREDIT_NOTE" || source?.type === "DEBIT_NOTE");
+    const yearEndReopen = opts.yearEndReopen && source?.type === "YEAR_END";
+    if (source && !internalFinancialNote && !yearEndReopen) throw new HttpError(409, `This voucher was made by ${source.label}. Reverse it from that document.`);
     if (!orig.isPosted) throw new HttpError(409, "Only a posted voucher can be reversed. Edit or delete a draft instead.");
     if (orig.reversalOfId) throw new HttpError(409, "A reversal cannot itself be reversed.");
     if (await reversalOf(tx, id)) throw new HttpError(409, "This voucher has already been reversed.");
@@ -334,7 +331,7 @@ export type JvListFilter = { companyId: number; branchId?: number; fiscalYear?: 
 export async function listJournalVouchers(f: JvListFilter) {
   const V = S.journalVoucher;
   const vid = sql.raw('"JournalVoucher"."id"'); // qualified: inside a sub-select a bare "id" would mean that sub-select's own table
-  const where: (SQL | undefined)[] = [eq(V.companyId, f.companyId)];
+  const where: (SQL | undefined)[] = [eq(V.companyId, f.companyId), sql`not exists (select 1 from ${voucherSourceSql(vid)} owner)`]; // manual journals only
   if (f.branchId) where.push(eq(V.branchId, f.branchId));
   if (f.fiscalYear) where.push(eq(V.fiscalYear, f.fiscalYear));
   const reversedExists = sql`exists (select 1 from "JournalVoucher" r where r."reversalOfId" = ${vid} and r."isPosted")`;
@@ -357,24 +354,20 @@ export async function listJournalVouchers(f: JvListFilter) {
       lineCount: sql<number>`(select count(*)::int from "JournalVoucherLine" l where l."journalVoucherId" = ${vid})`,
       totalDebit: sql<string>`coalesce((select sum(l.debit) from "JournalVoucherLine" l where l."journalVoucherId" = ${vid}), 0)::text`,
       reversed: sql<boolean>`${reversedExists}`,
-      source: sql<string | null>`coalesce(
-        (select 'Purchase bill ' || b."invoiceNumber" from "PurchaseBill" b where b."journalVoucherId" = ${vid} limit 1),
-        (select 'Import cost assessment ' || a."assessmentNumber" from "PurchaseImportAssessment" a where a."journalVoucherId" = ${vid} or a."reversalVoucherId" = ${vid} limit 1),
-        (select case when n.kind = 'SALES' then 'Sales return ' else 'Purchase return ' end || n."noteNumber" from "ReturnNote" n where n."journalVoucherId" = ${vid} or n."reversalVoucherId" = ${vid} limit 1))`,
     }).from(V).where(and(...where)).orderBy(desc(V.voucherDate), desc(V.id)).limit(limit);
     return {
       total: n,
       rows: rows.map((r) => ({
         id: r.id, branchId: r.branchId, voucherNumber: r.voucherNumber, voucherDate: iso(r.voucherDate), fiscalYear: r.fiscalYear, remarks: r.remarks,
         state: !r.isPosted ? "DRAFT" : r.reversalOfId ? "REVERSAL" : r.reversed ? "REVERSED" : "POSTED",
-        lineCount: r.lineCount, totalAmount: money(r.totalDebit), source: r.source,
+        lineCount: r.lineCount, totalAmount: money(r.totalDebit),
       })),
     };
   });
 }
 
-export async function getJournalVoucher(id: number, companyId: number) {
-  return snapshot(async (tx) => {
+export async function getJournalVoucher(id: number, companyId: number, existingTx?: Tx) {
+  const read = async (tx: Tx) => {
     const [v] = await tx.select().from(S.journalVoucher).where(and(eq(S.journalVoucher.id, id), eq(S.journalVoucher.companyId, companyId)));
     if (!v) throw new HttpError(404, "Journal voucher not found.");
     const lines = await tx.select({
@@ -386,7 +379,7 @@ export async function getJournalVoucher(id: number, companyId: number) {
       .leftJoin(S.subLedger, eq(S.subLedger.id, S.journalVoucherLine.subLedgerId))
       .leftJoin(S.agent, eq(S.agent.id, S.journalVoucherLine.agentId))
       .where(eq(S.journalVoucherLine.journalVoucherId, id)).orderBy(asc(S.journalVoucherLine.lineNumber));
-    const source = await sourceOf(tx, id);
+    const source = (await sourceOf(tx, id))?.label ?? null;
     const reversedBy = v.isPosted ? await reversalOf(tx, id) : null;
     const [orig] = v.reversalOfId ? await tx.select({ id: S.journalVoucher.id, voucherNumber: S.journalVoucher.voucherNumber }).from(S.journalVoucher).where(eq(S.journalVoucher.id, v.reversalOfId)) : [];
     const dr = lines.reduce((a, l) => a + toMicro(l.debit), ZERO), cr = lines.reduce((a, l) => a + toMicro(l.credit), ZERO);
@@ -403,7 +396,8 @@ export async function getJournalVoucher(id: number, companyId: number) {
         agentId: l.agentId, agentName: l.agentName, debit: money(l.debit), credit: money(l.credit), narration: l.narration,
       })),
     };
-  });
+  };
+  return existingTx ? read(existingTx) : snapshot(read);
 }
 
 // The pick-lists the entry form needs. Cash/bank ledgers are left out: they belong to the Cash/Bank voucher.

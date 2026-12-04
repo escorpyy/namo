@@ -1,0 +1,960 @@
+diff --git a/server/db/seeds/fs.seed.ts b/server/db/seeds/fs.seed.ts
+new file mode 100644
+index 0000000..da9f66a
+--- /dev/null
++++ b/server/db/seeds/fs.seed.ts
+@@ -0,0 +1,117 @@
++// fs.seed — the system "NFRS for SMEs" statement template (Profit & Loss + Balance Sheet), as pure data.
++//
++// Layout follows the audited NFRS statements (SFP / P&L and their note numbers). Every line is placed by CODE, never by name:
++//   { group: "AG002" }       account group, by chart-catalogue code (see GROUP_CATALOGUE in companyDefaults.ts)
++//   { sub: "AG001/AS004" }   account subgroup, as "group/sub" catalogue code
++//   { role: "CASH_BOOK" }    GL Setup role (resolves to whatever ledger the company mapped)
++//   { flag: "IS_CASH_OR_BANK" }
++// so renaming a group or subgroup never moves it between statement sections. A subgroup beats its group, and a role/ledger beats both
++// (the engine's resolution order), which is how Opening/Closing Stock stay out of Sales and Purchases.
++//
++// Nothing here touches the database; statementTemplateSeed.ts resolves the codes to this company's IDs.
++import type { GlRoleKey } from "../../../shared/glSetup";
++import type { TemplateDefinition } from "../../services/statementTemplates";
++
++export const NFRS_SME_TEMPLATE_NAME = "NFRS for SMEs";
++export const NFRS_SME_TEMPLATE_DESCRIPTION = "System template: Profit & Loss and Statement of Financial Position laid out as in the NFRS for SMEs model statements. Copy it to customise.";
++
++export type SeedSelector = { group: string } | { sub: string } | { role: GlRoleKey } | { flag: "IS_CASH_OR_BANK" };
++export type SeedTarget =
++  | { accountGroupId: number } | { accountSubGroupId: number } | { glSetupRole: string } | { accountFlag: "IS_CASH_OR_BANK" };
++type AcctType = "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
++type SeedLine = {
++  st: "PL" | "BS"; code: string; label: string; parent?: string;
++  kind: "HEADING" | "MAPPED" | "COMPUTED";
++  nature?: "DEBIT" | "CREDIT"; types?: AcctType[]; role?: string; note?: string;
++  drill?: "NONE" | "GROUP" | "SUBGROUP" | "LEDGER"; showZero?: boolean;
++  map?: SeedSelector[];
++  /** Computed lines: signed terms. A roll-up (children listed here) is what the tree editor shows as a section total. */
++  terms?: Array<[1 | -1, string]>;
++};
++
++const E: AcctType[] = ["EXPENSE"], R: AcctType[] = ["REVENUE"], A: AcctType[] = ["ASSET"], L: AcctType[] = ["LIABILITY"], Q: AcctType[] = ["EQUITY"];
++const g = (group: string): SeedSelector => ({ group }), s = (sub: string): SeedSelector => ({ sub }), r = (role: GlRoleKey): SeedSelector => ({ role });
++
++export const NFRS_SME_LINES: SeedLine[] = [
++  // ---------------------------------------------------------------- Profit & Loss (selected-period movement)
++  { st: "PL", code: "PL.REV", label: "Revenue from Operations", kind: "MAPPED", nature: "CREDIT", types: R, note: "21", drill: "SUBGROUP",
++    map: [s("AG005/AS001"), s("AG005/AS002"), g("AG005")] },
++  { st: "PL", code: "PL.COGS", label: "Cost of Goods Sold", kind: "COMPUTED", note: "23", showZero: false,
++    terms: [[1, "PL.COGS.OPEN"], [1, "PL.COGS.PUR"], [1, "PL.COGS.DIR"], [-1, "PL.COGS.CLOSE"]] },
++  { st: "PL", code: "PL.COGS.OPEN", parent: "PL.COGS", label: "Opening Stock", kind: "MAPPED", nature: "DEBIT", types: E, map: [r("OPENING_STOCK_PL")] },
++  { st: "PL", code: "PL.COGS.PUR", parent: "PL.COGS", label: "Net Purchases", kind: "MAPPED", nature: "DEBIT", types: E, drill: "SUBGROUP",
++    map: [s("AG007/AS001"), s("AG007/AS002")] },
++  { st: "PL", code: "PL.COGS.DIR", parent: "PL.COGS", label: "Direct Costs", kind: "MAPPED", nature: "DEBIT", types: E, drill: "SUBGROUP",
++    map: [s("AG007/AS003"), s("AG007/AS004"), s("AG007/AS005"), g("AG007")] },
++  { st: "PL", code: "PL.COGS.CLOSE", parent: "PL.COGS", label: "Less: Closing Stock", kind: "MAPPED", nature: "CREDIT", types: R, map: [r("CLOSING_STOCK_PL")] },
++  { st: "PL", code: "PL.GP", label: "Gross Profit", kind: "COMPUTED", role: "GROSS_PROFIT", showZero: true, terms: [[1, "PL.REV"], [-1, "PL.COGS"]] },
++  { st: "PL", code: "PL.OI", label: "Other Income", kind: "MAPPED", nature: "CREDIT", types: R, note: "22", drill: "SUBGROUP", map: [g("AG006")] },
++  { st: "PL", code: "PL.EMP", label: "Employee Cost", kind: "MAPPED", nature: "DEBIT", types: E, note: "24", drill: "LEDGER", map: [s("AG008/AS002")] },
++  { st: "PL", code: "PL.FIN", label: "Finance Cost", kind: "MAPPED", nature: "DEBIT", types: E, note: "27", drill: "LEDGER", map: [s("AG008/AS008")] },
++  { st: "PL", code: "PL.DEP", label: "Depreciation & Amortization", kind: "MAPPED", nature: "DEBIT", types: E, map: [s("AG008/AS006")] },
++  { st: "PL", code: "PL.ADM", label: "Administrative & Operating Expenses", kind: "MAPPED", nature: "DEBIT", types: E, note: "26", drill: "SUBGROUP", map: [g("AG008")] },
++  { st: "PL", code: "PL.PBT", label: "Profit / (Loss) before Tax", kind: "COMPUTED", showZero: true,
++    terms: [[1, "PL.GP"], [1, "PL.OI"], [-1, "PL.EMP"], [-1, "PL.FIN"], [-1, "PL.DEP"], [-1, "PL.ADM"]] },
++  { st: "PL", code: "PL.PAT", label: "Profit / (Loss) for the Year", kind: "COMPUTED", role: "PROFIT_FOR_PERIOD", showZero: true, terms: [[1, "PL.PBT"]] },
++
++  // ---------------------------------------------------------------- Statement of Financial Position (closing balance)
++  { st: "BS", code: "BS.NCA", label: "Non-Current Assets", kind: "COMPUTED", role: "TOTAL_NONCURRENT_ASSETS", showZero: true,
++    terms: [[1, "BS.NCA.PPE"], [1, "BS.NCA.INT"], [1, "BS.NCA.INV"], [1, "BS.NCA.OTH"]] },
++  { st: "BS", code: "BS.NCA.PPE", parent: "BS.NCA", label: "Property, Plant & Equipment", kind: "MAPPED", nature: "DEBIT", types: A, note: "4", drill: "SUBGROUP", map: [g("AG002")] },
++  { st: "BS", code: "BS.NCA.INT", parent: "BS.NCA", label: "Intangible Assets", kind: "MAPPED", nature: "DEBIT", types: A, note: "5", map: [s("AG013/AS003")] },
++  { st: "BS", code: "BS.NCA.INV", parent: "BS.NCA", label: "Long-term Investments", kind: "MAPPED", nature: "DEBIT", types: A, map: [s("AG013/AS001")] },
++  { st: "BS", code: "BS.NCA.OTH", parent: "BS.NCA", label: "Other Non-Current Assets", kind: "MAPPED", nature: "DEBIT", types: A, note: "8.1", drill: "SUBGROUP", map: [g("AG013")] },
++  { st: "BS", code: "BS.CA", label: "Current Assets", kind: "COMPUTED", role: "TOTAL_CURRENT_ASSETS", showZero: true,
++    terms: [[1, "BS.CA.INV"], [1, "BS.CA.REC"], [1, "BS.CA.CASH"], [1, "BS.CA.PRE"], [1, "BS.CA.OTH"]] },
++  { st: "BS", code: "BS.CA.INV", parent: "BS.CA", label: "Inventories", kind: "MAPPED", nature: "DEBIT", types: A, note: "9", map: [r("CLOSING_STOCK_BS"), s("AG001/AS003")] },
++  { st: "BS", code: "BS.CA.REC", parent: "BS.CA", label: "Trade Receivables", kind: "MAPPED", nature: "DEBIT", types: A, note: "11", drill: "LEDGER", map: [s("AG001/AS004")] },
++  { st: "BS", code: "BS.CA.CASH", parent: "BS.CA", label: "Cash and Cash Equivalents", kind: "MAPPED", nature: "DEBIT", types: A, role: "CASH_AND_EQUIVALENTS", note: "10", drill: "LEDGER",
++    map: [{ flag: "IS_CASH_OR_BANK" }, s("AG001/AS001"), s("AG001/AS002")] },
++  { st: "BS", code: "BS.CA.PRE", parent: "BS.CA", label: "Prepayments", kind: "MAPPED", nature: "DEBIT", types: A, note: "8.2", map: [s("AG001/AS009")] },
++  { st: "BS", code: "BS.CA.OTH", parent: "BS.CA", label: "Other Current Assets", kind: "MAPPED", nature: "DEBIT", types: A, note: "8.3", drill: "SUBGROUP", map: [g("AG001"), g("AG012")] },
++  { st: "BS", code: "BS.TA", label: "Total Assets", kind: "COMPUTED", role: "TOTAL_ASSETS", showZero: true, terms: [[1, "BS.NCA"], [1, "BS.CA"]] },
++
++  { st: "BS", code: "BS.EQ", label: "Equity", kind: "COMPUTED", role: "TOTAL_EQUITY", showZero: true, terms: [[1, "BS.EQ.CAP"], [1, "BS.EQ.RES"]] },
++  { st: "BS", code: "BS.EQ.CAP", parent: "BS.EQ", label: "Share / Owner's Capital", kind: "MAPPED", nature: "CREDIT", types: Q, note: "12", drill: "SUBGROUP", map: [g("AG004")] },
++  // Drawings are a debit inside equity; the GL Setup Profit & Loss ledger carries the year's result (the report folds it in), so all three net here.
++  { st: "BS", code: "BS.EQ.RES", parent: "BS.EQ", label: "Reserves & Surplus", kind: "MAPPED", nature: "CREDIT", types: Q, note: "14", drill: "SUBGROUP",
++    map: [g("AG011"), s("AG004/AS005"), s("AG004/AS002"), r("PROFIT_AND_LOSS")] },
++  { st: "BS", code: "BS.NCL", label: "Non-Current Liabilities", kind: "COMPUTED", role: "TOTAL_NONCURRENT_LIABILITIES", showZero: true,
++    terms: [[1, "BS.NCL.LTB"], [1, "BS.NCL.LEA"], [1, "BS.NCL.OTH"]] },
++  { st: "BS", code: "BS.NCL.LTB", parent: "BS.NCL", label: "Long-term Borrowings", kind: "MAPPED", nature: "CREDIT", types: L, note: "15", drill: "LEDGER",
++    map: [s("AG009/AS001"), s("AG009/AS002"), s("AG009/AS003")] },
++  { st: "BS", code: "BS.NCL.LEA", parent: "BS.NCL", label: "Lease Liabilities", kind: "MAPPED", nature: "CREDIT", types: L, note: "16.1", map: [s("AG009/AS004")] },
++  { st: "BS", code: "BS.NCL.OTH", parent: "BS.NCL", label: "Other Non-Current Liabilities", kind: "MAPPED", nature: "CREDIT", types: L, note: "17", drill: "SUBGROUP", map: [g("AG009")] },
++  { st: "BS", code: "BS.CL", label: "Current Liabilities", kind: "COMPUTED", role: "TOTAL_CURRENT_LIABILITIES", showZero: true,
++    terms: [[1, "BS.CL.TP"], [1, "BS.CL.STB"], [1, "BS.CL.PRO"], [1, "BS.CL.OTH"]] },
++  { st: "BS", code: "BS.CL.TP", parent: "BS.CL", label: "Trade Payables", kind: "MAPPED", nature: "CREDIT", types: L, note: "18", drill: "LEDGER", map: [s("AG003/AS001")] },
++  { st: "BS", code: "BS.CL.STB", parent: "BS.CL", label: "Short-term Borrowings", kind: "MAPPED", nature: "CREDIT", types: L, note: "19", map: [s("AG003/AS005")] },
++  { st: "BS", code: "BS.CL.PRO", parent: "BS.CL", label: "Provisions", kind: "MAPPED", nature: "CREDIT", types: L, drill: "SUBGROUP", map: [g("AG010")] },
++  { st: "BS", code: "BS.CL.OTH", parent: "BS.CL", label: "Other Current Liabilities", kind: "MAPPED", nature: "CREDIT", types: L, note: "20", drill: "SUBGROUP", map: [g("AG003")] },
++  { st: "BS", code: "BS.TEL", label: "Total Equity and Liabilities", kind: "COMPUTED", role: "TOTAL_EQUITY_AND_LIABILITIES", showZero: true,
++    terms: [[1, "BS.EQ"], [1, "BS.NCL"], [1, "BS.CL"]] },
++];
++
++/**
++ * Turn the declarative lines into a template definition. `resolve` maps a code selector to this company's real IDs, or null when the
++ * company's chart has no such group/subgroup (a new company starts with a small chart); such selectors are simply left out.
++ */
++export function buildNfrsSmeDefinition(resolve: (selector: SeedSelector) => SeedTarget | null): TemplateDefinition {
++  const def: TemplateDefinition = { lines: [], formulas: [], mappings: [] };
++  const order = { PL: 0, BS: 0 };
++  for (const line of NFRS_SME_LINES) {
++    const sortOrder = (order[line.st] += 10);
++    def.lines.push({
++      statement: line.st, code: line.code, label: line.label, parentCode: line.parent ?? null, sortOrder, lineType: line.kind,
++      nature: line.kind === "MAPPED" ? line.nature ?? null : null, role: line.role ?? null,
++      allowedTypes: line.kind === "MAPPED" ? line.types ?? [] : [], noteNo: line.note ?? null,
++      drillDepth: line.drill ?? "NONE", showWhenZero: line.showZero ?? false,
++    });
++    (line.terms ?? []).forEach(([sign, termCode], i) => def.formulas.push({ statement: line.st, lineCode: line.code, termCode, sign, sortOrder: (i + 1) * 10 }));
++    (line.map ?? []).forEach((selector, i) => {
++      const target = resolve(selector);
++      if (target) def.mappings.push({ statement: line.st, lineCode: line.code, sortOrder: (i + 1) * 10, ...target });
++    });
++  }
++  return def;
++}
+diff --git a/server/services/companyDefaults.ts b/server/services/companyDefaults.ts
+index 25996c5..ac72243 100644
+--- a/server/services/companyDefaults.ts
++++ b/server/services/companyDefaults.ts
+@@ -20,13 +20,173 @@ const MANDATORY_CODES: Record<string, string> = {
+   GL020: "GL007", GL021: "GL008", GL051: "GL009", GL040: "GL010", GL041: "GL011", GL050: "GL012",
+ };
+ // The code a catalogue entry gets in a company of this scope.
+-const codeIn = (scope: ChartScope, key: string) => {
++export const codeIn = (scope: ChartScope, key: string) => {
+   if (scope === "FULL") return key.split("/").pop()!;
+   const code = MANDATORY_CODES[key];
+   if (!code) throw new Error(`No new-company code is set for ${key}.`);
+   return code;
+ };
+ 
++// The demo chart-of-accounts catalogue (pure data). Exported so other seeds and tests can resolve groups/subgroups/ledgers by catalogue code.
++export type LedgerCatalogueRow = [string, string, string, string, "DEBIT" | "CREDIT", Partial<{ isCashOrBank: boolean; postsToCashBook: boolean; requiresSubLedger: boolean }>];
++export const GROUP_CATALOGUE = [
++  ["AG001", "Current Assets", "ASSET"],
++  ["AG002", "Fixed Assets", "ASSET"],
++  ["AG003", "Current Liabilities", "LIABILITY"],
++  ["AG004", "Capital", "EQUITY"],
++  ["AG005", "Direct Income", "REVENUE"],
++  ["AG006", "Indirect Income", "REVENUE"],
++  ["AG007", "Direct Expenses", "EXPENSE"],
++  ["AG008", "Indirect Expenses", "EXPENSE"],
++  ["AG009", "Non-current Liabilities", "LIABILITY"],
++  ["AG010", "Provisions", "LIABILITY"],
++  ["AG011", "Reserves & Surplus", "EQUITY"],
++  ["AG012", "Other Assets", "ASSET"],
++  ["AG013", "Non-current Assets", "ASSET"],
++] as const;
++
++export const SUBGROUP_CATALOGUE = [
++  // Current assets
++  ["AG001", "AS001", "Cash-in-Hand"],
++  ["AG001", "AS002", "Bank Accounts"],
++  ["AG001", "AS003", "Stock-in-Hand"],
++  ["AG001", "AS004", "Sundry Debtors"],
++  ["AG001", "AS005", "Duties & Taxes"],
++  ["AG001", "AS006", "Loans & Advances (Asset)"],
++  ["AG001", "AS007", "Supplier Advances"],
++  ["AG001", "AS008", "Staff Advances"],
++  ["AG001", "AS009", "Prepaid Expenses"],
++  ["AG001", "AS010", "Short-term Security Deposits"],
++  ["AG001", "AS011", "Other Receivables"],
++  ["AG001", "AS012", "Cash Equivalents & Short-term Investments"],
++  // Fixed assets
++  ["AG002", "AS001", "Land & Buildings"],
++  ["AG002", "AS002", "Plant & Machinery"],
++  ["AG002", "AS003", "Furniture & Fixtures"],
++  ["AG002", "AS004", "Vehicles"],
++  ["AG002", "AS005", "Computers & Office Equipment"],
++  ["AG002", "AS006", "Accumulated Depreciation"],
++  ["AG002", "AS007", "Construction in Progress"],
++  // Current liabilities
++  ["AG003", "AS001", "Sundry Creditors"],
++  ["AG003", "AS002", "Duties & Taxes Payable"],
++  ["AG003", "AS003", "Outstanding Expenses"],
++  ["AG003", "AS004", "Customer Advances"],
++  ["AG003", "AS005", "Short-term Borrowings"],
++  ["AG003", "AS006", "Tax and Statutory Payables"],
++  ["AG003", "AS007", "Deferred Revenue"],
++  // Equity
++  ["AG004", "AS001", "Owner's Capital"],
++  ["AG004", "AS002", "Drawings"],
++  ["AG004", "AS003", "Partners' Capital"],
++  ["AG004", "AS004", "Share Capital"],
++  ["AG004", "AS005", "Retained Earnings"],
++  // Income
++  ["AG005", "AS001", "Sales Accounts"],
++  ["AG005", "AS002", "Sales Returns"],
++  ["AG006", "AS001", "Interest Received"],
++  ["AG006", "AS002", "Discount Received"],
++  ["AG006", "AS003", "Commission Received"],
++  ["AG006", "AS004", "Rent Received"],
++  ["AG006", "AS005", "Other Operating Income"],
++  // Expenses
++  ["AG007", "AS001", "Purchase Accounts"],
++  ["AG007", "AS002", "Purchase Returns"],
++  ["AG007", "AS003", "Direct Wages"],
++  ["AG007", "AS004", "Freight Inward"],
++  ["AG007", "AS005", "Factory / Production Overheads"],
++  ["AG008", "AS001", "Administrative Expenses"],
++  ["AG008", "AS002", "Salaries & Wages"],
++  ["AG008", "AS003", "Rent & Utilities"],
++  ["AG008", "AS004", "Bank Charges"],
++  ["AG008", "AS005", "Repairs & Maintenance"],
++  ["AG008", "AS006", "Depreciation"],
++  ["AG008", "AS007", "Selling & Distribution Expenses"],
++  ["AG008", "AS008", "Finance Costs"],
++  ["AG008", "AS009", "Professional & Compliance Expenses"],
++  // Non-current liabilities
++  ["AG009", "AS001", "Long-term Loans"],
++  ["AG009", "AS002", "Secured Loans"],
++  ["AG009", "AS003", "Unsecured Loans"],
++  ["AG009", "AS004", "Lease Liabilities"],
++  // Provisions and reserves
++  ["AG010", "AS001", "Provision for Income Tax"],
++  ["AG010", "AS002", "Employee Benefit Provisions"],
++  ["AG010", "AS003", "Other Provisions"],
++  ["AG011", "AS001", "General Reserve"],
++  ["AG011", "AS002", "Retained Earnings"],
++  // Other / non-current assets
++  ["AG012", "AS001", "Other Current Assets"],
++  ["AG012", "AS002", "Deposits & Margin Money"],
++  ["AG013", "AS001", "Long-term Investments"],
++  ["AG013", "AS002", "Long-term Security Deposits"],
++  ["AG013", "AS003", "Intangible Assets"],
++  ["AG013", "AS004", "Long-term Deposits"],
++] as const;
++
++export const LEDGER_CATALOGUE: LedgerCatalogueRow[] = [
++  // Current assets and control accounts
++  ["GL001", "Cash in Hand", "AG001", "AS001", "DEBIT", { isCashOrBank: true, postsToCashBook: true }],
++  ["GL002", "Bank Account", "AG001", "AS002", "DEBIT", { isCashOrBank: true }],
++  ["GL003", "Stock in Hand", "AG001", "AS003", "DEBIT", {}],
++  ["GL004", "Accounts Receivable - Control", "AG001", "AS004", "DEBIT", {}],
++  ["GL005", "Supplier Advances", "AG001", "AS007", "DEBIT", {}],
++  ["GL006", "Prepaid Expenses", "AG001", "AS009", "DEBIT", {}],
++  ["GL007", "Other Receivables", "AG001", "AS011", "DEBIT", {}],
++  ["GL008", "Short-term Investments", "AG001", "AS012", "DEBIT", {}],
++  // Fixed assets and contra asset
++  ["GL060", "Vehicles", "AG002", "AS004", "DEBIT", {}],
++  ["GL061", "Accumulated Depreciation - Vehicles", "AG002", "AS006", "CREDIT", {}],
++  ["GL063", "Land & Buildings", "AG002", "AS001", "DEBIT", {}],
++  ["GL064", "Plant & Machinery", "AG002", "AS002", "DEBIT", {}],
++  ["GL065", "Furniture & Fixtures", "AG002", "AS003", "DEBIT", {}],
++  ["GL066", "Computers & Office Equipment", "AG002", "AS005", "DEBIT", {}],
++  ["GL067", "Construction in Progress", "AG002", "AS007", "DEBIT", {}],
++  // Current and non-current liabilities
++  ["GL011", "Accounts Payable - Control", "AG003", "AS001", "CREDIT", {}],
++  ["GL012", "Outstanding Expenses", "AG003", "AS003", "CREDIT", {}],
++  ["GL013", "Customer Advances", "AG003", "AS004", "CREDIT", {}],
++  ["GL014", "Short-term Borrowings", "AG003", "AS005", "CREDIT", {}],
++  ["GL015", "Long-term Loans", "AG009", "AS001", "CREDIT", {}],
++  ["GL016", "Provision for Income Tax", "AG010", "AS001", "CREDIT", {}],
++  // Equity
++  ["GL010", "Owner's Capital", "AG004", "AS001", "CREDIT", {}],
++  ["GL017", "Drawings", "AG004", "AS002", "DEBIT", {}],
++  ["GL018", "Retained Earnings", "AG004", "AS005", "CREDIT", {}],
++  ["GL019", "Profit & Loss Account", "AG004", "AS005", "CREDIT", {}], // year-end close clears the result here (GL Setup: PROFIT_AND_LOSS)
++  // Trading and income
++  ["GL020", "Sales", "AG005", "AS001", "CREDIT", {}],
++  ["GL021", "Sales Returns", "AG005", "AS002", "DEBIT", {}],
++  ["GL022", "Interest Received", "AG006", "AS001", "CREDIT", {}],
++  ["GL023", "Discount Received", "AG006", "AS002", "CREDIT", {}],
++  ["GL024", "Commission Received", "AG006", "AS003", "CREDIT", {}],
++  ["GL025", "Other Operating Income", "AG006", "AS005", "CREDIT", {}],
++  // Direct and indirect expenses
++  ["GL040", "Purchases", "AG007", "AS001", "DEBIT", {}],
++  ["GL041", "Purchase Returns", "AG007", "AS002", "CREDIT", {}],
++  ["GL042", "Direct Wages", "AG007", "AS003", "DEBIT", {}],
++  ["GL043", "Freight Inward", "AG007", "AS004", "DEBIT", {}],
++  ["GL044", "Factory Overheads", "AG007", "AS005", "DEBIT", {}],
++  ["GL030", "Rent Expense", "AG008", "AS003", "DEBIT", {}],
++  ["GL031", "Salary Expense", "AG008", "AS002", "DEBIT", {}],
++  ["GL032", "Other Expenses", "AG008", "AS001", "DEBIT", {}],
++  ["GL033", "Bank Charges", "AG008", "AS004", "DEBIT", {}],
++  ["GL034", "Repairs & Maintenance", "AG008", "AS005", "DEBIT", {}],
++  ["GL035", "Selling & Distribution Expense", "AG008", "AS007", "DEBIT", {}],
++  ["GL036", "Interest Expense", "AG008", "AS008", "DEBIT", {}],
++  ["GL037", "Professional & Compliance Expense", "AG008", "AS009", "DEBIT", {}],
++  ["GL062", "Depreciation Expense", "AG008", "AS006", "DEBIT", {}],
++  // Stock-flow and tax ledgers used by product, term and GL setup defaults
++  ["GL050", "Opening Stock", "AG007", "AS001", "DEBIT", {}],
++  ["GL051", "Closing Stock (P&L)", "AG005", "AS001", "CREDIT", {}],
++  ["GL070", "VAT Input (Receivable)", "AG001", "AS005", "DEBIT", {}],
++  ["GL071", "VAT Output (Payable)", "AG003", "AS006", "CREDIT", {}],
++  ["GL072", "Import VAT Input (Receivable)", "AG001", "AS005", "DEBIT", {}],
++  ["GL073", "Customs Duty", "AG007", "AS004", "DEBIT", {}],
++  ["GL074", "Excise Duty", "AG007", "AS004", "DEBIT", {}],
++];
++
++
+ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: ChartScope = "FULL") {
+   // Chart of Accounts: ensure each group/subgroup independently on every run.
+   // Codes are stable identifiers; descriptions/types are corrected in place.
+@@ -69,21 +229,6 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
+     }).returning())[0];
+   };
+ 
+-  const groupDefinitions = [
+-    ["AG001", "Current Assets", "ASSET"],
+-    ["AG002", "Fixed Assets", "ASSET"],
+-    ["AG003", "Current Liabilities", "LIABILITY"],
+-    ["AG004", "Capital", "EQUITY"],
+-    ["AG005", "Direct Income", "REVENUE"],
+-    ["AG006", "Indirect Income", "REVENUE"],
+-    ["AG007", "Direct Expenses", "EXPENSE"],
+-    ["AG008", "Indirect Expenses", "EXPENSE"],
+-    ["AG009", "Non-current Liabilities", "LIABILITY"],
+-    ["AG010", "Provisions", "LIABILITY"],
+-    ["AG011", "Reserves & Surplus", "EQUITY"],
+-    ["AG012", "Other Assets", "ASSET"],
+-    ["AG013", "Non-current Assets", "ASSET"],
+-  ] as const;
+ 
+   const mandatoryCodes = new Set<string>(Object.values(DEFAULT_GL_SETUP));
+   const wanted = (code: string) => scope === "FULL" || mandatoryCodes.has(code);
+@@ -91,7 +236,7 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
+   const usedGroups = new Set<string>();
+ 
+   const createGroups = async () => {
+-  for (const [code, description, type] of groupDefinitions) {
++  for (const [code, description, type] of GROUP_CATALOGUE) {
+     if (scope === "MANDATORY" && !usedGroups.has(code)) continue;
+     await ensureGroup(codeIn(scope, code), description, type);
+   }
+@@ -138,87 +283,9 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
+     }).returning())[0];
+   };
+ 
+-  const subgroupDefinitions = [
+-    // Current assets
+-    ["AG001", "AS001", "Cash-in-Hand"],
+-    ["AG001", "AS002", "Bank Accounts"],
+-    ["AG001", "AS003", "Stock-in-Hand"],
+-    ["AG001", "AS004", "Sundry Debtors"],
+-    ["AG001", "AS005", "Duties & Taxes"],
+-    ["AG001", "AS006", "Loans & Advances (Asset)"],
+-    ["AG001", "AS007", "Supplier Advances"],
+-    ["AG001", "AS008", "Staff Advances"],
+-    ["AG001", "AS009", "Prepaid Expenses"],
+-    ["AG001", "AS010", "Short-term Security Deposits"],
+-    ["AG001", "AS011", "Other Receivables"],
+-    ["AG001", "AS012", "Cash Equivalents & Short-term Investments"],
+-    // Fixed assets
+-    ["AG002", "AS001", "Land & Buildings"],
+-    ["AG002", "AS002", "Plant & Machinery"],
+-    ["AG002", "AS003", "Furniture & Fixtures"],
+-    ["AG002", "AS004", "Vehicles"],
+-    ["AG002", "AS005", "Computers & Office Equipment"],
+-    ["AG002", "AS006", "Accumulated Depreciation"],
+-    ["AG002", "AS007", "Construction in Progress"],
+-    // Current liabilities
+-    ["AG003", "AS001", "Sundry Creditors"],
+-    ["AG003", "AS002", "Duties & Taxes Payable"],
+-    ["AG003", "AS003", "Outstanding Expenses"],
+-    ["AG003", "AS004", "Customer Advances"],
+-    ["AG003", "AS005", "Short-term Borrowings"],
+-    ["AG003", "AS006", "Tax and Statutory Payables"],
+-    ["AG003", "AS007", "Deferred Revenue"],
+-    // Equity
+-    ["AG004", "AS001", "Owner's Capital"],
+-    ["AG004", "AS002", "Drawings"],
+-    ["AG004", "AS003", "Partners' Capital"],
+-    ["AG004", "AS004", "Share Capital"],
+-    ["AG004", "AS005", "Retained Earnings"],
+-    // Income
+-    ["AG005", "AS001", "Sales Accounts"],
+-    ["AG005", "AS002", "Sales Returns"],
+-    ["AG006", "AS001", "Interest Received"],
+-    ["AG006", "AS002", "Discount Received"],
+-    ["AG006", "AS003", "Commission Received"],
+-    ["AG006", "AS004", "Rent Received"],
+-    ["AG006", "AS005", "Other Operating Income"],
+-    // Expenses
+-    ["AG007", "AS001", "Purchase Accounts"],
+-    ["AG007", "AS002", "Purchase Returns"],
+-    ["AG007", "AS003", "Direct Wages"],
+-    ["AG007", "AS004", "Freight Inward"],
+-    ["AG007", "AS005", "Factory / Production Overheads"],
+-    ["AG008", "AS001", "Administrative Expenses"],
+-    ["AG008", "AS002", "Salaries & Wages"],
+-    ["AG008", "AS003", "Rent & Utilities"],
+-    ["AG008", "AS004", "Bank Charges"],
+-    ["AG008", "AS005", "Repairs & Maintenance"],
+-    ["AG008", "AS006", "Depreciation"],
+-    ["AG008", "AS007", "Selling & Distribution Expenses"],
+-    ["AG008", "AS008", "Finance Costs"],
+-    ["AG008", "AS009", "Professional & Compliance Expenses"],
+-    // Non-current liabilities
+-    ["AG009", "AS001", "Long-term Loans"],
+-    ["AG009", "AS002", "Secured Loans"],
+-    ["AG009", "AS003", "Unsecured Loans"],
+-    ["AG009", "AS004", "Lease Liabilities"],
+-    // Provisions and reserves
+-    ["AG010", "AS001", "Provision for Income Tax"],
+-    ["AG010", "AS002", "Employee Benefit Provisions"],
+-    ["AG010", "AS003", "Other Provisions"],
+-    ["AG011", "AS001", "General Reserve"],
+-    ["AG011", "AS002", "Retained Earnings"],
+-    // Other / non-current assets
+-    ["AG012", "AS001", "Other Current Assets"],
+-    ["AG012", "AS002", "Deposits & Margin Money"],
+-    ["AG013", "AS001", "Long-term Investments"],
+-    ["AG013", "AS002", "Long-term Security Deposits"],
+-    ["AG013", "AS003", "Intangible Assets"],
+-    ["AG013", "AS004", "Long-term Deposits"],
+-  ] as const;
+ 
+   const createSubGroups = async () => {
+-    for (const [groupCode, subCode, description] of subgroupDefinitions) {
++    for (const [groupCode, subCode, description] of SUBGROUP_CATALOGUE) {
+       if (scope === "MANDATORY" && !usedGroups.has(`${groupCode}/${subCode}`)) continue;
+       await ensureSub(codeIn(scope, groupCode), codeIn(scope, `${groupCode}/${subCode}`), description);
+     }
+@@ -242,68 +309,7 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
+     }).returning())[0];
+   };
+ 
+-  const ledgerDefinitions: [string, string, string, string, "DEBIT" | "CREDIT", Partial<{ isCashOrBank: boolean; postsToCashBook: boolean; requiresSubLedger: boolean }>][] = [
+-    // Current assets and control accounts
+-    ["GL001", "Cash in Hand", "AG001", "AS001", "DEBIT", { isCashOrBank: true, postsToCashBook: true }],
+-    ["GL002", "Bank Account", "AG001", "AS002", "DEBIT", { isCashOrBank: true }],
+-    ["GL003", "Stock in Hand", "AG001", "AS003", "DEBIT", {}],
+-    ["GL004", "Accounts Receivable - Control", "AG001", "AS004", "DEBIT", {}],
+-    ["GL005", "Supplier Advances", "AG001", "AS007", "DEBIT", {}],
+-    ["GL006", "Prepaid Expenses", "AG001", "AS009", "DEBIT", {}],
+-    ["GL007", "Other Receivables", "AG001", "AS011", "DEBIT", {}],
+-    ["GL008", "Short-term Investments", "AG001", "AS012", "DEBIT", {}],
+-    // Fixed assets and contra asset
+-    ["GL060", "Vehicles", "AG002", "AS004", "DEBIT", {}],
+-    ["GL061", "Accumulated Depreciation - Vehicles", "AG002", "AS006", "CREDIT", {}],
+-    ["GL063", "Land & Buildings", "AG002", "AS001", "DEBIT", {}],
+-    ["GL064", "Plant & Machinery", "AG002", "AS002", "DEBIT", {}],
+-    ["GL065", "Furniture & Fixtures", "AG002", "AS003", "DEBIT", {}],
+-    ["GL066", "Computers & Office Equipment", "AG002", "AS005", "DEBIT", {}],
+-    ["GL067", "Construction in Progress", "AG002", "AS007", "DEBIT", {}],
+-    // Current and non-current liabilities
+-    ["GL011", "Accounts Payable - Control", "AG003", "AS001", "CREDIT", {}],
+-    ["GL012", "Outstanding Expenses", "AG003", "AS003", "CREDIT", {}],
+-    ["GL013", "Customer Advances", "AG003", "AS004", "CREDIT", {}],
+-    ["GL014", "Short-term Borrowings", "AG003", "AS005", "CREDIT", {}],
+-    ["GL015", "Long-term Loans", "AG009", "AS001", "CREDIT", {}],
+-    ["GL016", "Provision for Income Tax", "AG010", "AS001", "CREDIT", {}],
+-    // Equity
+-    ["GL010", "Owner's Capital", "AG004", "AS001", "CREDIT", {}],
+-    ["GL017", "Drawings", "AG004", "AS002", "DEBIT", {}],
+-    ["GL018", "Retained Earnings", "AG004", "AS005", "CREDIT", {}],
+-    ["GL019", "Profit & Loss Account", "AG004", "AS005", "CREDIT", {}], // year-end close clears the result here (GL Setup: PROFIT_AND_LOSS)
+-    // Trading and income
+-    ["GL020", "Sales", "AG005", "AS001", "CREDIT", {}],
+-    ["GL021", "Sales Returns", "AG005", "AS002", "DEBIT", {}],
+-    ["GL022", "Interest Received", "AG006", "AS001", "CREDIT", {}],
+-    ["GL023", "Discount Received", "AG006", "AS002", "CREDIT", {}],
+-    ["GL024", "Commission Received", "AG006", "AS003", "CREDIT", {}],
+-    ["GL025", "Other Operating Income", "AG006", "AS005", "CREDIT", {}],
+-    // Direct and indirect expenses
+-    ["GL040", "Purchases", "AG007", "AS001", "DEBIT", {}],
+-    ["GL041", "Purchase Returns", "AG007", "AS002", "CREDIT", {}],
+-    ["GL042", "Direct Wages", "AG007", "AS003", "DEBIT", {}],
+-    ["GL043", "Freight Inward", "AG007", "AS004", "DEBIT", {}],
+-    ["GL044", "Factory Overheads", "AG007", "AS005", "DEBIT", {}],
+-    ["GL030", "Rent Expense", "AG008", "AS003", "DEBIT", {}],
+-    ["GL031", "Salary Expense", "AG008", "AS002", "DEBIT", {}],
+-    ["GL032", "Other Expenses", "AG008", "AS001", "DEBIT", {}],
+-    ["GL033", "Bank Charges", "AG008", "AS004", "DEBIT", {}],
+-    ["GL034", "Repairs & Maintenance", "AG008", "AS005", "DEBIT", {}],
+-    ["GL035", "Selling & Distribution Expense", "AG008", "AS007", "DEBIT", {}],
+-    ["GL036", "Interest Expense", "AG008", "AS008", "DEBIT", {}],
+-    ["GL037", "Professional & Compliance Expense", "AG008", "AS009", "DEBIT", {}],
+-    ["GL062", "Depreciation Expense", "AG008", "AS006", "DEBIT", {}],
+-    // Stock-flow and tax ledgers used by product, term and GL setup defaults
+-    ["GL050", "Opening Stock", "AG007", "AS001", "DEBIT", {}],
+-    ["GL051", "Closing Stock (P&L)", "AG005", "AS001", "CREDIT", {}],
+-    ["GL070", "VAT Input (Receivable)", "AG001", "AS005", "DEBIT", {}],
+-    ["GL071", "VAT Output (Payable)", "AG003", "AS006", "CREDIT", {}],
+-    ["GL072", "Import VAT Input (Receivable)", "AG001", "AS005", "DEBIT", {}],
+-    ["GL073", "Customs Duty", "AG007", "AS004", "DEBIT", {}],
+-    ["GL074", "Excise Duty", "AG007", "AS004", "DEBIT", {}],
+-  ];
+-  const ledgers = ledgerDefinitions.filter(([code]) => wanted(code));
++  const ledgers = LEDGER_CATALOGUE.filter(([code]) => wanted(code));
+   for (const [, , groupCode, subCode] of ledgers) usedGroups.add(groupCode).add(`${groupCode}/${subCode}`);
+   await createGroups();
+   await createSubGroups();
+@@ -371,6 +377,8 @@ export async function seedDefaultTerms(tx: Tx, companyId: number) {
+ export async function seedCompanyDefaults(tx: Tx, companyId: number, scope: ChartScope = "FULL") {
+   await seedChartOfAccounts(tx, companyId, scope);
+   await seedGlSetup(tx, companyId, scope);
++  // Loaded on demand: the template service pulls in the report stack, which must not load with this module.
++  await (await import("./statementTemplateSeed")).seedNfrsStatementTemplate(tx, companyId, scope);
+   // The demo seed (FULL) has its own, richer set of terms.
+   if (scope === "MANDATORY") await seedDefaultTerms(tx, companyId);
+ }
+diff --git a/server/services/statementTemplateSeed.ts b/server/services/statementTemplateSeed.ts
+new file mode 100644
+index 0000000..9d3fc46
+--- /dev/null
++++ b/server/services/statementTemplateSeed.ts
+@@ -0,0 +1,55 @@
++import { and, eq, sql } from "drizzle-orm";
++import * as S from "../db/schema";
++import { buildNfrsSmeDefinition, NFRS_SME_TEMPLATE_DESCRIPTION, NFRS_SME_TEMPLATE_NAME, type SeedSelector, type SeedTarget } from "../db/seeds/fs.seed";
++import { codeIn, type ChartScope } from "./companyDefaults";
++import type { Tx } from "./purchase/common";
++import { writeDefinition } from "./statementTemplates";
++
++// Resolves fs.seed's catalogue codes to this company's group/subgroup IDs. A catalogue entry the company does not have
++// (a new company starts with a small chart) resolves to null and is left out of the template.
++export async function resolverFor(tx: Tx, companyId: number, scope: ChartScope) {
++  const groups = await tx.select({ id: S.accountGroup.id, code: S.accountGroup.code }).from(S.accountGroup).where(eq(S.accountGroup.companyId, companyId));
++  const subs = await tx.select({ id: S.accountSubGroup.id, code: S.accountSubGroup.code, groupId: S.accountSubGroup.accountGroupId })
++    .from(S.accountSubGroup).innerJoin(S.accountGroup, eq(S.accountSubGroup.accountGroupId, S.accountGroup.id)).where(eq(S.accountGroup.companyId, companyId));
++  const groupByCode = new Map(groups.map((g) => [g.code, g.id]));
++  const subByKey = new Map(subs.map((x) => [`${x.groupId}/${x.code}`, x.id]));
++  const local = (key: string) => { try { return codeIn(scope, key); } catch { return null; } }; // no code in this scope = not in this chart
++  return (selector: SeedSelector): SeedTarget | null => {
++    if ("role" in selector) return { glSetupRole: selector.role };
++    if ("flag" in selector) return { accountFlag: selector.flag };
++    if ("group" in selector) {
++      const code = local(selector.group), id = code ? groupByCode.get(code) : undefined;
++      return id ? { accountGroupId: id } : null;
++    }
++    const [groupKey] = selector.sub.split("/");
++    const groupCode = local(groupKey), subCode = local(selector.sub);
++    const groupId = groupCode ? groupByCode.get(groupCode) : undefined;
++    const id = groupId && subCode ? subByKey.get(`${groupId}/${subCode}`) : undefined;
++    return id ? { accountSubGroupId: id } : null;
++  };
++}
++
++/**
++ * Create (or re-sync) the company's read-only system template "NFRS for SMEs". Idempotent: the system template is owned by this
++ * seed and nobody can edit it, so re-running simply rewrites it from fs.seed. It becomes the default only when the company has none.
++ * Reports never write ledger entries; this writes only StatementTemplate / Line / Formula / Mapping rows.
++ */
++export async function seedNfrsStatementTemplate(tx: Tx, companyId: number, scope: ChartScope = "FULL") {
++  const [existing] = await tx.select().from(S.statementTemplate)
++    .where(and(eq(S.statementTemplate.companyId, companyId), eq(S.statementTemplate.isSystem, true), eq(S.statementTemplate.isActive, true))).limit(1);
++  let template = existing;
++  if (!template) {
++    const [anyDefault] = await tx.select({ id: S.statementTemplate.id }).from(S.statementTemplate)
++      .where(and(eq(S.statementTemplate.companyId, companyId), eq(S.statementTemplate.isDefault, true), eq(S.statementTemplate.isActive, true))).limit(1);
++    const [taken] = await tx.select({ id: S.statementTemplate.id }).from(S.statementTemplate)
++      .where(and(eq(S.statementTemplate.companyId, companyId), sql`lower(${S.statementTemplate.name}) = lower(${NFRS_SME_TEMPLATE_NAME})`)).limit(1);
++    // A user template already called "NFRS for SMEs" keeps its name; the system one is suffixed rather than refused.
++    [template] = await tx.insert(S.statementTemplate).values({
++      companyId, name: taken ? `${NFRS_SME_TEMPLATE_NAME} (system)` : NFRS_SME_TEMPLATE_NAME, description: NFRS_SME_TEMPLATE_DESCRIPTION,
++      isSystem: true, isDefault: !anyDefault,
++    }).returning();
++  }
++  const definition = buildNfrsSmeDefinition(await resolverFor(tx, companyId, scope));
++  await writeDefinition(tx, companyId, template.id, definition);
++  return template;
++}
+diff --git a/server/services/statementTemplates.ts b/server/services/statementTemplates.ts
+index 2d2c3b6..c628a56 100644
+--- a/server/services/statementTemplates.ts
++++ b/server/services/statementTemplates.ts
+@@ -159,7 +159,7 @@ export function validateDefinition(def: TemplateDefinition) {
+     if (mapping.accountFlag && mapping.statement !== "BS" && mapping.statement !== "CFS") fail("accountFlag is valid only for BS or CFS mappings.", "mappings");
+     for (const [kind, value] of [["accountGroupId", mapping.accountGroupId], ["accountSubGroupId", mapping.accountSubGroupId], ["generalLedgerId", mapping.generalLedgerId], ["glSetupRole", mapping.glSetupRole], ["accountFlag", mapping.accountFlag], ["fallbackGeneralLedgerId", mapping.fallbackGeneralLedgerId]] as const) {
+       if (value === undefined || value === null) continue;
+-      if (kind !== "glSetupRole" && !asInt(value)) fail(`Invalid mapping target ${kind}.`, "mappings");
++      if (kind !== "glSetupRole" && kind !== "accountFlag" && !asInt(value)) fail(`Invalid mapping target ${kind}.`, "mappings"); // role and flag targets are names, not IDs
+       const targetKey = `${mapping.statement}:${kind}:${value}`;
+       if (targets.has(targetKey)) fail(`Duplicate mapping target ${kind}=${value} in ${mapping.statement}.`, "mappings");
+       targets.add(targetKey);
+@@ -199,7 +199,7 @@ async function validateTargets(tx: Tx, companyId: number, mappings: DefinitionMa
+   }
+ }
+ 
+-async function writeDefinition(tx: Tx, companyId: number, templateId: number, def: TemplateDefinition) {
++export async function writeDefinition(tx: Tx, companyId: number, templateId: number, def: TemplateDefinition) {
+   validateDefinition(def);
+   await validateTargets(tx, companyId, def.mappings);
+   await tx.delete(S.statementLineMapping).where(eq(S.statementLineMapping.templateId, templateId));
+diff --git a/src/components/statementTemplates/StatementTemplateReport.tsx b/src/components/statementTemplates/StatementTemplateReport.tsx
+index bd479e6..c80539c 100644
+--- a/src/components/statementTemplates/StatementTemplateReport.tsx
++++ b/src/components/statementTemplates/StatementTemplateReport.tsx
+@@ -59,33 +59,37 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
+     link.download = `${statement.toLowerCase()}-${fyCode}-${to}.csv`; link.click(); URL.revokeObjectURL(link.href);
+   };
+ 
+-  return <div className="space-y-3">
+-    <section className="rounded border bg-white p-3">
+-      <div className="flex flex-wrap items-end gap-3">
+-        <label className="text-xs font-medium text-slate-600">Statement<select className="fld mt-1 w-52" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select></label>
+-        <label className="text-xs font-medium text-slate-600">From<input className="fld mt-1 w-40" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
+-        <label className="text-xs font-medium text-slate-600">To<input className="fld mt-1 w-40" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
+-        <div className="mr-auto pb-1 text-xs text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</div>
+-        <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run statement"}</button>
+-        {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Refresh unmapped"}</button>}
++  const side = !!report;
++  // Layout: one compact control row, then the statement (about 78%) beside a narrow checks panel (about 22%).
++  return <div className="flex min-h-0 flex-col gap-2">
++    <section className="rounded border bg-white px-2 py-1.5">
++      <div className="flex flex-wrap items-center gap-2">
++        <select aria-label="Statement" className="fld h-8 w-44" disabled={busy || unmappedBusy} value={statement} onChange={(e) => { setStatement(e.target.value as "PL" | "BS"); setReport(null); setUnmapped([]); setError(""); }}><option value="PL">Profit &amp; Loss</option><option value="BS">Balance Sheet</option></select>
++        <label className="flex items-center gap-1 text-xs text-slate-600">From<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
++        <label className="flex items-center gap-1 text-xs text-slate-600">To<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
++        <span className="mr-auto text-[11px] text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</span>
++        <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run"}</button>
++        {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Unmapped"}</button>}
+         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
+       </div>
+-      {error && <div role="alert" className="mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
++      {error && <div role="alert" className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
+     </section>
+ 
+-    {report && <>
+-      {report.warnings.length > 0 && <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"><h3 className="font-semibold">Report warnings</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-xs">{report.warnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></section>}
+-      {report.stockOpeningMismatches?.length ? <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"><h3 className="font-semibold">Stock-opening mismatches</h3><ul className="mt-1 list-disc pl-5 text-xs">{report.stockOpeningMismatches.map((row, index) => <li key={`${index}:${row.ledger}`}>{row.ledger}: stock opening {row.stock} vs ledger opening {row.ledgerBalance}</li>)}</ul></section> : null}
+-      <section className="overflow-hidden rounded border bg-white shadow-sm">
+-        <div className="border-b px-4 py-3 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="mt-1 font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
+-        <div className="overflow-auto"><table className="w-full min-w-[620px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Amount (NPR)</th></tr></thead><tbody><StatementRows rows={report.rows} /></tbody></table></div>
++    {report && <div className={`grid items-start gap-2 ${side ? "xl:grid-cols-[minmax(0,1fr)_minmax(220px,22%)]" : ""}`}>
++      <section className="min-w-0 overflow-hidden rounded border bg-white shadow-sm" aria-label="Statement">
++        <div className="border-b px-4 py-2 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
++        <div className="overflow-auto"><table className="w-full min-w-[420px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Amount (NPR)</th></tr></thead><tbody><StatementRows rows={report.rows} /></tbody></table></div>
+         {!report.rows.length && <div className="p-8 text-center text-sm text-slate-500">This template has no lines for the selected statement.</div>}
+       </section>
+-      <section className="overflow-hidden rounded border bg-white">
+-        <div className="flex items-center justify-between gap-3 border-b px-4 py-3"><div><h3 className="font-semibold text-slate-800">Unmapped ledgers</h3><p className="text-xs text-slate-500">Non-zero balances not claimed by a mapping selector.</p></div><span className="rounded bg-slate-100 px-2 py-1 text-xs tabular-nums">{unmapped.length}</span></div>
+-        {unmapped.length ? <div className="overflow-auto"><table className="w-full min-w-[560px] text-xs"><thead><tr className="bg-slate-50 text-left text-slate-600"><th className="px-3 py-2">Ledger</th><th className="px-3 py-2">Account type</th><th className="px-3 py-2 text-right">Amount</th></tr></thead><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-3 py-2">{row.code} — {row.name}</td><td className="px-3 py-2">{row.accountType}</td><td className="px-3 py-2 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-4 text-center text-xs text-emerald-700">No non-zero unmapped balances for this report.</p>}
+-      </section>
+-    </>}
++      <aside className="min-w-0 space-y-2" aria-label="Checks">
++        {report.warnings.length > 0 && <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950"><h3 className="text-xs font-semibold">Report warnings</h3><ul className="mt-1 list-disc space-y-1 pl-4 text-[11px]">{report.warnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul></section>}
++        {report.stockOpeningMismatches?.length ? <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950"><h3 className="text-xs font-semibold">Stock-opening mismatches</h3><ul className="mt-1 list-disc pl-4 text-[11px]">{report.stockOpeningMismatches.map((row, index) => <li key={`${index}:${row.ledger}`}>{row.ledger}: stock opening {row.stock} vs ledger opening {row.ledgerBalance}</li>)}</ul></section> : null}
++        <section className="overflow-hidden rounded border bg-white">
++          <div className="flex items-center justify-between gap-2 border-b px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-800">Unmapped ledgers</h3><p className="text-[11px] text-slate-500">Non-zero balances no line claims.</p></div><span className="rounded bg-slate-100 px-2 py-0.5 text-xs tabular-nums">{unmapped.length}</span></div>
++          {unmapped.length ? <div className="max-h-[calc(100vh-18rem)] overflow-auto"><table className="w-full text-[11px]"><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-2 py-1.5">{row.code} — {row.name}<div className="text-[10px] text-slate-500">{row.accountType}</div></td><td className="px-2 py-1.5 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-3 text-center text-[11px] text-emerald-700">No non-zero unmapped balances.</p>}
++        </section>
++      </aside>
++    </div>}
+     {!report && !busy && !error && <div className="rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Choose a statement and date range, then run the report to preview its lines and unmapped ledgers.</div>}
+   </div>;
+ }
+diff --git a/src/components/statementTemplates/StatementTreeEditor.tsx b/src/components/statementTemplates/StatementTreeEditor.tsx
+index 7df4dee..4bdc74a 100644
+--- a/src/components/statementTemplates/StatementTreeEditor.tsx
++++ b/src/components/statementTemplates/StatementTreeEditor.tsx
+@@ -179,10 +179,13 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
+   const specials = SPECIALS.filter((s) => s.statements.includes(statement) && !specialInUse(definition, statement, s.key));
+   const noteFor = (code: string) => values[code];
+ 
+-  return <section className="space-y-3" aria-label={`${title[statement]} layout`}>
+-    <div className="rounded border bg-slate-50 px-3 py-2">
++  const showSide = !readOnly && unplaced.length > 0;
++  // Layout: the statement rows take the page (about 80%+); the "not placed yet" helper is a narrow side panel (about 20%).
++  return <section className={`grid items-start gap-2 ${showSide ? "xl:grid-cols-[minmax(0,1fr)_minmax(210px,20%)]" : ""}`} aria-label={`${title[statement]} layout`}>
++    <div className="min-w-0 space-y-2">
++    <div className="rounded border bg-slate-50 px-2 py-1.5">
+       <div className="flex flex-wrap items-center justify-between gap-2">
+-        <div><h2 className="font-semibold text-slate-800">{title[statement]} layout</h2><p className="text-xs text-slate-500">Groups and subgroups in order, with your own totals between them. Click a row, then add new rows below it.</p></div>
++        <h2 className="text-sm font-semibold text-slate-800">{title[statement]} layout</h2>
+         <div className="flex flex-wrap items-center gap-2">
+           <button type="button" className="btn" disabled={readOnly} onClick={buildFromChart}><Sparkles size={14} /> Build from chart</button>
+           <button type="button" className="btn" disabled={readOnly} onClick={() => setAccountDlg({ addTo: null, after: selected })}><Plus size={14} /> Accounts</button>
+@@ -191,7 +194,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
+           {specials.length > 0 && !readOnly && <select className="fld h-8 w-40" value="" aria-label="Add a built-in row" onChange={(e) => { if (e.target.value) newSpecial(e.target.value as SpecialKey); }}><option value="">+ Built-in row…</option>{specials.map((s) => <option key={s.key} value={s.key} title={s.hint}>{s.label}</option>)}</select>}
+         </div>
+       </div>
+-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
++      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+         <span>{selected ? <>New rows go below <strong className="text-slate-700">{rows.find((r) => r.line.code === selected)?.line.label}</strong> ({lastKind ? kindHelp[lastKind].toLowerCase() : ""})</> : "New rows go at the end — click a row to place them below it."}</span>
+         <span className="ml-auto flex items-center gap-2">{valuesNote && <span className="text-amber-700">{valuesNote}</span>}<button type="button" className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={11} className={valuesBusy ? "animate-spin" : ""} />Refresh amounts</button></span>
+       </div>
+@@ -234,15 +237,16 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
+       })}
+     </div>}
+ 
+-    {!readOnly && unplaced.length > 0 && <div className="rounded border bg-white">
++    </div>
++    {showSide && <aside className="min-w-0 xl:sticky xl:top-0" aria-label="Accounts not on this statement"><div className="rounded border bg-white">
+       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-700">Not on this statement yet</h3><p className="text-[11px] text-slate-500">Account groups and subgroups with no row. Their balances will show as unmapped.</p></div><button type="button" className="btn h-7" onClick={addAllUnplaced}><Plus size={13} /> Add all</button></div>
+-      <div className="max-h-56 overflow-auto p-2 text-xs">
++      <div className="max-h-[calc(100vh-14rem)] overflow-auto p-2 text-xs">
+         {unplaced.map(({ group, subs, groupFree }) => <div key={group.id} className="mb-1.5 flex flex-wrap items-center gap-1.5">
+           <button type="button" className="rounded border bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:bg-blue-50" disabled={!groupFree} title="Add the whole group as one row" onClick={() => addOneGroup({ kind: "group", id: group.id })}>+ {group.name}</button>
+           {subs.map((s) => <button key={s.id} type="button" className="rounded border border-dashed px-2 py-0.5 text-slate-600 hover:bg-blue-50" onClick={() => addOneGroup({ kind: "subgroup", id: s.id })}>+ {s.name}</button>)}
+         </div>)}
+       </div>
+-    </div>}
++    </div></aside>}
+ 
+     {totalDlg && <TotalBuilder definition={definition} statement={statement} edit={totalDlg.edit} afterCode={totalDlg.after} values={values} onApply={apply} onClose={() => setTotalDlg(null)} />}
+     {accountDlg && <AccountPicker definition={definition} statement={statement} chart={chart} addTo={accountDlg.addTo} afterCode={accountDlg.after} onApply={apply} onClose={() => setAccountDlg(null)} />}
+diff --git a/src/screens/reports/StatementTemplatesScreen.tsx b/src/screens/reports/StatementTemplatesScreen.tsx
+index 528bb6b..cdac0a8 100644
+--- a/src/screens/reports/StatementTemplatesScreen.tsx
++++ b/src/screens/reports/StatementTemplatesScreen.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useMemo, useState, type MutableRefObject } from "react";
+-import { Copy, FilePlus2, FileText, LoaderCircle, Save, Settings2, Star, Trash2 } from "lucide-react";
++import { Copy, FilePlus2, LoaderCircle, Save, Settings2, Star, Trash2 } from "lucide-react";
+ import {
+   glSetupApi,
+   masterApi,
+@@ -196,67 +196,69 @@ export default function StatementTemplatesScreen(p: {
+     finally { setBusy(false); }
+   };
+ 
++  const [showDetails, setShowDetails] = useState(false);
++  const tabBtn = (active: boolean) => `border-b-2 px-3 py-1.5 text-xs font-semibold ${active ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`;
++  const readOnlyTemplate = !template || template.isSystem || !template.isActive || busy;
++
++  // Layout: ~10-15% of the page is controls (one toolbar row + one tab row); everything else is the statement format itself.
+   return <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Statement Templates">
+-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+-      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">Financial Statements · {p.companyName}</div><h1 className="lg-title">Statement Templates</h1><p className="mt-1 text-xs text-slate-500">Manage mapped statement layouts and preview PL/BS reports for {p.branchName} · FY {p.fyCode}.</p></div>
+-      <div className="flex flex-wrap items-center gap-2">
+-        <button type="button" className="btn" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Create a blank company template"} onClick={() => void createTemplate()}><FilePlus2 size={14} />New template</button>
+-        {template && <button type="button" className="btn" disabled={busy || loading || dirty} onClick={() => void copyTemplate()}><Copy size={14} />Copy</button>}
++    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
++      <h1 className="text-sm font-semibold text-slate-900">Statements</h1>
++      <select aria-label="Statement template" className="fld h-8 w-64 max-w-full" value={selectedId || ""} disabled={loading && !templates.length} onChange={(e) => openTemplate(Number(e.target.value))}>
++        {!templates.length && <option value="">No templates</option>}
++        {templates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.isSystem ? " · System" : ""}{row.isDefault ? " · Default" : ""}{!row.isActive ? " · Inactive" : ""}</option>)}
++      </select>
++      {template && <span className="flex items-center gap-1">
++        {template.isSystem && <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800">System · read-only</span>}
++        {template.isDefault && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Default</span>}
++        {!template.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">Inactive</span>}
++        {dirty && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Unsaved changes</span>}
++      </span>}
++      <span className="hidden text-[11px] text-slate-500 2xl:inline">{p.companyName} · {p.branchName} · FY {p.fyCode}</span>
++      <div className="ml-auto flex flex-wrap items-center gap-1.5">
++        <button type="button" className="btn" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Create a blank company template"} onClick={() => void createTemplate()}><FilePlus2 size={14} />New</button>
++        {template && <button type="button" className="btn" disabled={busy || loading || dirty} title="Copy this template" onClick={() => void copyTemplate()}><Copy size={14} />{template.isSystem ? "Save as copy" : "Copy"}</button>}
++        {template && !template.isDefault && template.isActive && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void setDefault()}><Star size={14} />Set default</button>}
++        {template && !template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
++        {template && !template.isSystem && <button type="button" className="btn" aria-expanded={showDetails} onClick={() => setShowDetails((v) => !v)}>Rename</button>}
+         {template && !template.isSystem && <button type="button" className="btn btn-danger" disabled={busy || loading || dirty} title={dirty ? "Save or discard changes first." : "Delete custom template"} onClick={() => void deleteTemplate()}><Trash2 size={14} />Delete</button>}
+-        {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save changes"}</button>}
++        {template && <button type="button" className="btn btn-primary" disabled={!dirty || busy || template.isSystem} onClick={() => void save()}><Save size={14} />{busy ? "Saving…" : "Save"}</button>}
+       </div>
+     </header>
+-    {error && <div role="alert" className="mx-4 mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
+-    {lookupWarning && <div role="status" className="mx-4 mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">{lookupWarning}</div>}
+-    <div className="lg-scroll grid min-h-0 flex-1 grid-cols-1 overflow-auto xl:grid-cols-[270px_minmax(0,1fr)]">
+-      <aside className="border-b bg-slate-100 p-3 xl:border-b-0 xl:border-r" aria-label="Template list">
+-        <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Company templates</h2><span className="lg-count">{templates.length}</span></div>
+-        {loading && !templates.length ? <div className="rounded border bg-white p-4 text-center text-xs text-slate-500"><LoaderCircle className="mr-1 inline animate-spin" size={14} />Loading…</div> : templates.length ? <div className="space-y-2">
+-          {templates.map((row) => <button key={row.id} type="button" className={`w-full rounded border p-3 text-left transition-colors ${row.id === selectedId ? "border-blue-500 bg-white shadow-sm ring-1 ring-blue-200" : "border-slate-200 bg-white hover:border-slate-400"}`} onClick={() => openTemplate(row.id)}>
+-            <span className="flex items-start justify-between gap-2"><span className="font-semibold text-slate-800">{row.name}</span>{row.isDefault && <Star size={14} className="shrink-0 fill-amber-400 text-amber-500" aria-label="Default template" />}</span>
+-            <span className="mt-2 flex flex-wrap gap-1">{row.isSystem && <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[9px] font-medium text-purple-800">SYSTEM</span>}{row.isDefault && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-medium text-amber-800">DEFAULT</span>}{!row.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-medium text-slate-700">INACTIVE</span>}</span>
+-            <span className="mt-2 block text-[10px] text-slate-500">{row.statementsPresent?.length ? row.statementsPresent.map((s) => statementTitle[s]).join(" · ") : "No statement lines yet"}</span>
+-          </button>)}
+-        </div> : <div className="rounded border border-dashed bg-white p-5 text-center text-xs text-slate-500"><FileText className="mx-auto mb-2 text-slate-400" size={20} />No templates found. Create a template to define statement lines and mappings.</div>}
+-      </aside>
++    {error && <div role="alert" className="mx-3 mt-2 shrink-0 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
++    {lookupWarning && <div role="status" className="mx-3 mt-2 shrink-0 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{lookupWarning}</div>}
++    {template && !template.isSystem && showDetails && <section className="grid shrink-0 gap-2 border-b bg-white px-3 py-2 md:grid-cols-[minmax(180px,0.7fr)_minmax(280px,1.3fr)]">
++      <label className="text-xs font-medium text-slate-600">Template name<input className="fld mt-1" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
++      <label className="text-xs font-medium text-slate-600">Description<input className="fld mt-1" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional purpose or reporting basis" /></label>
++    </section>}
+ 
+-      <section className="min-w-0 p-3 sm:p-4">
+-        {loading && !template ? <div className="rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div> : !template ? <div className="rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
+-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded border bg-white p-3">
+-            <div className="min-w-[220px] flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-slate-900">{template.name}</h2>{template.isSystem && <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-semibold text-purple-800">System · read-only</span>}{template.isDefault && <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Default</span>}{!template.isActive && <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">Inactive</span>}</div><p className="mt-1 text-xs text-slate-500">{template.isSystem ? "Copy this system template to make company-specific changes." : "Changes affect this company only."}</p></div>
+-            <div className="flex flex-wrap gap-2">
+-              {!template.isDefault && template.isActive && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void setDefault()}><Star size={14} />Set default</button>}
+-              {!template.isSystem && <button type="button" className="btn" disabled={busy || dirty} onClick={() => void toggleActive()}><Settings2 size={14} />{template.isActive ? "Deactivate" : "Activate"}</button>}
+-            </div>
+-          </div>
+-          {!template.isSystem && <section className="mb-3 grid gap-3 rounded border bg-white p-3 md:grid-cols-[minmax(180px,0.7fr)_minmax(280px,1.3fr)]">
+-            <label className="text-xs font-medium text-slate-600">Template name<input className="fld mt-1" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
+-            <label className="text-xs font-medium text-slate-600">Description<input className="fld mt-1" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional purpose or reporting basis" /></label>
+-          </section>}
+-          <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-slate-300">
+-            <button type="button" className={`border-b-2 px-3 py-2 text-xs font-semibold ${tab === "definition" ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`} onClick={() => setTab("definition")}>Definition</button>
+-            <button type="button" className={`border-b-2 px-3 py-2 text-xs font-semibold ${tab === "report" ? "border-blue-700 text-blue-800" : "border-transparent text-slate-500 hover:text-slate-800"}`} onClick={() => setTab("report")}>Report preview</button>
+-            {dirty && <span className="ml-auto rounded bg-amber-100 px-2 py-1 text-[10px] font-medium text-amber-800">Unsaved changes</span>}
+-          </div>
+-          {tab === "definition" ? <>
+-            <div className="mb-3 flex flex-wrap items-center gap-1 rounded border bg-white p-1">{STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-3 py-1.5 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-100"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-100"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}<span className="ml-auto px-2 text-[10px] text-slate-500">{TREE_STATEMENTS.includes(activeStatement) ? "" : "Cash Flow and Changes in Equity use the line form for now"}</span></div>
+-            {activeLineCount > 0 && !template.isSystem && !(TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple") && <p className="mb-2 text-[11px] text-slate-500">Use the line editor to add statement rows, mappings and formula terms. Save validates parent and formula references.</p>}
+-            {TREE_STATEMENTS.includes(activeStatement) && <div className="mb-2 flex flex-wrap items-center justify-end gap-1 text-[11px]">
+-              <span className="mr-1 text-slate-500">Editor:</span>
+-              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
+-              <button type="button" className={`rounded px-2 py-1 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Advanced (line form)</button>
+-            </div>}
+-            {TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
+-              ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} chart={chart} values={values} valuesBusy={valuesBusy}
+-                  valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
+-                  onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={setDefinition} />
+-              : <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={template.isSystem || !template.isActive || busy} lookups={lookups} onChange={setDefinition} />}
+-          </> : <>
+-            {!template.isActive && <div className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">This template is inactive. Activate it before running a report.</div>}
+-            {template.isActive ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} /> : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
+-          </>}
++    {loading && !template ? <div className="m-3 rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div>
++      : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
++      <nav className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-300 bg-slate-50 px-3" aria-label="Statement views">
++        <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
++        <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Report</button>
++        {tab === "definition" && <>
++          <span className="mx-2 h-4 w-px bg-slate-300" aria-hidden />
++          {STATEMENTS.map((statement) => <button key={statement} type="button" className={`rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "bg-blue-800 text-white" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => setActiveStatement(statement)}>{statementTitle[statement]}<span className={`ml-1.5 rounded px-1 ${activeStatement === statement ? "bg-white/15" : "bg-slate-200"}`}>{definition.lines.filter((line) => line.statement === statement).length}</span></button>)}
++          {TREE_STATEMENTS.includes(activeStatement)
++            ? <span className="ml-auto flex items-center gap-1 py-1 text-[11px]">
++              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "simple" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("simple")}>Simple</button>
++              <button type="button" className={`rounded px-2 py-0.5 font-medium ${editorMode === "advanced" ? "bg-blue-800 text-white" : "border bg-white text-slate-600 hover:bg-slate-100"}`} onClick={() => setEditorMode("advanced")}>Line form</button>
++            </span>
++            : <span className="ml-auto px-2 text-[10px] text-slate-500">Cash Flow and Changes in Equity use the line form for now</span>}
+         </>}
+-      </section>
+-    </div>
++      </nav>
++      <div className="lg-scroll min-h-0 flex-1 overflow-auto p-2">
++        {tab === "definition"
++          ? (TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
++            ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} chart={chart} values={values} valuesBusy={valuesBusy}
++                valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
++                onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={setDefinition} />
++            : <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} lookups={lookups} onChange={setDefinition} />)
++          : template.isActive
++            ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
++            : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
++      </div>
++    </>}
+   </main>;
+ }
+diff --git a/tests/fsSeed.nfrsSme.test.ts b/tests/fsSeed.nfrsSme.test.ts
+new file mode 100644
+index 0000000..19deecf
+--- /dev/null
++++ b/tests/fsSeed.nfrsSme.test.ts
+@@ -0,0 +1,120 @@
++// fs.seed: DB-free checks. The seed is resolved against synthetic IDs built from the real chart catalogue, then pushed through the
++// real definition validator and statement engine.
++import { describe, expect, it, vi } from "vitest";
++
++// The service modules build a lazy Postgres client at import time (it never connects until a query runs, and these tests run none).
++vi.hoisted(() => { process.env.DATABASE_URL ??= "postgres://unused@127.0.0.1:1/never_connected"; });
++import { DEFAULT_GL_SETUP, GROUP_CATALOGUE, LEDGER_CATALOGUE, SUBGROUP_CATALOGUE } from "../server/services/companyDefaults";
++import { validateDefinition } from "../server/services/statementTemplates";
++import { buildStatement, type EngineInput, type EngineLedger, type EngineLine, type EngineLineResult } from "../server/services/statementEngine/index";
++import { buildNfrsSmeDefinition, NFRS_SME_LINES, type SeedSelector, type SeedTarget } from "../server/db/seeds/fs.seed";
++
++type Type = EngineLedger["accountType"];
++const groupId = new Map(GROUP_CATALOGUE.map(([code], i) => [code, 100 + i]));
++const groupType = new Map<string, Type>(GROUP_CATALOGUE.map(([code, , type]) => [code, type]));
++const subId = new Map(SUBGROUP_CATALOGUE.map(([g, sub], i) => [`${g}/${sub}`, 1000 + i]));
++const ledgerId = new Map(LEDGER_CATALOGUE.map(([code], i) => [code, i + 1]));
++const FULL = (sel: SeedSelector): SeedTarget | null => {
++  if ("role" in sel) return { glSetupRole: sel.role };
++  if ("flag" in sel) return { accountFlag: sel.flag };
++  if ("group" in sel) return groupId.has(sel.group) ? { accountGroupId: groupId.get(sel.group)! } : null;
++  return subId.has(sel.sub) ? { accountSubGroupId: subId.get(sel.sub)! } : null;
++};
++const roleLedgerIds = Object.fromEntries(Object.entries(DEFAULT_GL_SETUP).map(([role, code]) => [role, ledgerId.get(code) ?? null]));
++
++const definition = buildNfrsSmeDefinition(FULL);
++const engineFor = (statement: "PL" | "BS") => {
++  const ids = new Map<string, number>();
++  const lines: EngineLine[] = definition.lines.filter((l) => l.statement === statement).map((l, i) => {
++    ids.set(l.code, i + 1);
++    return {
++      id: i + 1, code: l.code, label: l.label, statement, parentLineId: null, sortOrder: l.sortOrder, lineType: l.lineType, nature: l.nature ?? null,
++      role: l.role ?? null, allowedTypes: l.allowedTypes ?? [], showWhenZero: l.showWhenZero ?? false,
++    };
++  });
++  definition.lines.filter((l) => l.statement === statement && l.parentCode).forEach((l) => { lines[ids.get(l.code)! - 1].parentLineId = ids.get(l.parentCode!)!; });
++  const mappings = definition.mappings.filter((m) => m.statement === statement).map((m) => ({
++    lineId: ids.get(m.lineCode)!,
++    selector: m.accountGroupId ? { accountGroupId: m.accountGroupId } : m.accountSubGroupId ? { accountSubGroupId: m.accountSubGroupId }
++      : m.glSetupRole ? { glSetupRole: m.glSetupRole } : { accountFlag: "IS_CASH_OR_BANK" as const },
++  }));
++  const formulas = definition.formulas.filter((f) => f.statement === statement).map((f) => ({ lineId: ids.get(f.lineCode)!, termLineId: ids.get(f.termCode)!, sign: f.sign, sortOrder: f.sortOrder }));
++  return { statement, lines, mappings, formulas, roleLedgerIds } as Pick<EngineInput, "statement" | "lines" | "mappings" | "formulas" | "roleLedgerIds">;
++};
++const ledgersOf = (types: Type[], amountFor: (code: string, normal: "DEBIT" | "CREDIT") => string): EngineLedger[] =>
++  LEDGER_CATALOGUE.filter(([, , g]) => types.includes(groupType.get(g)!)).map(([code, name, g, sub, normal, flags]) => ({
++    id: ledgerId.get(code)!, code, name, accountGroupId: groupId.get(g)!, accountSubGroupId: subId.get(`${g}/${sub}`)!,
++    accountType: groupType.get(g)!, isCashOrBank: !!flags.isCashOrBank, amount: amountFor(code, normal),
++  }));
++const amounts = (rows: EngineLineResult[], out = new Map<string, string | null>()) => { rows.forEach((r) => { out.set(r.code, r.amount); amounts(r.children, out); }); return out; };
++
++describe("fs.seed — NFRS for SMEs template", () => {
++  it("is a valid template definition with unique codes, roles and mapping targets", () => {
++    expect(() => validateDefinition(definition)).not.toThrow();
++    expect(new Set(NFRS_SME_LINES.map((l) => l.code)).size).toBe(NFRS_SME_LINES.length);
++    expect(definition.lines.filter((l) => l.statement === "PL").length).toBeGreaterThan(10);
++    expect(definition.lines.filter((l) => l.statement === "BS").length).toBeGreaterThan(20);
++  });
++
++  it("places every default-chart ledger on a line (zero unmapped, no type violations)", () => {
++    for (const [statement, types] of [["PL", ["REVENUE", "EXPENSE"]], ["BS", ["ASSET", "LIABILITY", "EQUITY"]]] as const) {
++      const ledgers = ledgersOf([...types], (_c, normal) => (normal === "DEBIT" ? "10.00" : "-10.00"));
++      const out = buildStatement({ ...engineFor(statement), ledgers });
++      expect(out.unmapped, `${statement} unmapped`).toEqual([]);
++    }
++  });
++
++  it("reproduces hand-computed P&L figures; closing stock reduces cost and other income stays outside gross profit", () => {
++    const bal: Record<string, string> = {
++      GL020: "-1000", GL021: "50", GL050: "200", GL040: "600", GL041: "-40", GL043: "30", GL051: "-250", GL022: "-20",
++      GL031: "100", GL036: "15", GL062: "25", GL030: "60",
++    };
++    const out = buildStatement({ ...engineFor("PL"), ledgers: ledgersOf(["REVENUE", "EXPENSE"], (code) => bal[code] ?? "0") });
++    const v = amounts(out.rows);
++    expect(v.get("PL.REV")).toBe("950.00");        // sales 1000 less returns 50
++    expect(v.get("PL.COGS")).toBe("540.00");       // 200 + (600-40) + 30 - 250 closing stock
++    expect(v.get("PL.GP")).toBe("410.00");
++    expect(v.get("PL.OI")).toBe("20.00");
++    expect(v.get("PL.ADM")).toBe("60.00");
++    expect(v.get("PL.PBT")).toBe("230.00");
++    expect(out.roles.PROFIT_FOR_PERIOD).toBe("230.00");
++    expect(out.roles.GROSS_PROFIT).toBe("410.00");
++    expect(out.unmapped).toEqual([]);
++  });
++
++  it("balances the Statement of Financial Position once the year's result is folded into the P&L ledger", () => {
++    const bal: Record<string, string> = {
++      GL001: "300", GL002: "500", GL003: "250", GL004: "400", GL070: "40", GL063: "1000", GL061: "-100",
++      GL011: "-350", GL014: "-200", GL012: "-50", GL071: "-70", GL015: "-500",
++      GL010: "-920", GL017: "30", GL018: "-100",
++    };
++    const out = buildStatement({
++      ...engineFor("BS"), ledgers: ledgersOf(["ASSET", "LIABILITY", "EQUITY"], (code) => bal[code] ?? "0"),
++      ledgerAdjustments: { [ledgerId.get("GL019")!]: "-230" }, // year's profit 230 credited to the GL Setup Profit & Loss ledger
++    });
++    const v = amounts(out.rows);
++    expect(v.get("BS.NCA.PPE")).toBe("900.00");    // accumulated depreciation nets inside the Fixed Assets group
++    expect(v.get("BS.CA.CASH")).toBe("800.00");    // cash flag + cash/bank subgroups, counted once
++    expect(v.get("BS.CA.INV")).toBe("250.00");
++    expect(v.get("BS.CA.OTH")).toBe("40.00");
++    expect(v.get("BS.EQ.RES")).toBe("300.00");     // 100 retained - 30 drawings + 230 result
++    expect(v.get("BS.TA")).toBe("2390.00");
++    expect(v.get("BS.TEL")).toBe("2390.00");
++    expect(out.roles.TOTAL_ASSETS).toBe(out.roles.TOTAL_EQUITY_AND_LIABILITIES);
++    expect(out.unmapped).toEqual([]);
++  });
++
++  it("maps by catalogue code, so a small new-company chart still yields a valid template (missing groups are skipped)", () => {
++    const small = buildNfrsSmeDefinition((sel) => ("group" in sel || "sub" in sel ? null : FULL(sel)));
++    expect(() => validateDefinition(small)).not.toThrow();
++    expect(small.mappings.every((m) => m.glSetupRole || m.accountFlag)).toBe(true);
++  });
++
++  it("never selects by name: every selector is a catalogue code, role or flag that exists", () => {
++    for (const line of NFRS_SME_LINES) for (const sel of line.map ?? []) {
++      if ("group" in sel) expect(groupId.has(sel.group), sel.group).toBe(true);
++      if ("sub" in sel) expect(subId.has(sel.sub), sel.sub).toBe(true);
++      if ("role" in sel) expect(Object.keys(DEFAULT_GL_SETUP)).toContain(sel.role);
++    }
++  });
++});

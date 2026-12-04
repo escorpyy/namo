@@ -12,9 +12,12 @@ import MasterScreen from "./screens/MasterScreen";
 import CodeNumberingScreen from "./screens/CodeNumberingScreen";
 import NumberSeriesScreen from "./screens/NumberSeriesScreen";
 import OpeningBalanceScreen from "./screens/OpeningBalanceScreen";
+import OpeningBillScreen from "./screens/OpeningBillScreen";
 import StockOpeningScreen from "./screens/StockOpeningScreen";
 import CashBankVoucherWorkspace from "./screens/cashBank/CashBankVoucherWorkspace";
 import JournalVoucherWorkspace from "./screens/accounting/JournalVoucherWorkspace";
+import DayBookScreen from "./screens/reports/DayBookScreen";
+import OutstandingScreen from "./screens/reports/OutstandingScreen";
 import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
@@ -23,11 +26,13 @@ import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen
 import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
 import CashFlowScreen from "./screens/reports/CashFlowScreen";
 import CashReportsScreen from "./screens/reports/CashReportsScreen";
+import BankReconciliationScreen from "./screens/reports/BankReconciliationScreen";
 import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
 import SalesChallanWorkspace from "./screens/sales/SalesChallanWorkspace";
 import { PurchaseReturnWorkspace, SalesReturnWorkspace } from "./screens/returns/ReturnsScreen";
+import FinancialNoteWorkspace from "./screens/notes/FinancialNoteWorkspace";
 import PurchaseBillWorkspace from "./screens/purchase/PurchaseBillWorkspace";
 import PurchaseOrderWorkspace from "./screens/purchase/PurchaseOrderWorkspace";
 import PurchaseChallanWorkspace from "./screens/purchase/PurchaseChallanWorkspace";
@@ -220,6 +225,13 @@ export default function App() {
         {/* key: screen ya company badalne par list reload + form reset */}
         {screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
+        ) : screen === "debit-note" || screen === "credit-note" ? (
+          <FinancialNoteWorkspace
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "credit-note" ? "CREDIT" : "DEBIT"}
+            companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
         ) : screen === "sales-returns" || screen === "purchase-returns" ? (
           (() => {
             const returnProps = {
@@ -262,6 +274,13 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} setStatus={setStatus} dirtyRef={dirtyRef}
           />
+        ) : screen === "rpt-day-book" ? (
+          <DayBookScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
         ) : screen === "rpt-cash" ? (
           <CashReportsScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId}
@@ -269,7 +288,18 @@ export default function App() {
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
-        ) : screen === "rpt-ageing" || screen === "rpt-outstanding" ? (
+        ) : screen === "rpt-bank" ? (
+          <BankReconciliationScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
+        ) : screen === "rpt-outstanding" ? (
+          <OutstandingScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
+        ) : screen === "rpt-ageing" ? (
           <AgeingScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
@@ -345,6 +375,12 @@ export default function App() {
           <CompanyTrashScreen key={screen} setStatus={setStatus} onRestored={refreshCtx} />
         ) : screen === "number-series" ? (
           <NumberSeriesScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} company={co} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} />
+        ) : screen === "opening-bills" ? (
+          <OpeningBillScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            setStatus={setStatus} dirtyRef={dirtyRef}
+          />
         ) : screen === "opening-balance" ? (
           <OpeningBalanceScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} fyId={fyId} userId={ctx.user.id}

@@ -1,4 +1,5 @@
 import type { VatRegisterReport } from "../shared/vatRegister";
+import type { DayBookResult } from "../shared/dayBook";
 import type { ContextData } from "./types";
 import type { Row } from "./lib/form";
 import type { CodeMode, CodeRuleRow, CodeSuggestion } from "../shared/codeRules";
@@ -43,6 +44,34 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 // Data layer isolated — baaki UI sirf in functions ko jaanti hai.
 export const api = {
   context: () => req<ContextData>("/api/context"),
+};
+
+export type FinancialNoteKind = "CREDIT" | "DEBIT";
+export interface FinancialNoteLookups {
+  parties: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean }[];
+  subLedgers: { id: number; code: string; name: string; generalLedgerId: number | null; isActive: boolean }[];
+  ledgers: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean }[];
+  fiscalYears: { code: string; startDate: string; endDate: string; isActive: boolean; isClosed: boolean; isCurrent: boolean }[];
+}
+export interface FinancialNoteRow {
+  id: number; kind: FinancialNoteKind; noteNumber: string; noteDate: string; fiscalYear: string; partyGLId: number; partyCode: string; partyName: string;
+  subLedgerId: number | null; subLedgerName: string | null; partyReferenceNo: string | null; reason: string; totalAmount: string; appliedAmount: string;
+  availableAmount: string; journalVoucherId: number; voucherNumber: string | null; reversed: boolean; state: "POSTED" | "REVERSED";
+}
+export interface FinancialNoteDocument extends FinancialNoteRow {
+  companyId: number; branchId: number; subLedgerCode: string | null; reversedBy: { id: number; voucherNumber: string } | null;
+  reversible: boolean; allocations: { id: number; kind: "SALES_INVOICE" | "PURCHASE_BILL"; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }[];
+  lines: { generalLedgerId: number; glCode: string; glName: string; amount: string; narration: string | null; debit: string; credit: string }[];
+}
+export const financialNoteApi = {
+  lookups: (companyId: number, kind: FinancialNoteKind) => req<FinancialNoteLookups>(`/api/financial-notes/lookups?${qstr({ companyId, kind })}`),
+  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null }) =>
+    req<{ rows: OpenDocument[] }>(`/api/financial-notes/open-documents?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
+  get: (id: number, companyId: number) => req<FinancialNoteDocument>(`/api/financial-notes/${id}?companyId=${companyId}`),
+  create: (body: Record<string, unknown>) => req<{ result: { id: number; noteNumber: string; totalAmount: string; voucherNumber: string }; document: FinancialNoteDocument }>("/api/financial-notes", { method: "POST", body: JSON.stringify(body) }),
+  apply: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/apply?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
+  reverse: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
 };
 
 // Counts the narrations created, changed or deleted in this browser session, so the cached list that the narration fields offer
@@ -239,6 +268,11 @@ export interface LedgerReportLookups {
 /** Debit/credit/line count of one deepest group over the WHOLE filtered report (all pages). Parent groups are the sum of the entries under them. */
 export interface LedgerReportGroupTotal { keys: (string | null)[]; debit: string; credit: string; count: number }
 export interface LedgerReportResult { rows: LedgerReportRow[]; summary: LedgerReportSummary[]; total: number; page: number; pageSize: number; fiscalYear: string; from: string; to: string; groupBy?: string[]; groupTotals?: LedgerReportGroupTotal[] }
+export const dayBookApi = {
+  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; type?: string; status?: string; search?: string; page?: number; pageSize?: number }) =>
+    req<DayBookResult>(`/api/day-book?${qstr(p)}`),
+};
+
 export const ledgerReportApi = {
   lookups: (companyId: number) => req<LedgerReportLookups>(`/api/ledger-report/lookups?companyId=${companyId}`),
   get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; ledgerIds?: string; subLedgerId?: number | ""; page?: number; pageSize?: number; status?: string; voucherType?: string; productId?: number | ""; search?: string; groupBy?: string; monthBounds?: string }) =>
@@ -281,7 +315,7 @@ export interface JDoc {
   isPosted: boolean; postedAt: string | null; state: JState; source: string | null; reversalOf: { id: number; voucherNumber: string } | null; reversedBy: { id: number; voucherNumber: string } | null;
   totalDebit: string; totalCredit: string; editable: boolean; deletable: boolean; reversible: boolean; lines: JDocLine[]; settlements?: CbSettlement[];
 }
-export interface JListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; totalAmount: string; source: string | null }
+export interface JListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; totalAmount: string }
 export interface JWrite { result: Record<string, any>; document: JDoc }
 export const journalApi = {
   lookups: (companyId: number) => req<JLookups>(`/api/journal-vouchers/lookups?companyId=${companyId}`),
@@ -349,11 +383,17 @@ export interface CbLookups { defaultCashBankLedgerId?: number | null; cashBankLe
 export type CbStatus = "DRAFT" | "POSTED" | "REVERSED";
 export interface CbEntry { id: number; lineNumber: number; generalLedgerId: number; code: string; name: string; glType: string; subLedgerId: number | null; subLedgerCode: string | null; subLedgerName: string | null; receipt: string; payment: string; narration: string }
 export type SettleKind = "SALES_INVOICE" | "PURCHASE_BILL";
-export interface CbSettlement { id: number; kind: SettleKind; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }
-export interface OpenDocument { id: number; kind: SettleKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number }
+export type DocKind = SettleKind | "OPENING_BILL";
+export interface CbSettlement { id: number; kind: DocKind; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }
+export interface OpenDocument { id: number; kind: DocKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number }
 export type AgeBucketKey = "current" | "d1_30" | "d31_60" | "d61_90" | "d90";
 export type AgeingRow = { generalLedgerId: number; code: string; name: string; bills: number; total: string; advance: string; net: string } & Record<AgeBucketKey, string>;
 export interface AgeingReport { asOf: string; rows: AgeingRow[]; totals: Record<AgeBucketKey | "total" | "advance" | "net", string> & { bills: number } }
+export interface OutstandingReport {
+  asOf: string;
+  parties: { generalLedgerId: number; code: string; name: string; total: string; advance: string; net: string; bills: (OpenDocument & { days: number })[] }[];
+  totals: { total: string; advance: string; net: string; bills: number };
+}
 export interface OpenAdvance { voucherId: number; voucherNumber: string; date: string; amount: string; used: string; available: string }
 export interface AdvanceApplied { id: number; voucherId: number; voucherNumber: string; date: string; amount: string }
 export interface CbDoc {
@@ -371,6 +411,14 @@ export const vatApi = {
   registers: (p: { companyId: number; branchId?: number; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
 };
 
+export interface OpeningBillRow { id: number; number: string; date: string; dueDate: string | null; amount: string; used: boolean }
+export const openingBillApi = {
+  list: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) => req<{ rows: OpeningBillRow[]; total: string }>(`/api/opening-bills?${qstr(p)}`),
+  add: (body: { companyId: number; branchId: number; userId: number; kind: SettleKind; generalLedgerId: number; billNumber: string; billDate: string; dueDate: string; amount: string }) =>
+    req<{ id: number }>(`/api/opening-bills?companyId=${body.companyId}`, { method: "POST", body: JSON.stringify(body) }),
+  remove: (id: number, companyId: number, userId: number) => req<{ id: number }>(`/api/opening-bills/${id}?${qstr({ companyId, userId })}`, { method: "DELETE" }),
+};
+
 export const cashBankApi = {
   lookups: (companyId: number) => req<CbLookups>(`/api/cash-bank-vouchers/lookups?companyId=${companyId}`),
   list: (p: { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
@@ -382,6 +430,7 @@ export const cashBankApi = {
   reverse: (id: number, companyId: number, userId: number, reason: string, date?: string) =>
     req<CbWrite>(`/api/cash-bank-vouchers/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
   ageing: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
+  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
   advances: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) =>
     req<{ rows: OpenAdvance[]; count: number; total: string }>(`/api/cash-bank-vouchers/advances?${qstr(p)}`),
   advanceApplications: (p: { companyId: number; kind: SettleKind; documentId: number }) =>
@@ -393,6 +442,34 @@ export const cashBankApi = {
   openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean }) =>
     req<{ rows: OpenDocument[]; count: number; total: string }>(`/api/cash-bank-vouchers/open-documents?${qstr({ ...p, all: p.all ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; date: string; excludeId?: number }) => req<CbBalance>(`/api/cash-bank-vouchers/balance?${qstr(p)}`),
+};
+
+// ---- Bank reconciliation: statement matching is separate from Cash Reports and cash/bank vouchers ----
+export interface BankReconciliationLedger { id: number; code: string; name: string }
+export interface BankReconciliationTransaction {
+  sourceType: "JOURNAL" | "CASH_BANK"; sourceLineId: number; date: string; voucherNumber: string;
+  sourceLabel: string; memo: string; debit: string; credit: string; selected: boolean;
+}
+export interface BankReconciliationData {
+  ledgers: BankReconciliationLedger[];
+  previous: { statementDate: string; statementBalance: string } | null;
+  beginningBalance: string; bookBalance: string;
+  currentStatement: { id: number; statementEndingBalance: string; status: "IN_PROGRESS" | "RECONCILED" } | null;
+  transactions: BankReconciliationTransaction[];
+}
+export interface BankReconciliationBody {
+  companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; statementDate: string;
+  statementEndingBalance: string; userId?: number; items: { sourceType: "JOURNAL" | "CASH_BANK"; sourceLineId: number }[];
+}
+export interface BankReconciliationWrite {
+  id: number; status: "IN_PROGRESS" | "RECONCILED"; beginningBalance: string; adjustedBalance: string;
+  statementEndingBalance: string; difference: string;
+}
+export const bankReconciliationApi = {
+  get: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId?: number | ""; statementDate: string }) =>
+    req<BankReconciliationData>(`/api/bank-reconciliation?${qstr(p)}`),
+  save: (body: BankReconciliationBody) =>
+    req<BankReconciliationWrite>("/api/bank-reconciliation", { method: "POST", body: JSON.stringify(body) }),
 };
 
 // ---- Sales invoices: direct customer invoice flow ----

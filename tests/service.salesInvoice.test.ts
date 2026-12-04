@@ -84,6 +84,9 @@ describe.skipIf(!DB_READY)("sales invoice service layer", () => {
       expect(amountFor(w.taxGLId, "credit")).toBe(20);
       expect(Number(ledger.reduce((n, r) => n + Number(r.debit), 0))).toBe(Number(ledger.reduce((n, r) => n + Number(r.credit), 0)));
 
+      const jv = await import("../server/services/journalVoucher");
+      await expect(jv.reverseJournalVoucher(posted.journalVoucherId, w.companyId, ACTOR, { tx, reason: "from the journal screen" })).rejects.toThrow(/made by Sales invoice/);
+
       const reversed = await svc.reverseSalesInvoice(saved.id, ACTOR, { tx, date: "2025-10-20", reason: "Incorrect invoice" });
       const [original] = await rows(tx, sql`select i."isPosted", r.id as "reversedById" from "SalesInvoice" i left join "SalesInvoice" r on r."reversalOfId" = i.id and r."isPosted" where i.id = ${saved.id}`);
       expect(original.isPosted).toBe(true);
