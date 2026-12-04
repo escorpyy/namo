@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  numeric,
   pgTable,
   serial,
   smallint,
@@ -235,5 +236,40 @@ export const statementLineMapping = pgTable(
       "StatementLineMapping_account_flag_check",
       sql`${t.accountFlag} IS NULL OR ${t.statement} IN ('BS', 'CFS')`,
     ),
+  ],
+);
+
+export const statementNote = pgTable(
+  "StatementNote",
+  {
+    id: serial().primaryKey(),
+    templateId: integer().notNull().references(() => statementTemplate.id, { onDelete: "cascade" }),
+    reference: varchar({ length: 32 }).notNull().default(""),
+    title: varchar({ length: 160 }).notNull(),
+    sortOrder: integer().notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("StatementNote_id_templateId_key").on(t.id, t.templateId),
+    uniqueIndex("StatementNote_templateId_reference_key").on(t.templateId, t.reference).where(sql`${t.reference} <> ''`),
+    index("StatementNote_templateId_sortOrder_idx").on(t.templateId, t.sortOrder),
+  ],
+);
+
+export const statementNoteLedger = pgTable(
+  "StatementNoteLedger",
+  {
+    id: serial().primaryKey(),
+    noteId: integer().notNull().references(() => statementNote.id, { onDelete: "cascade" }),
+    name: varchar({ length: 160 }).notNull(),
+    currentValue: numeric({ precision: 18, scale: 6 }).notNull().default("0"),
+    previousValue: numeric({ precision: 18, scale: 6 }).notNull().default("0"),
+    sortOrder: integer().notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("StatementNoteLedger_noteId_sortOrder_idx").on(t.noteId, t.sortOrder),
   ],
 );

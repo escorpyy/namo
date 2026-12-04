@@ -608,8 +608,10 @@ export interface StatementTemplateMappingDefinition {
   accountFlag?: "IS_CASH_OR_BANK" | null; cfsSource?: "BS_MOVEMENT" | "PL_ADDBACK" | "CASH_FLAG" | null;
   movementKind?: "DRAWINGS" | "DIVIDENDS" | "CAPITAL_INTRODUCED" | "TRANSFER" | "OTHER" | null; sortOrder?: number;
 }
+export interface StatementTemplateLedgerDefinition { name: string; currentValue: string; previousValue: string; sortOrder?: number }
+export interface StatementTemplateNoteDefinition { reference: string; title: string; sortOrder?: number; ledgers: StatementTemplateLedgerDefinition[] }
 export interface StatementTemplateDefinition {
-  lines: StatementTemplateLineDefinition[]; formulas: StatementTemplateFormulaDefinition[]; mappings: StatementTemplateMappingDefinition[];
+  lines: StatementTemplateLineDefinition[]; formulas: StatementTemplateFormulaDefinition[]; mappings: StatementTemplateMappingDefinition[]; notes: StatementTemplateNoteDefinition[];
 }
 export interface StatementTemplateSummary {
   id: number; companyId: number; name: string; description: string | null; isSystem: boolean; isDefault: boolean; isActive: boolean;
@@ -619,6 +621,7 @@ export interface StatementTemplate extends StatementTemplateSummary {
   lines: (StatementTemplateLineDefinition & { id: number; parentLineId: number | null; parentCode: string | null })[];
   formulas: (StatementTemplateFormulaDefinition & { id: number; lineId: number; termLineId: number })[];
   mappings: (StatementTemplateMappingDefinition & { id: number; lineId: number })[];
+  notes: (StatementTemplateNoteDefinition & { id: number; ledgers: (StatementTemplateLedgerDefinition & { id: number; noteId: number })[] })[];
 }
 export interface StatementEngineLineResult {
   id: number; code: string; label: string; parentLineId: number | null; lineType: StatementTemplateLineType;

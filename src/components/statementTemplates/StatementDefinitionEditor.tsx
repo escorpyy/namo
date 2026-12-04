@@ -105,7 +105,7 @@ export function StatementDefinitionEditor({ definition, statement, readOnly, loo
     {!lines.length ? <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">No lines in this statement yet. Add a heading, mapped line, or computed line.</div> : lines.map((line) => {
       const lineMappings = mappingIndices.filter(({ mapping }) => mapping.lineCode === line.code);
       const lineFormulas = formulaIndices.filter(({ formula }) => formula.lineCode === line.code);
-      return <article key={`${statement}:${line.code}`} className="rounded border bg-white shadow-sm">
+      return <article key={`${statement}:${line.code}`} data-line-code={line.code} className="rounded border bg-white shadow-sm">
         <div className="grid gap-2 p-3 md:grid-cols-12">
           <label className="text-[11px] font-medium text-slate-600 md:col-span-2" title="Internal reference for this template line, not a ledger/account code.">Template line code<input className={`${control} mt-1`} maxLength={64} placeholder="e.g. SALES_REVENUE" value={line.code} disabled={readOnly} onChange={(e) => updateLine(line.code, { code: e.target.value.toUpperCase() })} /></label>
           <label className="text-[11px] font-medium text-slate-600 md:col-span-4">Caption<input className={`${control} mt-1`} maxLength={160} value={line.label} disabled={readOnly} onChange={(e) => updateLine(line.code, { label: e.target.value })} /></label>

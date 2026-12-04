@@ -16,15 +16,17 @@ import { StatementTreeEditor } from "../../components/statementTemplates/Stateme
 import { TREE_STATEMENTS, type Chart } from "../../lib/statementTree";
 import type { StatementEngineLineResult } from "../../api";
 import { StatementTemplateReport } from "../../components/statementTemplates/StatementTemplateReport";
+import { StatementNotesEditor } from "../../components/statementTemplates/StatementNotesEditor";
 
 const STATEMENTS: StatementTemplateStatement[] = ["PL", "BS", "CFS", "SCOE"];
 const statementTitle: Record<StatementTemplateStatement, string> = { PL: "P&L", BS: "Balance Sheet", CFS: "Cash Flow", SCOE: "Changes in Equity" };
-const blankDefinition = (): StatementTemplateDefinition => ({ lines: [], formulas: [], mappings: [] });
+const blankDefinition = (): StatementTemplateDefinition => ({ lines: [], formulas: [], mappings: [], notes: [] });
 function definitionFrom(template: StatementTemplate): StatementTemplateDefinition {
   return {
     lines: template.lines.map(({ statement, code, label, parentCode, sortOrder, axis, lineType, nature, role, allowedTypes, noteNo, drillDepth, showWhenZero }) => ({ statement, code, label, parentCode, sortOrder, axis, lineType, nature, role, allowedTypes, noteNo, drillDepth, showWhenZero })),
     formulas: template.formulas.map(({ statement, lineCode, termCode, sign, sortOrder }) => ({ statement, lineCode, termCode, sign, sortOrder })),
     mappings: template.mappings.map(({ statement, lineCode, accountGroupId, accountSubGroupId, generalLedgerId, glSetupRole, fallbackGeneralLedgerId, accountFlag, cfsSource, movementKind, sortOrder }) => ({ statement, lineCode, accountGroupId, accountSubGroupId, generalLedgerId, glSetupRole, fallbackGeneralLedgerId, accountFlag, cfsSource, movementKind, sortOrder })),
+    notes: template.notes.map(({ reference, title, sortOrder, ledgers }) => ({ reference, title, sortOrder, ledgers: ledgers.map(({ name, currentValue, previousValue, sortOrder: ledgerSortOrder }) => ({ name, currentValue, previousValue, sortOrder: ledgerSortOrder })) })),
   };
 }
 function snapshot(name: string, description: string, definition: StatementTemplateDefinition) { return JSON.stringify({ name, description, definition }); }
@@ -41,7 +43,7 @@ export default function StatementTemplatesScreen(p: {
   const [definition, setDefinition] = useState<StatementTemplateDefinition>(blankDefinition());
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [activeStatement, setActiveStatement] = useState<StatementTemplateStatement>("PL");
-  const [tab, setTab] = useState<"definition" | "report">("definition");
+  const [tab, setTab] = useState<"definition" | "notes" | "report">("definition");
   const [lookups, setLookups] = useState<{ groups: Row[]; subgroups: Row[]; ledgers: Awaited<ReturnType<typeof glSetupApi.get>>["ledgers"]; roles: Awaited<ReturnType<typeof glSetupApi.get>>["roles"] }>({ groups: [], subgroups: [], ledgers: [], roles: [] });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -172,6 +174,25 @@ export default function StatementTemplatesScreen(p: {
     } catch (e) { setError((e as Error).message || "Could not save template changes."); }
     finally { setBusy(false); }
   };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      const target = event.target as HTMLElement | null;
+      const editing = !!target?.closest("input,textarea,select,[contenteditable='true']");
+      if ((event.ctrlKey || event.metaKey) && key === "s") {
+        event.preventDefault(); void save(); return;
+      }
+      if (editing || !event.altKey) return;
+      const statementIndex = ["1", "2", "3", "4"].indexOf(event.key);
+      if (statementIndex >= 0) { event.preventDefault(); setTab("definition"); setActiveStatement(STATEMENTS[statementIndex]); return; }
+      if (key === "p") { event.preventDefault(); setTab("report"); return; }
+      if (key === "n") { event.preventDefault(); setTab("notes"); return; }
+      if (key === "l") { event.preventDefault(); setTab("definition"); setEditorMode("simple"); return; }
+      if (key === "a") { event.preventDefault(); setTab("definition"); setEditorMode("advanced"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const discardChanges = () => {
     if (!template || !dirty) return;
     const original = definitionFrom(template);
@@ -221,7 +242,7 @@ export default function StatementTemplatesScreen(p: {
         const parsed = JSON.parse(String(reader.result));
         const imported = parsed.definition ?? parsed;
         if (!imported || !Array.isArray(imported.lines) || !Array.isArray(imported.formulas) || !Array.isArray(imported.mappings)) throw new Error("That file is not a statement template export.");
-        applyDefinition(imported as StatementTemplateDefinition);
+        applyDefinition({ ...imported, notes: Array.isArray(imported.notes) ? imported.notes : [] } as StatementTemplateDefinition);
         if (typeof parsed.name === "string" && parsed.name.trim()) setName(parsed.name);
         if (typeof parsed.description === "string") setDescription(parsed.description);
         setError("");
@@ -302,6 +323,7 @@ export default function StatementTemplatesScreen(p: {
       : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
       <nav className="statement-designer-tabs flex shrink-0 flex-wrap items-center gap-1 border-b px-3" aria-label="Statement design workflow">
         <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
+        <button type="button" className={tabBtn(tab === "notes")} onClick={() => setTab("notes")}>Notes to the Accounts <span className="rounded bg-slate-100 px-1.5 text-[10px]">{definition.notes.length}</span></button>
         <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Preview &amp; validate</button>
         <span className={`ml-auto hidden rounded px-2 py-1 text-[10px] font-medium sm:inline ${dirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`} role="status">{dirty ? "Draft · unsaved changes" : template.isSystem ? "System template · read-only" : "Saved template"}</span>
         {tab === "definition" && <>
@@ -316,7 +338,9 @@ export default function StatementTemplatesScreen(p: {
         </>}
       </nav>
       <div className="lg-scroll min-h-0 flex-1 overflow-auto p-2">
-        {tab === "definition"
+        {tab === "notes"
+          ? <StatementNotesEditor definition={definition} readOnly={readOnlyTemplate} onChange={applyDefinition} onGoToLine={(statement, code) => { setTab("definition"); setActiveStatement(statement as StatementTemplateStatement); setEditorMode("advanced"); setTimeout(() => document.querySelector(`[data-line-code="${CSS.escape(code)}"]`)?.scrollIntoView({ block: "center" }), 0); }} />
+          : tab === "definition"
           ? (TREE_STATEMENTS.includes(activeStatement) && editorMode === "simple"
             ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} chart={chart} values={values} valuesBusy={valuesBusy}
                 valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}

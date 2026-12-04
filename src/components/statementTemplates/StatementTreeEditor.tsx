@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
 import type { StatementTemplateDefinition as Def, StatementTemplateStatement as St } from "../../api";
 import {
@@ -185,6 +185,23 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
     }
     apply(next);
   };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editing = !!target?.closest("input,textarea,select,[contenteditable='true']");
+      if (editing) return;
+      if (event.key === "/") { event.preventDefault(); document.querySelector<HTMLInputElement>("[data-statement-search]")?.focus(); return; }
+      if (!event.altKey || readOnly) return;
+      const key = event.key.toLowerCase();
+      if (key === "a") { event.preventDefault(); setAccountDlg({ addTo: null, after: selected }); }
+      else if (key === "g") { event.preventDefault(); newSection(); }
+      else if (key === "t") { event.preventDefault(); setTotalDlg({ edit: null, after: selected }); }
+      else if (key === "b") { event.preventDefault(); buildFromChart(); }
+      else if (key === "r") { event.preventDefault(); onRefreshValues(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [buildFromChart, newSection, onRefreshValues, readOnly, selected]);
   const specials = SPECIALS.filter((s) => s.statements.includes(statement) && !specialInUse(definition, statement, s.key));
   const noteFor = (code: string) => values[code];
   const selectedRow = selected ? rows.find((row) => row.line.code === selected) ?? null : null;
@@ -212,8 +229,8 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
         <span className="ml-auto flex items-center gap-2">{valuesNote && <span className="text-amber-700">{valuesNote}</span>}<button type="button" className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={11} className={valuesBusy ? "animate-spin" : ""} />Refresh amounts</button></span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-[220px] flex-1 items-center"><Search size={13} className="pointer-events-none absolute left-2 text-slate-400" /><input className="fld h-7 pl-7" aria-label={`Search ${title[statement]} lines`} placeholder="Search lines, codes, or mappings" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <span className="text-[10px] text-slate-500">{query ? `${visibleRows.length} of ${rows.length} lines` : `${rows.length} lines`}</span>
+        <label className="relative flex min-w-[220px] flex-1 items-center"><Search size={13} className="pointer-events-none absolute left-2 text-slate-400" /><input id="statement-line-search" data-statement-search className="fld h-7 pl-7" aria-label={`Search ${title[statement]} lines`} placeholder="Search lines, codes, or mappings ( / )" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <span className="text-[10px] text-slate-500">{query ? `${visibleRows.length} of ${rows.length} lines` : `${rows.length} lines`} · Shortcuts: Alt+A accounts, Alt+G section, Alt+T total</span>
         {query && <button type="button" className="text-[11px] text-cyan-800 hover:underline" onClick={() => setQuery("")}>Clear search</button>}
       </div>
       </div>

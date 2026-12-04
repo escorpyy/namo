@@ -25,7 +25,9 @@ type DefinitionMapping = {
   accountFlag?: "IS_CASH_OR_BANK" | null; cfsSource?: "BS_MOVEMENT" | "PL_ADDBACK" | "CASH_FLAG" | null;
   movementKind?: "DRAWINGS" | "DIVIDENDS" | "CAPITAL_INTRODUCED" | "TRANSFER" | "OTHER" | null; sortOrder?: number;
 };
-export type TemplateDefinition = { lines: DefinitionLine[]; formulas: DefinitionFormula[]; mappings: DefinitionMapping[] };
+export type DefinitionLedger = { name: string; currentValue: string; previousValue: string; sortOrder?: number };
+export type DefinitionNote = { reference: string; title: string; sortOrder?: number; ledgers: DefinitionLedger[] };
+export type TemplateDefinition = { lines: DefinitionLine[]; formulas: DefinitionFormula[]; mappings: DefinitionMapping[]; notes?: DefinitionNote[] };
 const keyOf = (statement: string, code: string) => `${statement}\u0000${code}`;
 const isStatement = (v: unknown): v is Statement => typeof v === "string" && (STATEMENTS as readonly string[]).includes(v);
 const asInt = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 2_147_483_647;
@@ -52,10 +54,12 @@ export async function listStatementTemplates(companyId: number) {
 
 export async function getStatementTemplate(companyId: number, templateId: number, tx: Tx | typeof db = db) {
   const template = await ownedTemplate(tx, companyId, templateId);
-  const [lines, formulas, mappings] = await Promise.all([
+  const [lines, formulas, mappings, notes, ledgers] = await Promise.all([
     tx.select().from(S.statementLine).where(eq(S.statementLine.templateId, templateId)).orderBy(S.statementLine.statement, S.statementLine.sortOrder, S.statementLine.id),
     tx.select().from(S.statementLineFormula).where(eq(S.statementLineFormula.templateId, templateId)).orderBy(S.statementLineFormula.statement, S.statementLineFormula.lineId, S.statementLineFormula.sortOrder),
     tx.select().from(S.statementLineMapping).where(eq(S.statementLineMapping.templateId, templateId)).orderBy(S.statementLineMapping.statement, S.statementLineMapping.lineId, S.statementLineMapping.sortOrder),
+    tx.select().from(S.statementNote).where(eq(S.statementNote.templateId, templateId)).orderBy(S.statementNote.sortOrder, S.statementNote.id),
+    tx.select().from(S.statementNoteLedger).innerJoin(S.statementNote, eq(S.statementNoteLedger.noteId, S.statementNote.id)).where(eq(S.statementNote.templateId, templateId)).orderBy(S.statementNoteLedger.noteId, S.statementNoteLedger.sortOrder, S.statementNoteLedger.id),
   ]);
   const codeByKey = new Map(lines.map((l) => [keyOf(l.statement, l.code), l.code]));
   const lineCodeById = new Map(lines.map((l) => [l.id, l.code]));
@@ -64,11 +68,44 @@ export async function getStatementTemplate(companyId: number, templateId: number
     lines: lines.map((l) => ({ ...l, parentCode: l.parentLineId === null ? null : lineCodeById.get(l.parentLineId) ?? null })),
     formulas: formulas.map((f) => ({ ...f, lineCode: lineCodeById.get(f.lineId) ?? null, termCode: lineCodeById.get(f.termLineId) ?? null })),
     mappings: mappings.map((m) => ({ ...m, lineCode: lineCodeById.get(m.lineId) ?? null })),
+    notes: notes.map((note) => ({ ...note, ledgers: ledgers.filter((row) => row.StatementNoteLedger.noteId === note.id).map((row) => row.StatementNoteLedger) })),
   };
+}
+
+const normalizeAmount = (value: unknown, field: string) => {
+  if (value === null || value === undefined || value === "") return "0";
+  if (typeof value !== "string" && typeof value !== "number") fail(`${field} must be a number.`, "notes");
+  const raw = String(value).trim().replace(/,/g, "");
+  const negative = raw.startsWith("(") && raw.endsWith(")");
+  const numeric = negative ? raw.slice(1, -1) : raw;
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(numeric)) fail(`${field} must be a valid number.`, "notes");
+  const n = Number(numeric) * (negative ? -1 : 1);
+  if (!Number.isFinite(n) || Math.abs(n) > 999999999999) fail(`${field} is outside the supported range.`, "notes");
+  return n.toFixed(6).replace(/\.?(0+)$/, "");
+};
+
+function validateNotes(notes: DefinitionNote[] | undefined) {
+  if (notes === undefined) return [];
+  if (!Array.isArray(notes) || notes.length > 2000) fail("notes must be an array of 2,000 items or fewer.", "notes");
+  const refs = new Set<string>();
+  return notes.map((note, i) => {
+    if (!note || typeof note !== "object" || typeof note.reference !== "string" || note.reference.length > 32 || typeof note.title !== "string" || !note.title.trim() || note.title.length > 160 || !Array.isArray(note.ledgers) || note.ledgers.length > 500) fail(`Invalid note ${i + 1}.`, "notes");
+    const reference = note.reference.trim();
+    if (reference && refs.has(reference.toLowerCase())) fail(`Duplicate note reference ${reference}.`, "notes");
+    if (reference) refs.add(reference.toLowerCase());
+    return {
+      reference, title: note.title.trim(), sortOrder: asOrder(note.sortOrder ?? i) ? note.sortOrder ?? i : i,
+      ledgers: note.ledgers.map((ledger, j) => {
+        if (!ledger || typeof ledger !== "object" || typeof ledger.name !== "string" || !ledger.name.trim() || ledger.name.length > 160) fail(`Invalid ledger ${j + 1} in note ${i + 1}.`, "notes");
+        return { name: ledger.name.trim(), currentValue: normalizeAmount(ledger.currentValue, `Current value in note ${i + 1}`), previousValue: normalizeAmount(ledger.previousValue, `Previous value in note ${i + 1}`), sortOrder: asOrder(ledger.sortOrder ?? j) ? ledger.sortOrder ?? j : j };
+      }),
+    };
+  });
 }
 
 export function validateDefinition(def: TemplateDefinition) {
   if (!def || !Array.isArray(def.lines) || !Array.isArray(def.formulas) || !Array.isArray(def.mappings)) fail("lines, formulas, and mappings must be arrays.");
+  const notes = validateNotes(def.notes);
   if (def.lines.length > 1000 || def.formulas.length > 5000 || def.mappings.length > 5000) fail("Template definition exceeds the supported size.");
   if (def.lines.some((v) => !v || typeof v !== "object" || Array.isArray(v)) || def.formulas.some((v) => !v || typeof v !== "object" || Array.isArray(v)) || def.mappings.some((v) => !v || typeof v !== "object" || Array.isArray(v))) fail("Definition entries must be objects.");
   const lineByKey = new Map<string, DefinitionLine>();
@@ -166,7 +203,7 @@ export function validateDefinition(def: TemplateDefinition) {
     }
     if (!asOrder(mapping.sortOrder ?? 0)) fail("Mapping sortOrder must be an integer.", "mappings");
   }
-  return { lineByKey, formulasByCode };
+  return { lineByKey, formulasByCode, notes };
 }
 
 async function validateTargets(tx: Tx, companyId: number, mappings: DefinitionMapping[]) {
@@ -200,12 +237,13 @@ async function validateTargets(tx: Tx, companyId: number, mappings: DefinitionMa
 }
 
 export async function writeDefinition(tx: Tx, companyId: number, templateId: number, def: TemplateDefinition) {
-  validateDefinition(def);
+  const validated = validateDefinition(def);
   await validateTargets(tx, companyId, def.mappings);
   await tx.delete(S.statementLineMapping).where(eq(S.statementLineMapping.templateId, templateId));
   await tx.delete(S.statementLineFormula).where(eq(S.statementLineFormula.templateId, templateId));
   await tx.update(S.statementLine).set({ parentLineId: null }).where(eq(S.statementLine.templateId, templateId));
   await tx.delete(S.statementLine).where(eq(S.statementLine.templateId, templateId));
+  await tx.delete(S.statementNote).where(eq(S.statementNote.templateId, templateId));
 
   const lineIds = new Map<string, number>();
   const pending = [...def.lines];
@@ -235,6 +273,12 @@ export async function writeDefinition(tx: Tx, companyId: number, templateId: num
     glSetupRole: m.glSetupRole ?? null, fallbackGeneralLedgerId: m.fallbackGeneralLedgerId ?? null, accountFlag: m.accountFlag ?? null,
     cfsSource: m.cfsSource ?? null, movementKind: m.movementKind ?? null, sortOrder: m.sortOrder ?? 0,
   })));
+  if (validated.notes.length) {
+    for (const note of validated.notes) {
+      const [inserted] = await tx.insert(S.statementNote).values({ templateId, reference: note.reference, title: note.title, sortOrder: note.sortOrder }).returning({ id: S.statementNote.id });
+      if (note.ledgers.length) await tx.insert(S.statementNoteLedger).values(note.ledgers.map((ledger) => ({ noteId: inserted.id, name: ledger.name, currentValue: ledger.currentValue, previousValue: ledger.previousValue, sortOrder: ledger.sortOrder })));
+    }
+  }
 }
 
 export async function createStatementTemplate(companyId: number, name: string, description: string | null, actor: Actor) {
@@ -267,6 +311,7 @@ export async function copyStatementTemplate(companyId: number, sourceId: number,
       generalLedgerId: m.generalLedgerId, glSetupRole: m.glSetupRole, fallbackGeneralLedgerId: m.fallbackGeneralLedgerId,
       accountFlag: m.accountFlag, cfsSource: m.cfsSource, movementKind: m.movementKind, sortOrder: m.sortOrder,
     })),
+    notes: source.notes.map((n: any) => ({ reference: n.reference, title: n.title, sortOrder: n.sortOrder, ledgers: n.ledgers.map((l: any) => ({ name: l.name, currentValue: l.currentValue, previousValue: l.previousValue, sortOrder: l.sortOrder })) })),
   };
   if (!name.trim() || name.length > 100) fail("Copy name is required (100 characters maximum).", "name");
   return inActorTx(actor, undefined, async (tx) => {

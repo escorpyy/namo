@@ -93,6 +93,7 @@ export function normalize(def: Def, st: St): Def {
     lines: draft.lines,
     formulas: [...def.formulas.filter((f) => f.statement !== st), ...formulas],
     mappings: def.mappings.filter((m) => m.statement !== st || mappedCodes.has(m.lineCode)),
+    notes: def.notes,
   };
 }
 
@@ -269,6 +270,7 @@ export function removeRow(def: Def, st: St, code: string): Def {
     lines: moved,
     formulas: def.formulas.filter((f) => !(f.statement === st && (f.lineCode === code || f.termCode === code))),
     mappings: def.mappings.filter((m) => !(m.statement === st && m.lineCode === code)),
+    notes: def.notes,
   }, st);
 }
 
@@ -392,7 +394,7 @@ const sectionsOf = (st: St): { code: string; label: string; types: StatementAcco
  */
 export function autoBuild(def: Def, st: St, chart: Chart): Def {
   if (!TREE_STATEMENTS.includes(st)) return def;
-  let next: Def = { lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st) };
+  let next: Def = { lines: def.lines.filter((l) => l.statement !== st), formulas: def.formulas.filter((f) => f.statement !== st), mappings: def.mappings.filter((m) => m.statement !== st), notes: def.notes };
   const add = (line: Line, parent: string | null) => { next = place(next, st, line, parent, childrenOf(linesOf(next, st), parent).slice(-1)[0]?.code ?? null); };
   const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
   const sections = sectionsOf(st);
@@ -439,7 +441,7 @@ export function autoBuild(def: Def, st: St, chart: Chart): Def {
     const liab = linesOf(next, st).find((l) => l.code === "LIABILITIES"), eq = linesOf(next, st).find((l) => l.code === "EQUITY");
     if (liab && eq) next = insertTotal(next, st, "Total Equity & Liabilities", [{ code: "LIABILITIES", sign: 1 }, { code: "EQUITY", sign: 1 }], "EQUITY").def;
   }
-  return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)] };
+  return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)], notes: def.notes };
 }
 
 /** Groups and subgroups of this statement that no row holds yet. */
