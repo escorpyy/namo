@@ -28,7 +28,7 @@ const live = (a: string) => {
 };
 
 // Documents of one customer / vendor ledger that still have something to pay, oldest first. `all` also lists settled ones.
-export async function openDocuments(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId?: number; all?: boolean; asOf?: string }): Promise<OpenDocument[]> {
+export async function openDocuments(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId?: number; subLedgerId?: number | null; all?: boolean; asOf?: string }): Promise<OpenDocument[]> {
   const sales = o.kind === "SALES_INVOICE";
   const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
   const rows = (await db_.execute(sales
@@ -37,7 +37,7 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
             (coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."salesInvoiceId" = d.id and ${live("bs")}), 0)
               + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."salesInvoiceId" = d.id and ${live("aa")}), 0))::text as settled,
             (${asOf}::date - coalesce(d."dueDate", d."invoiceDate")) as late
-          from "SalesInvoice" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."customerGLId" = ${o.generalLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null
+          from "SalesInvoice" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."customerGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null
             and not exists (select 1 from "SalesInvoice" r where r."reversalOfId" = d.id and r."isPosted") order by d."invoiceDate", d.id`
     : sql`select d.id, d."vendorGLId" as gl, d."invoiceNumber" as number, to_char(d."invoiceDate",'YYYY-MM-DD') as date, null::text as "dueDate",
             (d."totalAmount" - coalesce((select sum(rt."totalAmount") from "PurchaseBill" rt where rt."returnOfBillId" = d.id and rt."isPosted"
@@ -45,7 +45,7 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
             (coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."purchaseBillId" = d.id and ${live("bs")}), 0)
               + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."purchaseBillId" = d.id and ${live("aa")}), 0))::text as settled,
             (${asOf}::date - d."invoiceDate") as late
-          from "PurchaseBill" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."vendorGLId" = ${o.generalLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null and d."returnOfBillId" is null
+          from "PurchaseBill" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."vendorGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null and d."returnOfBillId" is null
             and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = d.id and r."isPosted") order by d."invoiceDate", d.id`)) as any[];
   return rows.map((r) => {
     const out = paise(r.total) - paise(r.settled);

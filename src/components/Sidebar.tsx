@@ -23,6 +23,8 @@ import {
     "sales-invoices",
     "purchase-returns",
     "sales-returns",
+    "debit-note",
+    "credit-note",
     "rpt-vat",
     "rpt-outstanding",
     "rpt-ageing",

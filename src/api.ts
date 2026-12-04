@@ -45,6 +45,34 @@ export const api = {
   context: () => req<ContextData>("/api/context"),
 };
 
+export type FinancialNoteKind = "CREDIT" | "DEBIT";
+export interface FinancialNoteLookups {
+  parties: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean }[];
+  subLedgers: { id: number; code: string; name: string; generalLedgerId: number | null; isActive: boolean }[];
+  ledgers: { id: number; code: string; name: string; requiresSubLedger: boolean; isActive: boolean }[];
+  fiscalYears: { code: string; startDate: string; endDate: string; isActive: boolean; isClosed: boolean; isCurrent: boolean }[];
+}
+export interface FinancialNoteRow {
+  id: number; kind: FinancialNoteKind; noteNumber: string; noteDate: string; fiscalYear: string; partyGLId: number; partyCode: string; partyName: string;
+  subLedgerId: number | null; subLedgerName: string | null; partyReferenceNo: string | null; reason: string; totalAmount: string; appliedAmount: string;
+  availableAmount: string; journalVoucherId: number; voucherNumber: string | null; reversed: boolean; state: "POSTED" | "REVERSED";
+}
+export interface FinancialNoteDocument extends FinancialNoteRow {
+  companyId: number; branchId: number; subLedgerCode: string | null; reversedBy: { id: number; voucherNumber: string } | null;
+  reversible: boolean; allocations: { id: number; kind: "SALES_INVOICE" | "PURCHASE_BILL"; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }[];
+  lines: { generalLedgerId: number; glCode: string; glName: string; amount: string; narration: string | null; debit: string; credit: string }[];
+}
+export const financialNoteApi = {
+  lookups: (companyId: number, kind: FinancialNoteKind) => req<FinancialNoteLookups>(`/api/financial-notes/lookups?${qstr({ companyId, kind })}`),
+  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null }) =>
+    req<{ rows: OpenDocument[] }>(`/api/financial-notes/open-documents?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
+  get: (id: number, companyId: number) => req<FinancialNoteDocument>(`/api/financial-notes/${id}?companyId=${companyId}`),
+  create: (body: Record<string, unknown>) => req<{ result: { id: number; noteNumber: string; totalAmount: string; voucherNumber: string }; document: FinancialNoteDocument }>("/api/financial-notes", { method: "POST", body: JSON.stringify(body) }),
+  apply: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/apply?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
+  reverse: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
+};
+
 // Counts the narrations created, changed or deleted in this browser session, so the cached list that the narration fields offer
 // (src/lib/narrations.ts) knows when it is out of date.
 let narrationEdits = 0;

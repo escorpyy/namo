@@ -29,6 +29,7 @@ import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
 import SalesChallanWorkspace from "./screens/sales/SalesChallanWorkspace";
 import { PurchaseReturnWorkspace, SalesReturnWorkspace } from "./screens/returns/ReturnsScreen";
+import FinancialNoteWorkspace from "./screens/notes/FinancialNoteWorkspace";
 import PurchaseBillWorkspace from "./screens/purchase/PurchaseBillWorkspace";
 import PurchaseOrderWorkspace from "./screens/purchase/PurchaseOrderWorkspace";
 import PurchaseChallanWorkspace from "./screens/purchase/PurchaseChallanWorkspace";
@@ -221,6 +222,13 @@ export default function App() {
         {/* key: screen ya company badalne par list reload + form reset */}
         {screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
+        ) : screen === "debit-note" || screen === "credit-note" ? (
+          <FinancialNoteWorkspace
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "credit-note" ? "CREDIT" : "DEBIT"}
+            companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
         ) : screen === "sales-returns" || screen === "purchase-returns" ? (
           (() => {
             const returnProps = {
