@@ -1,7 +1,7 @@
 import { Router } from "express";
 import * as V from "../services/cashBankVoucher";
 import { db } from "../db";
-import { ageingReport, advanceTotal, applicationsOf, applyAdvancesFor, openAdvances, openDocuments, outstandingTotal, undoApplicationFor, type SettlementKind } from "../services/billSettlement";
+import { ageingReport, advanceTotal, applicationsOf, applyAdvancesFor, openAdvances, openDocuments, outstandingReport, outstandingTotal, undoApplicationFor, type SettlementKind } from "../services/billSettlement";
 import { INSTRUMENTS, MAX_ENTRY_LINES } from "../../shared/cashBankVoucher";
 import { HttpError, idParam, wrap } from "./_util";
 import { actorOf, companyOf, lockOverrideOf, pick, q, rows, whole, optWhole, type Kind } from "./_input";
@@ -28,7 +28,7 @@ export const cashBankVoucherRouter = Router();
 const HEAD = {
   fiscalYear: "str", voucherDate: "date", cashBankLedgerId: "int", cashBankSubLedgerId: "int", instrumentType: INSTRUMENTS.map((i) => i.value) as string[], chequeNumber: "str", chequeDate: "date", payeeReference: "str", remarks: "str",
 } as const satisfies Record<string, Kind>;
-const SETTLEMENT = { kind: ["SALES_INVOICE", "PURCHASE_BILL"] as string[], documentId: "int", amount: "num" } as const satisfies Record<string, Kind>;
+const SETTLEMENT = { kind: ["SALES_INVOICE", "PURCHASE_BILL", "OPENING_BILL"] as string[], documentId: "int", amount: "num" } as const satisfies Record<string, Kind>;
 const LINE = { generalLedgerId: "int", subLedgerId: "int", receipt: "num", payment: "num", narration: "str" } as const satisfies Record<string, Kind>;
 
 function inputOf(body: unknown, companyId: number, branchId: number): V.VoucherInput {
@@ -59,6 +59,10 @@ const kindOf = (v: unknown): SettlementKind => {
 
 cashBankVoucherRouter.get("/ageing", wrap(async (req, res) => {
   res.json(await ageingReport(db, { companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
+}));
+
+cashBankVoucherRouter.get("/outstanding", wrap(async (req, res) => {
+  res.json(await outstandingReport(db, { companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
 }));
 
 // Advances (receipts / payments not fully settled against bills) of one account, and what has been applied to one document.

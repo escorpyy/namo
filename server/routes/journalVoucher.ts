@@ -87,7 +87,7 @@ function settlementsOf(v: unknown): J.JournalVoucherInput["settlements"] {
   if (!Array.isArray(v) || v.length > 200) throw new HttpError(400, "settlements must be a list of at most 200 entries.", "settlements");
   return v.map((x: any, i: number) => {
     if (!x || typeof x !== "object") throw new HttpError(400, `Settlement ${i + 1} is not valid.`, "settlements");
-    if (x.kind !== "SALES_INVOICE" && x.kind !== "PURCHASE_BILL") throw new HttpError(400, `Settlement ${i + 1}: unknown document type.`, `settlements.${i}.kind`);
+    if (x.kind !== "SALES_INVOICE" && x.kind !== "PURCHASE_BILL" && x.kind !== "OPENING_BILL") throw new HttpError(400, `Settlement ${i + 1}: unknown document type.`, `settlements.${i}.kind`);
     return { kind: x.kind, documentId: whole(x.documentId, `settlements.${i}.documentId`), amount: typeof x.amount === "number" || typeof x.amount === "string" ? x.amount : "" };
   });
 }

@@ -10,9 +10,10 @@ import { type Actor, type Opts, type Tx, inActorTx, parseDate } from "./purchase
 // ledger it credits; a payment settles purchase bills of the vendor ledger it debits. The settlement never moves money; the voucher's own
 // lines do. Outstanding of a document = total - settlements of POSTED vouchers that have not been reversed.
 
-export type SettlementInput = { kind: "SALES_INVOICE" | "PURCHASE_BILL"; documentId: number; amount: unknown };
-export type SettlementKind = SettlementInput["kind"];
-export type OpenDocument = { generalLedgerId: number; id: number; kind: SettlementKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number };
+export type SettlementKind = "SALES_INVOICE" | "PURCHASE_BILL";
+export type DocumentKind = SettlementKind | "OPENING_BILL";
+export type SettlementInput = { kind: DocumentKind; documentId: number; amount: unknown };
+export type OpenDocument = { generalLedgerId: number; id: number; kind: DocumentKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number };
 
 const paise = (v: unknown) => toCents(String(v ?? "0"));
 type Reader = Pick<Tx, "execute">;
@@ -26,6 +27,8 @@ const live = (a: string) => {
     and not exists (select 1 from "JournalVoucher" r where r."reversalOfId" = jv.id and r."isPosted"))`;
   return sql`(${cash} or ${journal})`;
 };
+
+export const sideOf = (kind: SettlementKind) => (kind === "SALES_INVOICE" ? "RECEIVABLE" : "PAYABLE");
 
 // Documents of one customer / vendor ledger that still have something to pay, oldest first. `all` also lists settled ones.
 export async function openDocuments(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId?: number; subLedgerId?: number | null; all?: boolean; asOf?: string }): Promise<OpenDocument[]> {
@@ -47,9 +50,18 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
             (${asOf}::date - d."invoiceDate") as late
           from "PurchaseBill" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."vendorGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null and d."returnOfBillId" is null
             and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = d.id and r."isPosted") order by d."invoiceDate", d.id`)) as any[];
-  return rows.map((r) => {
+  const opening = (await db_.execute(sql`
+    select d.id, d."generalLedgerId" as gl, d."billNumber" as number, to_char(d."billDate",'YYYY-MM-DD') as date,
+           to_char(d."dueDate",'YYYY-MM-DD') as "dueDate", d.amount::text as total,
+           coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."openingBillId" = d.id and ${live("bs")}), 0)::text as settled,
+           (${asOf}::date - coalesce(d."dueDate", d."billDate")) as late, true as opening
+      from "OpeningBill" d where d."companyId" = ${o.companyId} and d.side = ${sideOf(o.kind)}
+      ${o.generalLedgerId ? sql`and d."generalLedgerId" = ${o.generalLedgerId}` : sql``}
+      ${o.subLedgerId != null ? sql`and false` : sql``}
+      order by d."billDate", d.id`)) as any[];
+  return [...opening, ...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || Number(a.id) - Number(b.id)).map((r) => {
     const out = paise(r.total) - paise(r.settled);
-    return { id: r.id as number, generalLedgerId: r.gl as number, kind: o.kind, number: r.number as string, date: r.date as string, dueDate: (r.dueDate ?? null) as string | null, total: formatPaise(paise(r.total)), settled: formatPaise(paise(r.settled)), outstanding: formatPaise(out), overdueDays: Math.max(0, Number(r.late ?? 0)), _out: out };
+    return { id: r.id as number, generalLedgerId: r.gl as number, kind: (r.opening ? "OPENING_BILL" : o.kind) as DocumentKind, number: r.number as string, date: r.date as string, dueDate: (r.dueDate ?? null) as string | null, total: formatPaise(paise(r.total)), settled: formatPaise(paise(r.settled)), outstanding: formatPaise(out), overdueDays: Math.max(0, Number(r.late ?? 0)), _out: out };
   }).filter((r) => o.all || r._out > 0n).map(({ _out, ...r }) => r);
 }
 
@@ -64,6 +76,8 @@ export async function openAdvances(db_: Reader, o: { companyId: number; kind: Se
     select v.id, l."generalLedgerId" as gl, v."voucherNumber" as number, to_char(v."voucherDate",'YYYY-MM-DD') as date,
            sum(${sales ? sql`l.credit` : sql`l.debit`})::text as amount,
            (coalesce((select sum(bs.amount) from "BillSettlement" bs ${sales ? sql`join "SalesInvoice" d on d.id = bs."salesInvoiceId" and d."customerGLId"` : sql`join "PurchaseBill" d on d.id = bs."purchaseBillId" and d."vendorGLId"`} = l."generalLedgerId"
+                       where bs."cashBankVoucherId" = v.id), 0)
+            + coalesce((select sum(bs.amount) from "BillSettlement" bs join "OpeningBill" ob on ob.id = bs."openingBillId" and ob.side = ${sideOf(o.kind)} and ob."generalLedgerId" = l."generalLedgerId"
                        where bs."cashBankVoucherId" = v.id), 0)
             + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."cashBankVoucherId" = v.id and aa."generalLedgerId" = l."generalLedgerId"), 0))::text as used
       from "CashBankVoucher" v join "CashBankVoucherLine" l on l."cashBankVoucherId" = v.id and not l."isCashBankLine" ${o.generalLedgerId ? sql`and l."generalLedgerId" = ${o.generalLedgerId}` : sql``}
@@ -89,7 +103,7 @@ export async function applyAdvances(tx: Tx, o: { companyId: number; kind: Settle
   const [doc] = (await tx.select({ id: table.id, gl: sales ? S.salesInvoice.customerGLId : S.purchaseBill.vendorGLId, no: table.invoiceNumber })
     .from(table as any).where(and(eq(table.id, o.documentId), eq(table.companyId, o.companyId)))) as any[];
   if (!doc) throw new HttpError(404, `That ${sales ? "invoice" : "bill"} was not found in this company.`);
-  const open = (await openDocuments(tx, { companyId: o.companyId, kind: o.kind, generalLedgerId: doc.gl })).find((d) => d.id === doc.id);
+  const open = (await openDocuments(tx, { companyId: o.companyId, kind: o.kind, generalLedgerId: doc.gl })).find((d) => d.kind === o.kind && d.id === doc.id);
   if (!open) throw new HttpError(409, `${doc.no} is not open (it is not posted, was reversed, or is already fully settled).`);
   const advances = new Map((await openAdvances(tx, { companyId: o.companyId, kind: o.kind, generalLedgerId: doc.gl })).map((a) => [a.voucherId, a]));
   let total = 0n;
@@ -143,12 +157,12 @@ export async function outstandingTotal(db_: Reader, o: { companyId: number; kind
 export type SettlementSource = "CASH_BANK" | "JOURNAL";
 export async function settlementsOf(db_: Reader, voucherId: number, source: SettlementSource = "CASH_BANK") {
   const rows = (await db_.execute(sql`
-    select bs.id, bs."salesInvoiceId", bs."purchaseBillId", bs.amount::text as amount, coalesce(si."invoiceNumber", pb."invoiceNumber") as number,
-           to_char(coalesce(si."invoiceDate", pb."invoiceDate"),'YYYY-MM-DD') as date, coalesce(si."customerGLId", pb."vendorGLId") as "generalLedgerId"
-      from "BillSettlement" bs left join "SalesInvoice" si on si.id = bs."salesInvoiceId" left join "PurchaseBill" pb on pb.id = bs."purchaseBillId"
+    select bs.id, bs."salesInvoiceId", bs."purchaseBillId", bs."openingBillId", bs.amount::text as amount, coalesce(si."invoiceNumber", pb."invoiceNumber", ob."billNumber") as number,
+           to_char(coalesce(si."invoiceDate", pb."invoiceDate", ob."billDate"),'YYYY-MM-DD') as date, coalesce(si."customerGLId", pb."vendorGLId", ob."generalLedgerId") as "generalLedgerId"
+      from "BillSettlement" bs left join "SalesInvoice" si on si.id = bs."salesInvoiceId" left join "PurchaseBill" pb on pb.id = bs."purchaseBillId" left join "OpeningBill" ob on ob.id = bs."openingBillId"
      where ${source === "JOURNAL" ? sql`bs."journalVoucherId"` : sql`bs."cashBankVoucherId"`} = ${voucherId} order by bs.id`)) as any[];
   return rows.map((r) => ({
-    id: r.id as number, kind: (r.salesInvoiceId ? "SALES_INVOICE" : "PURCHASE_BILL") as SettlementKind, documentId: (r.salesInvoiceId ?? r.purchaseBillId) as number,
+    id: r.id as number, kind: (r.openingBillId ? "OPENING_BILL" : r.salesInvoiceId ? "SALES_INVOICE" : "PURCHASE_BILL") as DocumentKind, documentId: (r.openingBillId ?? r.salesInvoiceId ?? r.purchaseBillId) as number,
     number: r.number as string, date: r.date as string, generalLedgerId: r.generalLedgerId as number, amount: formatPaise(paise(r.amount)),
   }));
 }
@@ -172,10 +186,10 @@ export async function writeSettlements(tx: Tx, o: { voucherId: number; companyId
     paid.set(l.gl, (paid.get(l.gl) ?? 0n) + paise(l.debit));
   }
   const used = new Map<string, bigint>(), seen = new Set<string>();
-  const cache = new Map<string, Map<number, OpenDocument>>();
+  const cache = new Map<string, Map<string, OpenDocument>>();
   for (const [i, s] of list.entries()) {
     const n = i + 1, field = `settlements.${i}.amount`;
-    if (s.kind !== "SALES_INVOICE" && s.kind !== "PURCHASE_BILL") throw new HttpError(400, `Settlement ${n}: unknown document type.`, field);
+    if (s.kind !== "SALES_INVOICE" && s.kind !== "PURCHASE_BILL" && s.kind !== "OPENING_BILL") throw new HttpError(400, `Settlement ${n}: unknown document type.`, field);
     const txt = String(s.amount ?? "").trim();
     if (!parseDec(txt)) throw new HttpError(400, `Settlement ${n}: the amount is not a valid number.`, field);
     const amt = toCents(txt);
@@ -183,23 +197,33 @@ export async function writeSettlements(tx: Tx, o: { voucherId: number; companyId
     const key = `${s.kind}:${s.documentId}`;
     if (seen.has(key)) throw new HttpError(400, `Settlement ${n}: that document is listed twice.`, field);
     seen.add(key);
-    const table = s.kind === "SALES_INVOICE" ? S.salesInvoice : S.purchaseBill;
-    const [doc] = await tx.select({ id: table.id, gl: s.kind === "SALES_INVOICE" ? S.salesInvoice.customerGLId : S.purchaseBill.vendorGLId, no: table.invoiceNumber })
-      .from(table as any).where(and(eq(table.id, s.documentId), eq(table.companyId, o.companyId))) as any[];
+    let kind: SettlementKind, doc: { id: number; gl: number; no: string } | undefined;
+    if (s.kind === "OPENING_BILL") {
+      const [ob] = await tx.select().from(S.openingBill).where(and(eq(S.openingBill.id, s.documentId), eq(S.openingBill.companyId, o.companyId)));
+      kind = ob?.side === "PAYABLE" ? "PURCHASE_BILL" : "SALES_INVOICE";
+      if (ob) doc = { id: ob.id, gl: ob.generalLedgerId, no: ob.billNumber };
+    } else {
+      kind = s.kind;
+      const table = kind === "SALES_INVOICE" ? S.salesInvoice : S.purchaseBill;
+      [doc] = await tx.select({ id: table.id, gl: kind === "SALES_INVOICE" ? S.salesInvoice.customerGLId : S.purchaseBill.vendorGLId, no: table.invoiceNumber })
+        .from(table as any).where(and(eq(table.id, s.documentId), eq(table.companyId, o.companyId))) as any[];
+    }
     if (!doc) throw new HttpError(404, `Settlement ${n}: the ${s.kind === "SALES_INVOICE" ? "invoice" : "bill"} was not found in this company.`, field);
-    const side = s.kind === "SALES_INVOICE" ? received : paid;
-    if (!(side.get(doc.gl) ?? 0n)) throw new HttpError(400, `Settlement ${n}: ${doc.no} belongs to an account this voucher does not ${s.kind === "SALES_INVOICE" ? "receive from" : "pay"}.`, field);
-    const ck = `${s.kind}:${doc.gl}`;
-    if (!cache.has(ck)) cache.set(ck, new Map((await openDocuments(tx, { companyId: o.companyId, kind: s.kind, generalLedgerId: doc.gl })).map((d) => [d.id, d])));
-    const open = cache.get(ck)!.get(s.documentId);
+    const sales = kind === "SALES_INVOICE";
+    const side = sales ? received : paid;
+    if (!(side.get(doc.gl) ?? 0n)) throw new HttpError(400, `Settlement ${n}: ${doc.no} belongs to an account this voucher does not ${sales ? "receive from" : "pay"}.`, field);
+    const ck = `${kind}:${doc.gl}`;
+    if (!cache.has(ck)) cache.set(ck, new Map((await openDocuments(tx, { companyId: o.companyId, kind, generalLedgerId: doc.gl })).map((d) => [`${d.kind}:${d.id}`, d])));
+    const open = cache.get(ck)!.get(key);
     if (!open) throw new HttpError(409, `Settlement ${n}: ${doc.no} is not open (it is not posted, was reversed, or is already fully settled).`, field);
     if (amt > paise(open.outstanding)) throw new HttpError(409, `Settlement ${n}: ${doc.no} has only ${open.outstanding} outstanding.`, field);
     const total = (used.get(ck) ?? 0n) + amt;
     used.set(ck, total);
-    if (total > (side.get(doc.gl) ?? 0n)) throw new HttpError(409, `Settlement ${n}: more is settled than this voucher ${s.kind === "SALES_INVOICE" ? "receives" : "pays"} on that account (${formatPaise(side.get(doc.gl) ?? 0n)}).`, field);
+    if (total > (side.get(doc.gl) ?? 0n)) throw new HttpError(409, `Settlement ${n}: more is settled than this voucher ${sales ? "receives" : "pays"} on that account (${formatPaise(side.get(doc.gl) ?? 0n)}).`, field);
     await tx.insert(S.billSettlement).values({
       companyId: o.companyId, cashBankVoucherId: journal ? null : o.voucherId, journalVoucherId: journal ? o.voucherId : null, amount: formatPaise(amt),
       salesInvoiceId: s.kind === "SALES_INVOICE" ? s.documentId : null, purchaseBillId: s.kind === "PURCHASE_BILL" ? s.documentId : null,
+      openingBillId: s.kind === "OPENING_BILL" ? s.documentId : null,
     });
   }
 }
@@ -247,4 +271,20 @@ export async function ageingReport(db_: Reader, o: { companyId: number; kind: Se
   }).sort((a, b) => a.name.localeCompare(b.name));
   const sum = (k: "total" | "advance" | "net" | AgeBucket) => formatPaise(rows.reduce((t, r) => t + paise(r[k]), 0n));
   return { asOf, rows, totals: { total: sum("total"), advance: sum("advance"), net: formatPaise(rows.reduce((t, r) => t + paise(r.total) - paise(r.advance), 0n)), current: sum("current"), d1_30: sum("d1_30"), d31_60: sum("d31_60"), d61_90: sum("d61_90"), d90: sum("d90"), bills: rows.reduce((t, r) => t + r.bills, 0) } };
+}
+
+// ---------- outstanding (bill-wise) ----------
+// Every unpaid invoice / bill on its own row, party by party. `days` counts from the bill date to `asOf`; `overdueDays` from the due date.
+// Same documents as the ageing report, so the totals agree.
+export async function outstandingReport(db_: Reader, o: { companyId: number; kind: SettlementKind; asOf?: string }) {
+  const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
+  const ageing = await ageingReport(db_, { ...o, asOf });
+  const docs = await openDocuments(db_, { companyId: o.companyId, kind: o.kind, asOf });
+  const daysSince = (date: string) => Math.max(0, Math.round((Date.parse(asOf) - Date.parse(date)) / 86_400_000));
+  const parties = ageing.rows.map((r) => ({
+    generalLedgerId: r.generalLedgerId, code: r.code, name: r.name, total: r.total, advance: r.advance, net: r.net,
+    bills: docs.filter((d) => d.generalLedgerId === r.generalLedgerId).map((d) => ({ ...d, days: daysSince(d.date) })),
+  }));
+  const { total, advance, net, bills } = ageing.totals;
+  return { asOf, parties, totals: { total, advance, net, bills } };
 }

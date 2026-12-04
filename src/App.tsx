@@ -12,10 +12,12 @@ import MasterScreen from "./screens/MasterScreen";
 import CodeNumberingScreen from "./screens/CodeNumberingScreen";
 import NumberSeriesScreen from "./screens/NumberSeriesScreen";
 import OpeningBalanceScreen from "./screens/OpeningBalanceScreen";
+import OpeningBillScreen from "./screens/OpeningBillScreen";
 import StockOpeningScreen from "./screens/StockOpeningScreen";
 import CashBankVoucherWorkspace from "./screens/cashBank/CashBankVoucherWorkspace";
 import JournalVoucherWorkspace from "./screens/accounting/JournalVoucherWorkspace";
 import DayBookScreen from "./screens/reports/DayBookScreen";
+import OutstandingScreen from "./screens/reports/OutstandingScreen";
 import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
@@ -292,7 +294,12 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
-        ) : screen === "rpt-ageing" || screen === "rpt-outstanding" ? (
+        ) : screen === "rpt-outstanding" ? (
+          <OutstandingScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+          />
+        ) : screen === "rpt-ageing" ? (
           <AgeingScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
@@ -368,6 +375,12 @@ export default function App() {
           <CompanyTrashScreen key={screen} setStatus={setStatus} onRestored={refreshCtx} />
         ) : screen === "number-series" ? (
           <NumberSeriesScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} company={co} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} />
+        ) : screen === "opening-bills" ? (
+          <OpeningBillScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            setStatus={setStatus} dirtyRef={dirtyRef}
+          />
         ) : screen === "opening-balance" ? (
           <OpeningBalanceScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} fyId={fyId} userId={ctx.user.id}

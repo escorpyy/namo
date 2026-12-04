@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { cashBankApi, type CbSettlement, type OpenDocument, type SettleKind } from "../../api";
+import { cashBankApi, type CbSettlement, type DocKind, type OpenDocument, type SettleKind } from "../../api";
 import { groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import { formatPaise, parseAmount } from "../../../shared/cashBankVoucher";
 
 // Bill-wise adjustment, in the account panel: the unpaid invoices (for a receipt) or bills (for a payment) of the account the cursor is on,
 // each with a box for how much of it this voucher settles. Money is never moved here; the voucher's own lines do that.
-// Settled amounts are kept in the form as { "S:<invoice id>" | "P:<bill id>": "amount" } so they save, cancel and warn-when-dirty with the voucher.
+// Settled amounts are kept in the form as { "S:<invoice id>" | "P:<bill id>" | "O:<opening bill id>": "amount" } so they save, cancel and warn-when-dirty with the voucher.
 
 export type SettleMap = Record<string, string>;
-export const settleKey = (kind: SettleKind, id: number) => `${kind === "SALES_INVOICE" ? "S" : "P"}:${id}`;
+const PREFIX: Record<DocKind, string> = { SALES_INVOICE: "S", PURCHASE_BILL: "P", OPENING_BILL: "O" };
+export const settleKey = (kind: DocKind, id: number) => `${PREFIX[kind]}:${id}`;
 export const settlementsToMap = (list: CbSettlement[] | undefined): SettleMap => Object.fromEntries((list ?? []).map((s) => [settleKey(s.kind, s.documentId), s.amount]));
 export const settlementsPayload = (m: SettleMap) => Object.entries(m).filter(([, v]) => (parseAmount(v) ?? 0n) > 0n).map(([k, v]) => ({
-  kind: k[0] === "S" ? "SALES_INVOICE" : "PURCHASE_BILL", documentId: Number(k.slice(2)), amount: v,
+  kind: k[0] === "S" ? "SALES_INVOICE" : k[0] === "O" ? "OPENING_BILL" : "PURCHASE_BILL", documentId: Number(k.slice(2)), amount: v,
 }));
 
 const nprText = (p: bigint) => groupIN(formatPaise(p));
@@ -31,7 +32,7 @@ export function BillSettlementPanel(p: {
   }, [p.companyId, p.kind, p.glId]);
   const noun = p.kind === "SALES_INVOICE" ? "invoice" : "bill";
   const date = (v: string) => (p.calendar === "BS" ? adToBs(v) ?? v : v);
-  const mine = (docs ?? []).filter((d) => d.kind === p.kind);
+  const mine = (docs ?? []).filter((d) => d.kind === p.kind || d.kind === "OPENING_BILL");
   const settled = useMemo(() => mine.reduce((a, d) => a + (parseAmount(p.values[settleKey(d.kind, d.id)] ?? "") ?? 0n), 0n), [mine, p.values]);
   const left = p.lineTotal - settled;
   const set = (d: OpenDocument, v: string) => { if (OK.test(v)) p.onChange({ ...p.values, [settleKey(d.kind, d.id)]: v }); };
@@ -64,9 +65,9 @@ export function BillSettlementPanel(p: {
               const v = p.values[settleKey(d.kind, d.id)] ?? "";
               const over = (parseAmount(v) ?? 0n) > (parseAmount(d.outstanding) ?? 0n);
               return (
-                <li key={d.id} className="space-y-1 border-b border-slate-100 px-4 py-2">
+                <li key={settleKey(d.kind, d.id)} className="space-y-1 border-b border-slate-100 px-4 py-2">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="font-mono text-[12px] font-semibold text-cobalt-800">{d.number}</span>
+                    <span className="font-mono text-[12px] font-semibold text-cobalt-800">{d.number}{d.kind === "OPENING_BILL" && <span className="ml-1 font-sans font-normal text-slate-500">(opening)</span>}</span>
                     <span className="tabular-nums text-[12px] text-slate-500">{date(d.date)}</span>
                   </span>
                   <span className="flex items-center justify-between gap-2 text-[12px] text-slate-600">

@@ -10,6 +10,7 @@ import { contextRouter } from "./routes/context";
 import { companiesRouter } from "./routes/companies";
 import { masterRouters } from "./masters";
 import { openingBalanceRouter } from "./routes/openingBalance";
+import { openingBillRouter } from "./routes/openingBill";
 import { stockOpeningRouter } from "./routes/stockOpening";
 import { purchaseRouter } from "./routes/purchase";
 import { salesRouter } from "./routes/sales";
@@ -65,6 +66,7 @@ app.use("/api", wrap(async (req, res, next) => {
 app.use("/api/context", contextRouter);
 app.use("/api/companies", companiesRouter);
 app.use("/api/opening-balance", openingBalanceRouter);
+app.use("/api/opening-bills", openingBillRouter);
 app.use("/api/stock-opening", stockOpeningRouter);
 app.use("/api/purchase", purchaseRouter);
 app.use("/api/sales", salesRouter);

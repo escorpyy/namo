@@ -383,11 +383,17 @@ export interface CbLookups { defaultCashBankLedgerId?: number | null; cashBankLe
 export type CbStatus = "DRAFT" | "POSTED" | "REVERSED";
 export interface CbEntry { id: number; lineNumber: number; generalLedgerId: number; code: string; name: string; glType: string; subLedgerId: number | null; subLedgerCode: string | null; subLedgerName: string | null; receipt: string; payment: string; narration: string }
 export type SettleKind = "SALES_INVOICE" | "PURCHASE_BILL";
-export interface CbSettlement { id: number; kind: SettleKind; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }
-export interface OpenDocument { id: number; kind: SettleKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number }
+export type DocKind = SettleKind | "OPENING_BILL";
+export interface CbSettlement { id: number; kind: DocKind; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }
+export interface OpenDocument { id: number; kind: DocKind; number: string; date: string; dueDate: string | null; total: string; settled: string; outstanding: string; overdueDays: number }
 export type AgeBucketKey = "current" | "d1_30" | "d31_60" | "d61_90" | "d90";
 export type AgeingRow = { generalLedgerId: number; code: string; name: string; bills: number; total: string; advance: string; net: string } & Record<AgeBucketKey, string>;
 export interface AgeingReport { asOf: string; rows: AgeingRow[]; totals: Record<AgeBucketKey | "total" | "advance" | "net", string> & { bills: number } }
+export interface OutstandingReport {
+  asOf: string;
+  parties: { generalLedgerId: number; code: string; name: string; total: string; advance: string; net: string; bills: (OpenDocument & { days: number })[] }[];
+  totals: { total: string; advance: string; net: string; bills: number };
+}
 export interface OpenAdvance { voucherId: number; voucherNumber: string; date: string; amount: string; used: string; available: string }
 export interface AdvanceApplied { id: number; voucherId: number; voucherNumber: string; date: string; amount: string }
 export interface CbDoc {
@@ -405,6 +411,14 @@ export const vatApi = {
   registers: (p: { companyId: number; branchId?: number; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
 };
 
+export interface OpeningBillRow { id: number; number: string; date: string; dueDate: string | null; amount: string; used: boolean }
+export const openingBillApi = {
+  list: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) => req<{ rows: OpeningBillRow[]; total: string }>(`/api/opening-bills?${qstr(p)}`),
+  add: (body: { companyId: number; branchId: number; userId: number; kind: SettleKind; generalLedgerId: number; billNumber: string; billDate: string; dueDate: string; amount: string }) =>
+    req<{ id: number }>(`/api/opening-bills?companyId=${body.companyId}`, { method: "POST", body: JSON.stringify(body) }),
+  remove: (id: number, companyId: number, userId: number) => req<{ id: number }>(`/api/opening-bills/${id}?${qstr({ companyId, userId })}`, { method: "DELETE" }),
+};
+
 export const cashBankApi = {
   lookups: (companyId: number) => req<CbLookups>(`/api/cash-bank-vouchers/lookups?companyId=${companyId}`),
   list: (p: { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
@@ -416,6 +430,7 @@ export const cashBankApi = {
   reverse: (id: number, companyId: number, userId: number, reason: string, date?: string) =>
     req<CbWrite>(`/api/cash-bank-vouchers/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
   ageing: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
+  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
   advances: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) =>
     req<{ rows: OpenAdvance[]; count: number; total: string }>(`/api/cash-bank-vouchers/advances?${qstr(p)}`),
   advanceApplications: (p: { companyId: number; kind: SettleKind; documentId: number }) =>

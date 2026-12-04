@@ -37,7 +37,7 @@ export function AdvanceBlock(p: {
       if (!live) return;
       setAdvances(a.rows); setApplied(ap.rows);
       setUnpaid({ count: od.count, total: od.total });
-      const mine = od.rows.find((d) => d.id === docId);
+      const mine = od.rows.find((d) => d.kind === p.kind && d.id === docId);
       setOutstanding(mine ? (parseAmount(mine.outstanding) ?? 0n) : 0n);
       // suggestion: oldest advance first, up to what the invoice still owes
       let rest = mine ? (parseAmount(mine.outstanding) ?? 0n) : 0n;

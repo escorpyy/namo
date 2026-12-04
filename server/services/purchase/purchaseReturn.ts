@@ -120,7 +120,7 @@ export function createPurchaseReturn(input: PurchaseReturnInput, actor: Actor, o
     const total = basicBack + termNet;
     if (total <= ZERO) throw new HttpError(409, "The return total must be more than zero.");
     // Entry Control: a return bigger than what is still outstanding means payments already made cover goods that go back, so the vendor owes a refund.
-    const open = (await openDocuments(tx, { companyId: orig.companyId, kind: "PURCHASE_BILL", generalLedgerId: orig.vendorGLId })).find((d) => d.id === orig.id);
+    const open = (await openDocuments(tx, { companyId: orig.companyId, kind: "PURCHASE_BILL", generalLedgerId: orig.vendorGLId })).find((d) => d.kind === "PURCHASE_BILL" && d.id === orig.id);
     const outstanding = open ? toMicro(open.outstanding) : ZERO;
     if (total > outstanding) {
       ruleOutcome((await entryControlsOf(tx, orig.companyId)).PURCHASE_RETURN.returnAfterPayment.rule, opts.acknowledge,

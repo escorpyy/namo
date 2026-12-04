@@ -5,7 +5,7 @@ import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
 
-// Outstanding and ageing: what each customer owes (unpaid invoices) or each vendor is owed (unpaid bills), by how late it is.
+// Ageing: what each customer owes (unpaid invoices) or each vendor is owed (unpaid bills), by how late it is.
 // Click a party to see its bills. Age counts from the due date (invoices) or the bill date (bills). Read-only; nothing here changes data.
 const COLS: { key: AgeBucketKey; label: string }[] = [
   { key: "current", label: "Not due" }, { key: "d1_30", label: "1–30 days" }, { key: "d31_60", label: "31–60" }, { key: "d61_90", label: "61–90" }, { key: "d90", label: "Over 90" },
@@ -45,7 +45,7 @@ export default function AgeingScreen(p: {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DocHeader title={sales ? "Customer outstanding & ageing" : "Vendor outstanding & ageing"} branchName={p.branchName} fyCode={p.fyCode} />
+      <DocHeader title={sales ? "Customer ageing" : "Vendor ageing"} branchName={p.branchName} fyCode={p.fyCode} />
       <div className="flex shrink-0 flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5">
         <div role="tablist" aria-label="Report for" className="flex">
           {([["SALES_INVOICE", "Customers"], ["PURCHASE_BILL", "Vendors"]] as const).map(([k, label]) => (
@@ -89,7 +89,7 @@ export default function AgeingScreen(p: {
                         {bills === null ? <span className="text-slate-500">Loading…</span> : bills.length === 0 ? <span className="text-slate-500">No unpaid bills.</span> : (
                           <table className="w-full text-[12.5px]"><thead><tr className="text-slate-500"><th className="py-1 text-left font-medium">{sales ? "Invoice" : "Bill"}</th><th className="text-left font-medium">Date</th><th className="text-left font-medium">Due</th><th className="text-right font-medium">Total</th><th className="text-right font-medium">Settled</th><th className="text-right font-medium">Outstanding</th><th className="text-right font-medium">Days late</th></tr></thead>
                             <tbody>{bills.map((b) => (
-                              <tr key={b.id} className="border-t border-slate-200"><td className="py-1 font-mono font-semibold text-cobalt-800">{b.number}</td><td className="tabular-nums">{date(b.date)}</td><td className="tabular-nums">{b.dueDate ? date(b.dueDate) : "—"}</td>
+                              <tr key={`${b.kind}:${b.id}`} className="border-t border-slate-200"><td className="py-1 font-mono font-semibold text-cobalt-800">{b.number}{b.kind === "OPENING_BILL" && <span className="ml-1 font-sans font-normal text-slate-500">(opening)</span>}</td><td className="tabular-nums">{date(b.date)}</td><td className="tabular-nums">{b.dueDate ? date(b.dueDate) : "—"}</td>
                                 <td className="text-right tabular-nums">{groupIN(b.total)}</td><td className="text-right tabular-nums">{n(b.settled)}</td><td className="text-right font-medium tabular-nums">{groupIN(b.outstanding)}</td><td className="text-right tabular-nums">{b.overdueDays || "–"}</td></tr>
                             ))}</tbody></table>
                         )}
