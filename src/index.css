@@ -50,6 +50,33 @@
   .ledger .font-mono { @apply font-ledger-mono; letter-spacing: 0; }
   .ledger ::selection { background: #cbd9ff; }
 
+  /* Statement Designer — a paper-and-inspector surface inspired by the reference app,
+     scoped so the rest of Namo keeps its ERP visual language. */
+  .statement-designer { --sd-bg: #eceff3; --sd-panel: #f6f8fa; --sd-paper: #fff; --sd-ink: #18212b; --sd-muted: #647180; --sd-line: #d3dae2; --sd-accent: #0a6c8b; background: var(--sd-bg); color: var(--sd-ink); font-family: "IBM Plex Sans", Inter, system-ui, sans-serif; }
+  .statement-designer-top { background: var(--sd-panel); border-color: var(--sd-line); }
+  .statement-designer-brand { @apply flex items-center gap-2; margin-right: auto; }
+  .statement-designer-brand h1 { @apply m-0 text-[17px] font-bold tracking-tight; }
+  .statement-designer-mark { @apply grid h-[30px] w-[30px] place-items-center rounded-md text-[17px] font-semibold; background: var(--sd-accent); color: #fff; font-family: "IBM Plex Mono", monospace; }
+  .statement-designer .btn { @apply rounded-md; border-color: var(--sd-line); background: var(--sd-panel); color: var(--sd-ink); }
+  .statement-designer .btn:hover { border-color: var(--sd-accent); background: #fff; }
+  .statement-designer .btn-primary { background: var(--sd-accent); border-color: var(--sd-accent); color: #fff; }
+  .statement-designer-tabs { background: transparent; border-color: var(--sd-line); }
+  .statement-designer-tab { margin-bottom: -1px; color: var(--sd-muted); }
+  .statement-designer-subtab.is-active { background: var(--sd-accent); color: #fff; }
+  .statement-designer-subtab:not(.is-active) span { background: #e2e8ee; color: var(--sd-muted); }
+  .statement-designer-subtab.is-active span { background: rgba(255,255,255,.18); }
+  .statement-designer > .lg-scroll { background: var(--sd-bg); padding: 16px; }
+  .statement-designer .statement-designer-paper,
+  .statement-designer [aria-label$="statement definition"] > article,
+  .statement-designer [aria-label$="statement layout"] > div:first-child > div:first-child { border-color: var(--sd-line); background: var(--sd-paper); box-shadow: none; }
+  .statement-designer [aria-label$="statement layout"] { max-width: 1500px; width: 100%; margin: 0 auto; gap: 16px; }
+  .statement-designer [aria-label="Statement inspector"], .statement-designer [aria-label="Selected line details"], .statement-designer [aria-label="Accounts not on this statement"] { border-color: var(--sd-line); }
+  .statement-designer [aria-label="Statement inspector"] { position: sticky; top: 0; }
+  .statement-designer input, .statement-designer select, .statement-designer textarea { font-family: "IBM Plex Sans", Inter, system-ui, sans-serif; }
+  .statement-designer .font-mono, .statement-designer code { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  @media (max-width: 1279px) { .statement-designer > .lg-scroll { padding: 10px; } }
+  @media (max-width: 700px) { .statement-designer-brand { margin-right: 0; } .statement-designer-top { padding-inline: 10px; } .statement-designer > .lg-scroll { padding: 8px; } .statement-designer [aria-label="Statement inspector"] { position: static; } }
+
   :where(.ledger) .fld {
     @apply h-8 rounded-md border-slate-300 bg-white px-2.5 text-[13px] text-ink transition-[border-color,box-shadow] duration-100
       placeholder:text-slate-400 hover:border-slate-400 focus:border-cobalt-700 focus:ring-[3px] focus:ring-cobalt-700/20;
