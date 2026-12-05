@@ -25,6 +25,13 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
   });
   afterAll(async () => {
     for (const id of made) {
+      // Statement templates point at the chart, so they go first.
+      const templates = sql`(select id from "StatementTemplate" where "companyId" = ${id})`;
+      await db.execute(sql`delete from "StatementLineMapping" where "templateId" in ${templates}`);
+      await db.execute(sql`delete from "StatementLineFormula" where "templateId" in ${templates}`);
+      await db.execute(sql`update "StatementLine" set "parentLineId" = null where "templateId" in ${templates}`);
+      await db.execute(sql`delete from "StatementLine" where "templateId" in ${templates}`);
+      await db.execute(sql`delete from "StatementTemplate" where "companyId" = ${id}`);
       for (const t of ["PurchaseTerm", "SalesTerm", "GeneralLedgerSetup", "GeneralLedger", "AccountSubGroup"]) {
         if (t === "AccountSubGroup") await db.execute(sql`delete from "AccountSubGroup" where "accountGroupId" in (select id from "AccountGroup" where "companyId" = ${id})`);
         else await db.execute(sql`delete from ${sql.identifier(t)} where "companyId" = ${id}`);
