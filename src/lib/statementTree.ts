@@ -493,6 +493,12 @@ export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupId
       add(asMapped(blank(st, code, subgroup.name, groupCode), [group.type], SIDE_OF[group.type], "SUBGROUP"), groupCode);
       map(code, { kind: "subgroup", id: subgroup.id }); subgroupCodes.push(code);
     });
+    if (subgroups.length && !scope?.subgroupIds) {
+      // Catches ledgers placed directly under the group. The subgroup rows above win for their own ledgers.
+      const code = `${groupCode}.${subgroups.length + 1}`;
+      add({ ...asMapped(blank(st, code, `Other ${group.name}`, groupCode), [group.type], SIDE_OF[group.type], "SUBGROUP"), showWhenZero: false }, groupCode);
+      map(code, { kind: "group", id: group.id }); subgroupCodes.push(code);
+    }
     if (!subgroups.length) {
       const code = `${groupCode}.1`;
       add(asMapped(blank(st, code, group.name, groupCode), [group.type], SIDE_OF[group.type], "SUBGROUP"), groupCode);

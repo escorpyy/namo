@@ -104,7 +104,7 @@ describe("auto build", () => {
   it("exact hierarchy creates semantic headings, subgroup amounts, account totals, and a master total", () => {
     const def = autoBuildExact(empty(), "PL", chart, { groupIds: [5, 6] });
     const lines = linesOf(def, "PL");
-    expect(flatten(def, "PL").map((row) => row.line.code)).toEqual(["AM", "A1", "A1.1", "AT", "B1", "B1.1", "BT", "AMT"]);
+    expect(flatten(def, "PL").map((row) => row.line.code)).toEqual(["AM", "A1", "A1.1", "A1.2", "AT", "B1", "B1.1", "B1.2", "BT", "AMT"]);
     expect(lines.find((line) => line.code === "AM")?.role).toBe("MASTER_GROUP");
     expect(lines.find((line) => line.code === "A1")?.role).toBe("ACCOUNT_GROUP");
     expect(lines.find((line) => line.code === "A1.1")?.role).toBe("SUBGROUP");
@@ -112,10 +112,16 @@ describe("auto build", () => {
     expect(lines.find((line) => line.code === "AT")?.role).toBe("ACCOUNT_GROUP_TOTAL");
     expect(lines.find((line) => line.code === "BT")?.role).toBe("ACCOUNT_GROUP_TOTAL");
     expect(lines.find((line) => line.code === "AMT")?.role).toBe("MASTER_GROUP_TOTAL");
-    expect(termsOf(def, "PL", "AT").map((term) => term.code)).toEqual(["A1.1"]);
-    expect(termsOf(def, "PL", "BT").map((term) => term.code)).toEqual(["B1.1"]);
+    expect(termsOf(def, "PL", "AT").map((term) => term.code)).toEqual(["A1.1", "A1.2"]);
+    expect(termsOf(def, "PL", "BT").map((term) => term.code)).toEqual(["B1.1", "B1.2"]);
     expect(termsOf(def, "PL", "AMT").map((term) => term.code)).toEqual(["AT", "BT"]);
     expect(() => validate(def)).not.toThrow();
+  });
+
+  it("exact hierarchy claims ledgers that sit directly under a group with subgroups", () => {
+    const def = autoBuildExact(empty(), "PL", chart, { groupIds: [5] });
+    expect(def.mappings.find((m) => m.lineCode === "A1.2")?.accountGroupId).toBe(5);
+    expect(linesOf(def, "PL").find((l) => l.code === "A1.2")?.showWhenZero).toBe(false);
   });
 
   it("exact hierarchy P&L result is revenue minus expenses", () => {
