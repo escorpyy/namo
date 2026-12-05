@@ -482,7 +482,7 @@ export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupId
   const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
   const masterCode = "AM";
   add(asHeading(blank(st, masterCode, st === "PL" ? "Profit & Loss" : "Balance Sheet", null), "MASTER_GROUP"), null);
-  const groupTotals: string[] = [];
+  const groupTotals: { code: string; sign: 1 | -1 }[] = [];
   groups.forEach((group, groupIndex) => {
     const prefix = alphaCode(groupIndex), groupCode = `${prefix}1`;
     const subgroups = chart.subgroups.filter((s) => s.groupId === group.id && (!scope?.subgroupIds || scope.subgroupIds.includes(s.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
@@ -501,11 +501,12 @@ export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupId
     const totalCode = `${prefix}T`;
     add(asComputed(blank(st, totalCode, `Total ${group.name}`, groupCode), "ACCOUNT_GROUP_TOTAL"), groupCode);
     next = setTerms(next, st, totalCode, subgroupCodes.map((code) => ({ code, sign: 1 as const })));
-    groupTotals.push(totalCode);
+    // On the P&L, expenses reduce the result. Each group total is already positive on its natural side.
+    groupTotals.push({ code: totalCode, sign: group.type === "EXPENSE" ? -1 : 1 });
   });
   const masterTotal = "AMT";
-  add(asComputed(blank(st, masterTotal, `Total ${st === "PL" ? "Profit & Loss" : "Balance Sheet"}`, masterCode), "MASTER_GROUP_TOTAL"), masterCode);
-  next = setTerms(next, st, masterTotal, groupTotals.map((code) => ({ code, sign: 1 as const })));
+  add(asComputed(blank(st, masterTotal, st === "PL" ? "Profit / (Loss)" : "Total Balance Sheet", masterCode), "MASTER_GROUP_TOTAL"), masterCode);
+  next = setTerms(next, st, masterTotal, groupTotals);
   return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)], notes: def.notes };
 }
 

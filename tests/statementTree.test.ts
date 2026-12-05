@@ -117,6 +117,14 @@ describe("auto build", () => {
     expect(termsOf(def, "PL", "AMT").map((term) => term.code)).toEqual(["AT", "BT"]);
     expect(() => validate(def)).not.toThrow();
   });
+
+  it("exact hierarchy P&L result is revenue minus expenses", () => {
+    const def = autoBuildExact(empty(), "PL", chart);
+    const amounts: Record<string, number> = {};
+    for (const row of linesOf(def, "PL").filter((l) => l.lineType === "MAPPED")) amounts[row.code] = row.allowedTypes?.[0] === "REVENUE" ? 900 : 100;
+    const expected = linesOf(def, "PL").filter((l) => l.lineType === "MAPPED").reduce((sum, l) => sum + (l.allowedTypes?.[0] === "REVENUE" ? 900 : -100), 0);
+    expect(evaluate(def, "PL", amounts).AMT).toBe(expected);
+  });
 });
 
 describe("insert total", () => {
