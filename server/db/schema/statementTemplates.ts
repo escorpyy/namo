@@ -28,7 +28,11 @@ import { accountGroup, accountSubGroup, generalLedger } from "./accounting";
 import { company, user } from "./core";
 import { createdAt, updatedAt } from "./_helpers";
 
+// Layout roles label rows of the auto-built hierarchy, so many lines in one template may share them.
+const hierarchyRoles = ["MASTER_GROUP", "ACCOUNT_GROUP", "SUBGROUP", "ACCOUNT_GROUP_TOTAL", "MASTER_GROUP_TOTAL"] as const;
+
 const statementRoles = [
+  ...hierarchyRoles,
   "PROFIT_FOR_PERIOD",
   "GROSS_PROFIT",
   "CASH_AND_EQUIVALENTS",
@@ -117,7 +121,7 @@ export const statementLine = pgTable(
     uniqueIndex("StatementLine_templateId_statement_code_key").on(t.templateId, t.statement, t.code),
     uniqueIndex("StatementLine_templateId_role_singleton_key")
       .on(t.templateId, t.role)
-      .where(sql`${t.role} IS NOT NULL AND ${t.role} <> 'SCOE_COLUMN'`),
+      .where(sql`${t.role} IS NOT NULL AND ${t.role} NOT IN (${sql.raw(["SCOE_COLUMN", ...hierarchyRoles].map((role) => `'${role}'`).join(", "))})`),
     index("StatementLine_templateId_statement_sortOrder_idx").on(t.templateId, t.statement, t.sortOrder),
     index("StatementLine_parentLineId_idx").on(t.parentLineId),
     check(
@@ -126,7 +130,7 @@ export const statementLine = pgTable(
     ),
     check(
       "StatementLine_shape_check",
-      sql`(${t.lineType} = 'HEADING' AND ${t.nature} IS NULL AND ${t.role} IS NULL AND cardinality(${t.allowedTypes}) = 0)
+      sql`(${t.lineType} = 'HEADING' AND ${t.nature} IS NULL AND (${t.role} IS NULL OR ${t.role} IN ('MASTER_GROUP', 'ACCOUNT_GROUP')) AND cardinality(${t.allowedTypes}) = 0)
         OR (${t.lineType} = 'MAPPED' AND ${t.nature} IS NOT NULL AND cardinality(${t.allowedTypes}) > 0)
         OR (${t.lineType} = 'COMPUTED' AND ${t.nature} IS NULL AND cardinality(${t.allowedTypes}) = 0)`,
     ),

@@ -83,6 +83,9 @@ export class StatementEngineError extends Error {
   }
 }
 
+const REPEATABLE_ROLES = new Set(["SCOE_COLUMN", "MASTER_GROUP", "ACCOUNT_GROUP", "SUBGROUP", "ACCOUNT_GROUP_TOTAL", "MASTER_GROUP_TOTAL"]);
+const HEADING_ROLES = new Set(["MASTER_GROUP", "ACCOUNT_GROUP"]);
+
 const money = (value: string, field: string): Micro => {
   try {
     return toMicro(value);
@@ -100,13 +103,13 @@ function validateLineGraph(lines: EngineLine[], statement: StatementCode) {
     if (line.statement !== statement) throw new StatementEngineError(`Line ${line.code} belongs to another statement.`, "STATEMENT_MISMATCH", line.code);
     if (!Number.isInteger(line.id) || line.id <= 0 || byId.has(line.id)) throw new StatementEngineError(`Duplicate or invalid line ID ${line.id}.`, "DUPLICATE_LINE", String(line.id));
     if (!line.code || codes.has(line.code)) throw new StatementEngineError(`Duplicate or empty line code ${line.code}.`, "DUPLICATE_LINE_CODE", line.code);
-    if (line.role && line.role !== "SCOE_COLUMN") {
+    if (line.role && !REPEATABLE_ROLES.has(line.role)) {
       if (roles.has(line.role)) throw new StatementEngineError(`Role ${line.role} must be unique within a template.`, "DUPLICATE_ROLE", line.role);
       roles.add(line.role);
     }
     codes.add(line.code);
     byId.set(line.id, line);
-    if (line.lineType === "HEADING" && (line.nature !== null || line.role !== null)) throw new StatementEngineError(`Heading ${line.code} cannot have a nature or role.`, "INVALID_LINE_SHAPE", line.code);
+    if (line.lineType === "HEADING" && (line.nature !== null || (line.role !== null && !HEADING_ROLES.has(line.role)))) throw new StatementEngineError(`Heading ${line.code} cannot have a nature or role.`, "INVALID_LINE_SHAPE", line.code);
     if (line.lineType === "MAPPED" && (!line.nature || line.allowedTypes.length === 0)) throw new StatementEngineError(`Mapped line ${line.code} requires a nature and allowed account types.`, "INVALID_LINE_SHAPE", line.code);
     if (line.lineType === "COMPUTED" && line.nature !== null) throw new StatementEngineError(`Computed line ${line.code} cannot have a nature.`, "INVALID_LINE_SHAPE", line.code);
   }
@@ -247,7 +250,7 @@ export function buildStatement(input: EngineInput): EngineOutput {
   };
   const rows = (childMap.get(null) ?? []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map(build);
   const roles: Record<string, string> = {};
-  for (const line of input.lines) if (line.role && line.role !== "SCOE_COLUMN") {
+  for (const line of input.lines) if (line.role && !REPEATABLE_ROLES.has(line.role)) {
     const value = lineValues.get(line.id);
     if (value !== undefined) roles[line.role] = fmt(value, 2);
   }
