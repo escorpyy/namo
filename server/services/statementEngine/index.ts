@@ -195,12 +195,25 @@ function evaluateFormulas(input: EngineInput, linesById: Map<number, EngineLine>
     values.set(id, total); state.set(id, 2);
     return total;
   };
-  for (const line of input.lines) if (line.lineType === "COMPUTED") {
-    if (!terms.has(line.id) && line.role && input.roleAmounts?.[line.role] !== undefined) {
-      values.set(line.id, money(input.roleAmounts[line.role], `role ${line.role}`));
-      state.set(line.id, 2);
-    } else evalLine(line.id);
+  // Supplied role amounts go in first, so a total listed earlier never reads them as zero.
+  for (const line of input.lines) if (line.lineType === "COMPUTED" && !terms.has(line.id) && line.role && input.roleAmounts?.[line.role] !== undefined) {
+    values.set(line.id, money(input.roleAmounts[line.role], `role ${line.role}`));
+    state.set(line.id, 2);
   }
+  for (const line of input.lines) if (line.lineType === "COMPUTED") evalLine(line.id);
+}
+
+export type StatementCheck = { code: "BALANCE_SHEET_BALANCES"; ok: boolean; message: string };
+
+/** Total assets must equal total equity and liabilities, to the paisa. */
+export function balanceSheetCheck(roles: Record<string, string>): StatementCheck {
+  const assets = roles.TOTAL_ASSETS, other = roles.TOTAL_EQUITY_AND_LIABILITIES;
+  const code = "BALANCE_SHEET_BALANCES" as const;
+  if (assets === undefined || other === undefined) return { code, ok: false, message: "Balance not checked: this layout has no Total Assets and Total Equity and Liabilities rows." };
+  const difference = toMicro(assets) - toMicro(other);
+  return difference === ZERO
+    ? { code, ok: true, message: "Balance Sheet balances." }
+    : { code, ok: false, message: `Balance Sheet does not balance: assets ${assets}, equity and liabilities ${other}, difference ${fmt(difference, 2)}.` };
 }
 
 export function buildStatement(input: EngineInput): EngineOutput {

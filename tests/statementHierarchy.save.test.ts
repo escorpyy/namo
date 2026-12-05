@@ -29,6 +29,7 @@ describe("auto-built statement hierarchy", () => {
       for (const statement of ["PL", "BS"] as const) {
         const report = await reportFromStatementTemplate({ companyId: company.id, templateId: template.id, statement, branchId: branch.id, fiscalYear: fy.code, from: day(fy.startDate), to: day(fy.endDate) });
         expect(report.rows.length).toBeGreaterThan(0);
+        if (statement === "BS") expect(report.checks).toHaveLength(1);
       }
     } finally {
       await deleteStatementTemplate(company.id, template.id, actor);

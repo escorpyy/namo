@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStatement, StatementEngineError, type EngineInput, type EngineLine } from "../server/services/statementEngine/index";
+import { balanceSheetCheck, buildStatement, StatementEngineError, type EngineInput, type EngineLine } from "../server/services/statementEngine/index";
 
 const line = (id: number, code: string, lineType: EngineLine["lineType"] = "MAPPED", overrides: Partial<EngineLine> = {}): EngineLine => ({
   id, code, label: code, statement: "PL", parentLineId: null, sortOrder: id, lineType,
@@ -116,5 +116,21 @@ describe("statement engine", () => {
       { id: 1, code: "GL-1", name: "Ledger 1", accountType: "ASSET", amount: "1.24" },
       { id: 2, code: "GL-2", name: "Ledger 2", accountType: "ASSET", amount: "-2.00" },
     ]);
+  });
+});
+
+describe("balance sheet check", () => {
+  it("passes when both totals agree and reports the difference when they do not", () => {
+    expect(balanceSheetCheck({ TOTAL_ASSETS: "100.00", TOTAL_EQUITY_AND_LIABILITIES: "100.00" }).ok).toBe(true);
+    const off = balanceSheetCheck({ TOTAL_ASSETS: "100.00", TOTAL_EQUITY_AND_LIABILITIES: "90.00" });
+    expect(off.ok).toBe(false);
+    expect(off.message).toContain("difference 10.00");
+    expect(balanceSheetCheck({}).ok).toBe(false);
+  });
+
+  it("includes a supplied profit in a total that is listed before it", () => {
+    const line = (id: number, code: string, role: string) => ({ id, code, label: code, statement: "BS" as const, parentLineId: null, sortOrder: id, lineType: "COMPUTED" as const, nature: null, role, allowedTypes: [], showWhenZero: true });
+    const out = buildStatement({ statement: "BS", lines: [line(1, "TEL", "TOTAL_EQUITY_AND_LIABILITIES"), line(2, "PFP", "PROFIT_FOR_PERIOD")], mappings: [], formulas: [{ lineId: 1, termLineId: 2, sign: 1, sortOrder: 0 }], ledgers: [], roleAmounts: { PROFIT_FOR_PERIOD: "25" } });
+    expect(out.roles.TOTAL_EQUITY_AND_LIABILITIES).toBe("25.00");
   });
 });

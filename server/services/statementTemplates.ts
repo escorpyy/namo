@@ -6,7 +6,7 @@ import { financialReportRows } from "./financialReportRows";
 import { stockMismatches } from "../routes/stockRecon";
 import { inActorTx, parseDate, type Actor, type Tx } from "./purchase/common";
 import { fmt, toMicro } from "../../shared/purchase-calculation";
-import { buildStatement, StatementEngineError, type EngineLine, type EngineMapping, type EngineFormula, type EngineLedger, type StatementCode } from "./statementEngine";
+import { balanceSheetCheck, buildStatement, StatementEngineError, type EngineLine, type EngineMapping, type EngineFormula, type EngineLedger, type StatementCode } from "./statementEngine";
 
 const STATEMENTS = ["PL", "BS", "CFS", "SCOE"] as const;
 type Statement = (typeof STATEMENTS)[number];
@@ -407,13 +407,14 @@ export async function reportFromStatementTemplate(input: {
   try {
     const output = buildStatement({ statement: input.statement, lines, mappings, formulas, ledgers, roleLedgerIds, ledgerAdjustments, roleAmounts });
     const stockWarnings = input.statement === "BS" ? (await stockMismatches(input.companyId, fy.id)).filter((m) => m.branchId === input.branchId) : [];
+    const checks = input.statement === "BS" ? [balanceSheetCheck(output.roles)] : [];
     return {
       template: { id: template.id, name: template.name, isSystem: template.isSystem, isDefault: template.isDefault },
       fiscalYear: input.fiscalYear, from, to, periodMode: input.statement === "PL" ? "SELECTED_PERIOD" : "AS_OF_END",
       ...output,
-      warnings: [...warnings, ...output.warnings, ...stockWarnings.map((m) => `Stock opening mismatch: ${m.ledger} (${m.stock} vs ${m.ledgerBalance}).`)],
+      warnings: [...checks.filter((c) => !c.ok).map((c) => c.message), ...warnings, ...output.warnings, ...stockWarnings.map((m) => `Stock opening mismatch: ${m.ledger} (${m.stock} vs ${m.ledgerBalance}).`)],
       stockOpeningMismatches: stockWarnings,
-      checks: [],
+      checks,
     };
   } catch (error) {
     if (error instanceof StatementEngineError) fail(error.message, error.field, 400);

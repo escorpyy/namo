@@ -482,7 +482,7 @@ export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupId
   const map = (code: string, t: Target) => { next = withMapping(next, st, code, t); };
   const masterCode = "AM";
   add(asHeading(blank(st, masterCode, st === "PL" ? "Profit & Loss" : "Balance Sheet", null), "MASTER_GROUP"), null);
-  const groupTotals: { code: string; sign: 1 | -1 }[] = [];
+  const groupTotals: { code: string; sign: 1 | -1; type: StatementAccountType }[] = [];
   groups.forEach((group, groupIndex) => {
     const prefix = alphaCode(groupIndex), groupCode = `${prefix}1`;
     const subgroups = chart.subgroups.filter((s) => s.groupId === group.id && (!scope?.subgroupIds || scope.subgroupIds.includes(s.id))).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
@@ -502,11 +502,26 @@ export function autoBuildExact(def: Def, st: St, chart: Chart, scope?: { groupId
     add(asComputed(blank(st, totalCode, `Total ${group.name}`, groupCode), "ACCOUNT_GROUP_TOTAL"), groupCode);
     next = setTerms(next, st, totalCode, subgroupCodes.map((code) => ({ code, sign: 1 as const })));
     // On the P&L, expenses reduce the result. Each group total is already positive on its natural side.
-    groupTotals.push({ code: totalCode, sign: group.type === "EXPENSE" ? -1 : 1 });
+    groupTotals.push({ code: totalCode, sign: group.type === "EXPENSE" ? -1 : 1, type: group.type });
   });
-  const masterTotal = "AMT";
-  add(asComputed(blank(st, masterTotal, st === "PL" ? "Profit / (Loss)" : "Total Balance Sheet", masterCode), "MASTER_GROUP_TOTAL"), masterCode);
-  next = setTerms(next, st, masterTotal, groupTotals);
+  const addTotal = (code: string, label: string, role: string, terms: Term[]) => {
+    add(asComputed(blank(st, code, label, masterCode), role), masterCode);
+    next = setTerms(next, st, code, terms);
+  };
+  const termsFor = (...types: StatementAccountType[]) => groupTotals.filter((t) => types.includes(t.type)).map(({ code, sign }) => ({ code, sign }));
+  if (st === "BS") {
+    // A balance sheet has two totals that must agree; adding every group together means nothing.
+    const equitySide = termsFor("LIABILITY", "EQUITY");
+    // The year's result, when it is not already posted to an equity ledger. Roles are unique across the whole template.
+    if (!def.lines.some((l) => l.statement !== st && l.role === "PROFIT_FOR_PERIOD")) {
+      add({ ...asComputed(blank(st, "PFP", "Profit / (Loss) for the period", masterCode), "PROFIT_FOR_PERIOD"), showWhenZero: false }, masterCode);
+      equitySide.push({ code: "PFP", sign: 1 });
+    }
+    addTotal("TA", "Total Assets", "TOTAL_ASSETS", termsFor("ASSET"));
+    addTotal("TEL", "Total Equity and Liabilities", "TOTAL_EQUITY_AND_LIABILITIES", equitySide);
+  } else {
+    addTotal("AMT", "Profit / (Loss)", "MASTER_GROUP_TOTAL", termsFor("REVENUE", "EXPENSE"));
+  }
   return { lines: [...def.lines.filter((l) => l.statement !== st), ...linesOf(next, st)], formulas: [...def.formulas.filter((f) => f.statement !== st), ...next.formulas.filter((f) => f.statement === st)], mappings: [...def.mappings.filter((m) => m.statement !== st), ...next.mappings.filter((m) => m.statement === st)], notes: def.notes };
 }
 
