@@ -63,9 +63,12 @@ export default function CashFlowScreen(p: {
       <div className="border-b px-4 py-4 text-center">{p.companyName && <div className="text-base font-bold text-slate-900">{p.companyName}</div>}<div className="font-semibold text-slate-800">Statement of Cash Flows</div><div className="text-xs font-medium uppercase text-slate-600">For the period {date(from)} to {date(to)}</div><div className="text-xs text-slate-500">Figures in NPR · {p.fyCode}{p.previousFy ? ` compared with ${p.previousFy.code}` : ""}</div></div>
       {cf && <table className="w-full text-sm"><thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-4 py-2">Particulars</th><th className="px-3 py-2 text-right">{p.fyCode}</th><th className="px-3 py-2 text-right">{p.previousFy?.code ?? "Comparative"}</th></tr></thead><tbody>
         <Head>Cash flows from operating activities</Head>
-        <Line l={{ label: "Profit / (loss) for the period", amount: cf.profit, prior: py?.profit }} />
+        <Line l={{ label: differs(cf.profitBeforeTax - cf.profit) || differs(py ? py.profitBeforeTax - py.profit : 0) ? "Profit / (loss) before tax" : "Profit / (loss) for the period", amount: cf.profitBeforeTax, prior: py?.profitBeforeTax }} />
         <Lines lines={withPrior(cf.adjustments, py?.adjustments)} />
+        <Total label="Operating profit before working capital changes" v={cf.beforeWorkingCapital} prior={py?.beforeWorkingCapital} />
         <Lines lines={withPrior(cf.workingCapital, py?.workingCapital)} />
+        <Total label="Cash generated from operations" v={cf.generated} prior={py?.generated} />
+        {(differs(cf.taxPaid) || differs(py?.taxPaid)) && <Line l={{ label: "Income tax paid (net of refunds)", amount: cf.taxPaid, prior: py?.taxPaid }} />}
         <Total label="Net cash from / (used in) operating activities" v={cf.operating} prior={py?.operating} />
         <Head>Cash flows from investing activities</Head>
         <Lines lines={withPrior(cf.investingLines, py?.investingLines)} />

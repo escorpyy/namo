@@ -55,6 +55,17 @@ describe("cash flow (indirect)", () => {
     expect(Math.abs(cf.difference)).toBeLessThan(0.005);
   });
 
+  it("shows tax paid apart from working capital", () => {
+    // Profit before tax 500 in cash, tax charged 100, of which 30 is still owed.
+    const bs = [row("ASSET", "AG01", "Current Assets", "Cash", 1000, 1430, { cash: true }), row("LIABILITY", "AG03", "Current Liabilities", "Tax Payable", 0, -30), row("EQUITY", "AG05", "Capital", "Owner Capital", -1000, -1000)];
+    const sales = row("REVENUE", "AG06", "Direct Income", "Sales", 0, -500, { cr: 500 });
+    const tax = row("EXPENSE", "AG07", "Indirect Expenses", "Income Tax", 0, 100, { dr: 100 });
+    const flagged = [bs[1].generalLedgerId, tax.generalLedgerId];
+    const cf = buildCashFlow(bs, [sales, tax], 400, 400, (r) => (flagged.includes(r.generalLedgerId) ? "INCOME_TAX" : undefined));
+    expect([cf.profitBeforeTax, cf.generated, cf.taxPaid, cf.operating]).toEqual([500, 500, -70, 430]);
+    expect(Math.abs(cf.difference)).toBeLessThan(0.005);
+  });
+
   it("puts both years side by side, with nil where a line is missing", () => {
     expect(withPrior([{ label: "A", amount: 1 }, { label: "B", amount: 2 }], [{ label: "B", amount: 3 }, { label: "C", amount: 4 }]))
       .toEqual([{ label: "A", amount: 1, prior: 0 }, { label: "B", amount: 2, prior: 3 }, { label: "C", amount: 0, prior: 4 }]);

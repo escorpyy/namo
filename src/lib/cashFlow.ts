@@ -25,6 +25,7 @@ export type CashFlow = {
   profit: number; adjustments: CashLine[]; workingCapital: CashLine[]; operating: number;
   investingLines: CashLine[]; investing: number; financingLines: CashLine[]; financing: number;
   netChange: number; openingCash: number; closingCash: number; difference: number;
+  profitBeforeTax: number; beforeWorkingCapital: number; generated: number; taxPaid: number;
 };
 
 export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialReportRow[], bsResult: number, plResult: number, classOf: ClassOf = () => undefined): CashFlow {
@@ -48,11 +49,16 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
   if (interest) adjustments.push({ label: "Interest expense", amount: interest });
   if (income) adjustments.push({ label: "Interest and dividend income", amount: -income });
 
+  // Income tax leaves working capital: tax paid is the expense, less what is still owed (or plus what was paid in advance).
+  const isTax = (r: FinancialReportRow) => classOf(r) === "INCOME_TAX";
+  const taxExpense = expenseOf(plRows.filter(isTax));
+  const taxPaid = -taxExpense - noncash.filter((r) => r.accountType !== "EQUITY" && isTax(r)).reduce((s, r) => s + n(r.closing) - n(r.opening), 0);
+
   const isInvesting = (r: FinancialReportRow) => { const c = classOf(r); return c ? c === "INVESTING" : INVESTING_GROUP.test(r.accountGroupName); };
   const investingAssets = assets.filter(isInvesting);
-  const operatingAssets = assets.filter((r) => !isInvesting(r));
+  const operatingAssets = assets.filter((r) => !isInvesting(r) && !isTax(r));
   const financingLiabs = liabs.filter((r) => { const c = classOf(r); return c ? c === "FINANCING" : FINANCING_LIABILITY.test(r.name) || FINANCING_LIABILITY.test(r.accountGroupName); });
-  const operatingLiabs = liabs.filter((r) => !financingLiabs.includes(r));
+  const operatingLiabs = liabs.filter((r) => !financingLiabs.includes(r) && !isTax(r));
 
   // Debit balances are positive: a rise in an asset uses cash, a rise in a liability (credit, negative) supplies it.
   const workingCapital: CashLine[] = [
@@ -85,11 +91,12 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
   ].filter((l) => Math.abs(l.amount) >= 0.005);
 
   const sum = (l: CashLine[]) => l.reduce((s, x) => s + x.amount, 0);
-  const operating = profit + sum(adjustments) + sum(workingCapital), investing = sum(investingLines), financing = sum(financingLines);
+  const profitBeforeTax = profit + taxExpense, beforeWorkingCapital = profitBeforeTax + sum(adjustments), generated = beforeWorkingCapital + sum(workingCapital);
+  const operating = generated + taxPaid, investing = sum(investingLines), financing = sum(financingLines);
   const netChange = operating + investing + financing;
   const openingCash = cash.reduce((s, r) => s + n(r.opening), 0), closingCash = cash.reduce((s, r) => s + n(r.closing), 0);
   void plResult;
-  return { profit, adjustments, workingCapital, operating, investingLines, investing, financingLines, financing, netChange, openingCash, closingCash, difference: closingCash - openingCash - netChange };
+  return { profit, adjustments, workingCapital, operating, investingLines, investing, financingLines, financing, netChange, openingCash, closingCash, difference: closingCash - openingCash - netChange, profitBeforeTax, beforeWorkingCapital, generated, taxPaid };
 }
 
 export type ComparativeLine = { label: string; amount: number; prior: number };
