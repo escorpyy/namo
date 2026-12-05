@@ -1,4 +1,15 @@
-import type { FinancialReportRow } from "../api";
+import type { CashFlowAccounts, FinancialReportRow } from "../api";
+import { classesFor, type CashFlowClass } from "../../shared/cash-flow-class";
+
+export type ClassOf = (row: FinancialReportRow) => CashFlowClass | undefined;
+
+/** The most specific class set wins: ledger, then subgroup, then group. A class that does not fit the account type is ignored. */
+export function classResolver(accounts: CashFlowAccounts): ClassOf {
+  const byId = (rows: { id: number; cashFlowClass: CashFlowClass | null }[]) => new Map(rows.map((r) => [r.id, r.cashFlowClass]));
+  const groups = byId(accounts.groups), subGroups = byId(accounts.subGroups), ledgers = byId(accounts.ledgers);
+  return (row) => [ledgers.get(row.generalLedgerId), subGroups.get(row.accountSubGroupId ?? 0), groups.get(row.accountGroupId)]
+    .find((c): c is CashFlowClass => !!c && classesFor(row.accountType).includes(c));
+}
 
 // Statement of Cash Flows, indirect method, built from the Balance Sheet rows (opening/closing per ledger) and the P&L rows of the period.
 // Every non-cash ledger falls in exactly one section, so the statement reconciles to the movement of the cash/bank ledgers (GL "Cash or bank" flag).
@@ -16,7 +27,7 @@ export type CashFlow = {
   netChange: number; openingCash: number; closingCash: number; difference: number;
 };
 
-export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialReportRow[], bsResult: number, plResult: number): CashFlow {
+export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialReportRow[], bsResult: number, plResult: number, classOf: ClassOf = () => undefined): CashFlow {
   const profit = plRows.reduce((s, r) => s + n(r.credit) - n(r.debit), 0);
   const priorResult = -plRows.reduce((s, r) => s + n(r.opening), 0); // result earlier in the same fiscal year, already inside opening equity
   const byGroup = (rows: FinancialReportRow[]) => { const m = new Map<number, { code: string; name: string; v: number }>(); for (const r of rows) { const g = m.get(r.accountGroupId) ?? { code: r.accountGroupCode, name: r.accountGroupName, v: 0 }; g.v += n(r.closing) - n(r.opening); m.set(r.accountGroupId, g); } return [...m.values()].sort((a, b) => a.code.localeCompare(b.code)); };
@@ -26,12 +37,21 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
   const liabs = noncash.filter((r) => r.accountType === "LIABILITY");
   const equity = noncash.filter((r) => r.accountType === "EQUITY");
 
-  const depreciation = plRows.filter((r) => r.accountType === "EXPENSE" && NON_CASH_EXPENSE.test(r.name)).reduce((s, r) => s + n(r.debit) - n(r.credit), 0);
+  const isDepreciation = (r: FinancialReportRow) => { const c = classOf(r); return c ? c === "DEPRECIATION" : r.accountType === "EXPENSE" && NON_CASH_EXPENSE.test(r.name); };
+  const expenseOf = (rows: FinancialReportRow[]) => rows.reduce((s, r) => s + n(r.debit) - n(r.credit), 0);
+  const depreciation = expenseOf(plRows.filter(isDepreciation));
+  // Interest and investment income move out of operating only where flagged.
+  const interest = expenseOf(plRows.filter((r) => classOf(r) === "INTEREST_PAID"));
+  const income = -expenseOf(plRows.filter((r) => classOf(r) === "INVESTMENT_INCOME"));
   const adjustments: CashLine[] = depreciation ? [{ label: "Depreciation and amortisation", amount: depreciation }] : [];
 
-  const investingAssets = assets.filter((r) => INVESTING_GROUP.test(r.accountGroupName));
-  const operatingAssets = assets.filter((r) => !INVESTING_GROUP.test(r.accountGroupName));
-  const financingLiabs = liabs.filter((r) => FINANCING_LIABILITY.test(r.name) || FINANCING_LIABILITY.test(r.accountGroupName));
+  if (interest) adjustments.push({ label: "Interest expense", amount: interest });
+  if (income) adjustments.push({ label: "Interest and dividend income", amount: -income });
+
+  const isInvesting = (r: FinancialReportRow) => { const c = classOf(r); return c ? c === "INVESTING" : INVESTING_GROUP.test(r.accountGroupName); };
+  const investingAssets = assets.filter(isInvesting);
+  const operatingAssets = assets.filter((r) => !isInvesting(r));
+  const financingLiabs = liabs.filter((r) => { const c = classOf(r); return c ? c === "FINANCING" : FINANCING_LIABILITY.test(r.name) || FINANCING_LIABILITY.test(r.accountGroupName); });
   const operatingLiabs = liabs.filter((r) => !financingLiabs.includes(r));
 
   // Debit balances are positive: a rise in an asset uses cash, a rise in a liability (credit, negative) supplies it.
@@ -54,12 +74,14 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
     else groups.push({ name: "fixed assets", amount: -unallocated });
   }
   const investingLines: CashLine[] = groups.map((g) => ({ label: `Net (acquisition) / disposal of ${g.name}`, amount: g.amount })).filter((l) => Math.abs(l.amount) >= 0.005);
+  if (income) investingLines.push({ label: "Interest and dividends received", amount: income });
 
   // Equity: everything except the period profit (capital introduced, drawings, dividends, transfers).
   const equityMove = -equity.reduce((s, r) => s + n(r.closing) - n(r.opening), 0) + (bsResult - priorResult) - profit;
   const financingLines: CashLine[] = [
     ...byGroup(financingLiabs).map((g) => ({ label: `Net proceeds / (repayment) of ${g.name}`, amount: -g.v })),
     { label: "Capital introduced / (drawings and dividends paid)", amount: equityMove },
+    { label: "Interest paid", amount: -interest },
   ].filter((l) => Math.abs(l.amount) >= 0.005);
 
   const sum = (l: CashLine[]) => l.reduce((s, x) => s + x.amount, 0);

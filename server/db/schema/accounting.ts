@@ -30,6 +30,7 @@ export const accountGroup = pgTable(
     code: varchar({ length: 10 }).notNull(),
     description: varchar({ length: 50 }).notNull(),
     type: accountTypeEnum().notNull(),
+    cashFlowClass: varchar({ length: 20 }),
     isActive: boolean().notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -53,6 +54,7 @@ export const accountSubGroup = pgTable(
     accountGroupId: integer()
       .notNull()
       .references(() => accountGroup.id, { onDelete: "restrict" }),
+    cashFlowClass: varchar({ length: 20 }),
     isActive: boolean().notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -99,6 +101,7 @@ export const generalLedger = pgTable(
     }),
 
     isCashOrBank: boolean().notNull().default(false),
+    cashFlowClass: varchar({ length: 20 }),
     postsToCashBook: boolean().notNull().default(false),
     requiresSubLedger: boolean().notNull().default(false),
     allowDocAdjust: boolean().notNull().default(false),

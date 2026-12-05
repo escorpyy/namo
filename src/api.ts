@@ -1,3 +1,4 @@
+import type { CashFlowClass } from "../shared/cash-flow-class";
 import type { VatRegisterReport } from "../shared/vatRegister";
 import type { DayBookResult } from "../shared/dayBook";
 import type { ContextData } from "./types";
@@ -636,6 +637,17 @@ export interface StatementTemplateReport {
   checks?: unknown[];
 }
 export type StatementTemplateReportQuery = { companyId: number; templateId: number; statement: "PL" | "BS"; branchId: number; fiscalYear: string; from: string; to: string };
+export type CashFlowAccount = { id: number; code: string; name: string; cashFlowClass: CashFlowClass | null };
+export type CashFlowAccounts = {
+  groups: (CashFlowAccount & { type: string })[];
+  subGroups: (CashFlowAccount & { accountGroupId: number })[];
+  ledgers: (CashFlowAccount & { accountGroupId: number; accountSubGroupId: number | null; isCashOrBank: boolean })[];
+};
+export const cashFlowClassesApi = {
+  get: (companyId: number) => req<CashFlowAccounts>(`/api/cash-flow-classes?${qstr({ companyId })}`),
+  set: (companyId: number, level: "group" | "subGroup" | "ledger", id: number, cashFlowClass: CashFlowClass | null) =>
+    req<{ ok: boolean }>(`/api/cash-flow-classes?${qstr({ companyId })}`, { method: "PUT", body: JSON.stringify({ level, id, cashFlowClass }) }),
+};
 export const statementTemplatesApi = {
   list: (companyId: number) => req<StatementTemplateSummary[]>(`/api/statement-templates?${qstr({ companyId })}`),
   get: (companyId: number, id: number) => req<StatementTemplate>(`/api/statement-templates/${id}?${qstr({ companyId })}`),

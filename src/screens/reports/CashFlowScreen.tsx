@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Printer, RefreshCw } from "lucide-react";
-import { financialReportsApi, type FinancialReportResult } from "../../api";
+import { cashFlowClassesApi, financialReportsApi, type CashFlowAccounts, type FinancialReportResult } from "../../api";
+import CashFlowClasses from "../../components/reports/CashFlowClasses";
 import { adToBs } from "../../lib/nepaliDate";
-import { buildCashFlow, withPrior, type ComparativeLine } from "../../lib/cashFlow";
+import { buildCashFlow, classResolver, withPrior, type ComparativeLine } from "../../lib/cashFlow";
 import { signed } from "../../components/reports/HierarchicalStatement";
 import type { StatusInfo } from "../../types";
 
@@ -15,6 +16,7 @@ export default function CashFlowScreen(p: {
   const [bs, setBs] = useState<FinancialReportResult | null>(null), [pl, setPl] = useState<FinancialReportResult | null>(null);
   const [priorReports, setPriorReports] = useState<[FinancialReportResult, FinancialReportResult] | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState("");
+  const [accounts, setAccounts] = useState<CashFlowAccounts | null>(null), [showClasses, setShowClasses] = useState(false);
   const date = (ad: string) => (p.calendar === "BS" ? `${adToBs(ad) ?? ad} BS` : ad);
 
   const load = () => {
@@ -24,14 +26,15 @@ export default function CashFlowScreen(p: {
     const run = (query: typeof q) => Promise.all([financialReportsApi.get("balance-sheet", query), financialReportsApi.get("profit-loss", query)]);
     // The comparative is the whole previous fiscal year, as on the other statements.
     const prior = p.previousFy ? run({ ...q, fiscalYear: p.previousFy.code, from: p.previousFy.startDate, to: p.previousFy.endDate }) : Promise.resolve(null);
-    Promise.all([run(q), prior])
-      .then(([[b, l], old]) => { setBs(b); setPl(l); setPriorReports(old); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
+    Promise.all([run(q), prior, cashFlowClassesApi.get(p.companyId)])
+      .then(([[b, l], old, classes]) => { setAccounts(classes); setBs(b); setPl(l); setPriorReports(old); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
   };
   useEffect(() => { p.dirtyRef.current = false; load(); }, [p.companyId, p.branchId, p.fyCode]);
   useEffect(() => { p.setStatus({ mode: "view", count: bs?.rows.length ?? 0, shown: bs?.rows.length ?? 0, message: error || (loading ? "Running report…" : bs ? "Report ready" : "Choose a period"), kind: error ? "err" : "info", hints: ["Posted transactions only", "Indirect method", "Cash ledgers are those flagged Cash or bank"] }); }, [bs, loading, error]);
 
-  const cf = useMemo(() => (bs && pl ? buildCashFlow(bs.rows, pl.rows, Number(bs.totals.currentResult), Number(pl.totals.currentResult)) : null), [bs, pl]);
-  const py = useMemo(() => (priorReports ? buildCashFlow(priorReports[0].rows, priorReports[1].rows, Number(priorReports[0].totals.currentResult), Number(priorReports[1].totals.currentResult)) : null), [priorReports]);
+  const classOf = useMemo(() => (accounts ? classResolver(accounts) : undefined), [accounts]);
+  const cf = useMemo(() => (bs && pl ? buildCashFlow(bs.rows, pl.rows, Number(bs.totals.currentResult), Number(pl.totals.currentResult), classOf) : null), [bs, pl, classOf]);
+  const py = useMemo(() => (priorReports ? buildCashFlow(priorReports[0].rows, priorReports[1].rows, Number(priorReports[0].totals.currentResult), Number(priorReports[1].totals.currentResult), classOf) : null), [priorReports, classOf]);
   const noCash = !!bs && !bs.rows.some((r) => r.isCashOrBank && r.accountType === "ASSET");
 
   const money = (v: number | undefined) => (v === undefined ? "-" : signed(v));
@@ -44,14 +47,16 @@ export default function CashFlowScreen(p: {
 
   return <main className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
-      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">NFRS for SMEs</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups</p></div>
+      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">NFRS for SMEs</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups and cash flow classes</p></div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn btn-primary h-8" onClick={load}><RefreshCw size={14} /> Refresh</button>
+        <button className="btn h-8" onClick={() => setShowClasses((v) => !v)}>{showClasses ? "Hide classes" : "Cash flow classes"}</button>
         {cf && <button className="btn h-8" onClick={() => { document.body.classList.add("printing-fs"); window.addEventListener("afterprint", () => document.body.classList.remove("printing-fs"), { once: true }); window.print(); }}><Printer size={14} /> Print</button>}
       </div>
     </div>
+    {showClasses && <CashFlowClasses companyId={p.companyId} onChange={load} />}
     {error && <div className="mx-5 mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
     {noCash && <div className="mx-5 mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">No ledger is flagged Cash or bank, so cash and cash equivalents show as zero. Flag your cash and bank ledgers in the General Ledger master.</div>}
     <div className="p-5 overflow-auto"><div className="fs-print min-w-[720px] rounded border bg-white shadow-sm">

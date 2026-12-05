@@ -45,6 +45,16 @@ describe("cash flow (indirect)", () => {
     }
   });
 
+  it("moves flagged interest and income out of operating without changing net cash", () => {
+    const bs = [row("ASSET", "AG01", "Current Assets", "Cash", 1000, 970, { cash: true }), row("EQUITY", "AG05", "Capital", "Owner Capital", -1000, -1000)];
+    const interest = row("EXPENSE", "AG07", "Indirect Expenses", "Bank Charges", 0, 50, { dr: 50 });
+    const income = row("REVENUE", "AG06", "Other Income", "Interest Received", 0, -20, { cr: 20 });
+    const flags: any = { [interest.generalLedgerId]: "INTEREST_PAID", [income.generalLedgerId]: "INVESTMENT_INCOME" };
+    const cf = buildCashFlow(bs, [interest, income], -30, -30, (r) => flags[r.generalLedgerId]);
+    expect([cf.operating, cf.investing, cf.financing, cf.netChange]).toEqual([0, 20, -50, -30]);
+    expect(Math.abs(cf.difference)).toBeLessThan(0.005);
+  });
+
   it("puts both years side by side, with nil where a line is missing", () => {
     expect(withPrior([{ label: "A", amount: 1 }, { label: "B", amount: 2 }], [{ label: "B", amount: 3 }, { label: "C", amount: 4 }]))
       .toEqual([{ label: "A", amount: 1, prior: 0 }, { label: "B", amount: 2, prior: 3 }, { label: "C", amount: 0, prior: 4 }]);
