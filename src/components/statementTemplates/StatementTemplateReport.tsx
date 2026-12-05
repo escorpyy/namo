@@ -2,6 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import { Download, Play, RotateCw } from "lucide-react";
 import { statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateReport, type StatementTemplateReportQuery } from "../../api";
 
+import { escapeHtml, openPrintWindow } from "../../lib/printWindow";
+
 type Props = { companyId: number; templateId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string };
 const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lineVisible = (row: StatementEngineLineResult): boolean => row.visible || row.children.some(lineVisible);
@@ -85,32 +87,33 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     if (previousReport) collect(previousReport.rows);
     const rows: string[] = [];
     const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => {
-      rows.push(`<tr class="${row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${row.code} <span>${row.label}</span></td><td>${money(row.amount)}</td>${previousReport ? `<td>${money(previous.get(row.code))}</td>` : ""}</tr>`);
+      rows.push(`<tr class="${row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.code)} <span>${escapeHtml(row.label)}</span></td><td>${money(row.amount)}</td>${previousReport ? `<td>${money(previous.get(row.code))}</td>` : ""}</tr>`);
       if (row.children.length) walk(row.children, depth + 1);
     });
     walk(report.rows);
-    const popup = window.open("", "_blank", "noopener,noreferrer");
+    const popup = openPrintWindow();
     if (!popup) { setError("Allow pop-ups to export the statement as PDF."); return; }
-    popup.document.write(`<!doctype html><html><head><title>${report.template.name} - ${statement}</title><style>body{font:12px Arial;color:#172033;margin:32px}h1{font-size:18px;text-align:center;margin:0 0 4px}p{color:#64748b;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:8px}th:not(:first-child),td:not(:first-child){text-align:right}td{border-bottom:1px solid #e2e8f0;padding:7px}.heading{font-weight:700;background:#f8fafc}.heading td,.account td,.master td{border-top:1px solid #cbd5e1}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em}.account{font-weight:700}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${report.template.name} — ${statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h1><p>${report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY ${report.fiscalYear}${previousReport ? " · comparative included" : ""}</p><table><thead><tr><th>Particulars</th><th>Current</th>${previousReport ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
+    popup.document.write(`<!doctype html><html><head><title>${escapeHtml(report.template.name)} - ${statement}</title><style>body{font:12px Arial;color:#172033;margin:32px}h1{font-size:18px;text-align:center;margin:0 0 4px}p{color:#64748b;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:8px}th:not(:first-child),td:not(:first-child){text-align:right}td{border-bottom:1px solid #e2e8f0;padding:7px}.heading{font-weight:700;background:#f8fafc}.heading td,.account td,.master td{border-top:1px solid #cbd5e1}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em}.account{font-weight:700}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${escapeHtml(report.template.name)} — ${statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h1><p>${report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY ${report.fiscalYear}${previousReport ? " · comparative included" : ""}</p><table><thead><tr><th>Particulars</th><th>Current</th>${previousReport ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
     popup.document.close();
   };
 
   const exportBundlePdf = async () => {
     if (!report) return;
+    // Open during the click: browsers may block a window opened after waiting for the server.
+    const popup = openPrintWindow();
+    if (!popup) { setError("Allow pop-ups to export the statement bundle as PDF."); return; }
     setBusy(true); setError("");
     try {
       const other = statement === "PL" ? "BS" : "PL";
       const second = await statementTemplatesApi.report({ ...query(), statement: other });
       const section = (title: string, source: StatementTemplateReport) => {
         const rows: string[] = [];
-        const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => { const tone = row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""; rows.push(`<tr class="${tone}"><td style="padding-left:${12 + depth * 22}px">${row.code} ${row.label}</td><td>${money(row.amount)}</td></tr>`); if (row.children.length) walk(row.children, depth + 1); });
+        const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => { const tone = row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""; rows.push(`<tr class="${tone}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.code)} ${escapeHtml(row.label)}</td><td>${money(row.amount)}</td></tr>`); if (row.children.length) walk(row.children, depth + 1); });
         walk(source.rows);
         return `<h2>${title}</h2><table><thead><tr><th>Particulars</th><th>Amount</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
       };
-      const popup = window.open("", "_blank", "noopener,noreferrer");
-      if (!popup) { setError("Allow pop-ups to export the statement bundle as PDF."); return; }
-      popup.document.write(`<!doctype html><html><head><title>${report.template.name} statements</title><style>body{font:12px Arial;color:#172033;margin:28px}h1{text-align:center;font-size:18px}h2{margin-top:28px;border-bottom:2px solid #334155;padding-bottom:4px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:7px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:6px}.heading{font-weight:700;background:#f8fafc}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em;border-top:1px solid #cbd5e1}.account{font-weight:700;border-top:1px solid #cbd5e1}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${report.template.name} · Financial Statements</h1><p style="text-align:center">${report.from} to ${report.to} · FY ${report.fiscalYear}</p>${section(statement === "PL" ? "Profit & Loss" : "Balance Sheet", report)}${section(other === "PL" ? "Profit & Loss" : "Balance Sheet", second)}<script>window.onload=()=>window.print();</script></body></html>`); popup.document.close();
-    } catch (e) { setError((e as Error).message || "Could not export the statement bundle."); }
+      popup.document.write(`<!doctype html><html><head><title>${escapeHtml(report.template.name)} statements</title><style>body{font:12px Arial;color:#172033;margin:28px}h1{text-align:center;font-size:18px}h2{margin-top:28px;border-bottom:2px solid #334155;padding-bottom:4px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:7px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:6px}.heading{font-weight:700;background:#f8fafc}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em;border-top:1px solid #cbd5e1}.account{font-weight:700;border-top:1px solid #cbd5e1}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${escapeHtml(report.template.name)} · Financial Statements</h1><p style="text-align:center">${report.from} to ${report.to} · FY ${report.fiscalYear}</p>${section(statement === "PL" ? "Profit & Loss" : "Balance Sheet", report)}${section(other === "PL" ? "Profit & Loss" : "Balance Sheet", second)}<script>window.onload=()=>window.print();</script></body></html>`); popup.document.close();
+    } catch (e) { popup.close(); setError((e as Error).message || "Could not export the statement bundle."); }
     finally { setBusy(false); }
   };
 
