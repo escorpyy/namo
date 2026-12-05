@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { Download, Play, RotateCw } from "lucide-react";
-import { statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateReport, type StatementTemplateReportQuery } from "../../api";
+import { masterApi, statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateReport, type StatementTemplateReportQuery } from "../../api";
 
+import { previousYearPeriod, showComparativeRows } from "../../lib/comparativePeriod";
 import { escapeHtml, openPrintWindow } from "../../lib/printWindow";
 
 type Props = { companyId: number; templateId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string };
@@ -38,26 +39,19 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   useEffect(() => { setReport(null); setPreviousReport(null); setUnmapped([]); setError(""); }, [templateId, companyId, branchId, fyCode]);
 
   const query = (): StatementTemplateReportQuery => ({ companyId, templateId, statement, branchId, fiscalYear: fyCode, from, to });
-  const previousQuery = (): StatementTemplateReportQuery | null => {
-    const start = new Date(`${from}T00:00:00Z`), end = new Date(`${to}T00:00:00Z`);
-    if (statement === "BS") {
-      const prior = new Date(start); prior.setUTCDate(prior.getUTCDate() - 1);
-      const priorTo = prior.toISOString().slice(0, 10);
-      return priorTo >= fyStart ? { ...query(), from: fyStart, to: priorTo } : null;
-    }
-    const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
-    const priorEnd = new Date(start); priorEnd.setUTCDate(priorEnd.getUTCDate() - 1);
-    const priorStart = new Date(priorEnd); priorStart.setUTCDate(priorStart.getUTCDate() - days + 1);
-    const priorFrom = priorStart.toISOString().slice(0, 10), priorTo = priorEnd.toISOString().slice(0, 10);
-    return priorFrom >= fyStart ? { ...query(), from: priorFrom, to: priorTo } : null;
+  const previousQuery = async (): Promise<StatementTemplateReportQuery | null> => {
+    const years = await masterApi("fiscal-years").list(companyId);
+    const period = previousYearPeriod(years.map((y) => ({ code: String(y.code), startDate: String(y.startDate), endDate: String(y.endDate) })), fyStart, fyEnd, from, to);
+    return period ? { ...query(), ...period } : null;
   };
   const run = async () => {
     if (!from || !to || from > to || from < fyStart || to > fyEnd) { setError(`Choose dates within ${fyCode} (${fyStart} to ${fyEnd}).`); return; }
     setBusy(true); setError(""); setReport(null); setPreviousReport(null); setUnmapped([]);
     try {
-      const prior = compare ? previousQuery() : null;
+      const prior = compare ? await previousQuery() : null;
       const [result, previous] = await Promise.all([statementTemplatesApi.report(query()), prior ? statementTemplatesApi.report(prior) : Promise.resolve(null)]);
-      setReport(result); setPreviousReport(previous); setUnmapped(result.unmapped);
+      setReport(previous ? { ...result, rows: showComparativeRows(result.rows, previous.rows) } : result); setPreviousReport(previous); setUnmapped(result.unmapped);
+      if (compare && !previous) setError("No fiscal year directly before this one, so there is nothing to compare with.");
     } catch (e) { setError((e as Error).message || "Could not run the statement."); }
     finally { setBusy(false); }
   };
@@ -126,7 +120,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         <label className="flex items-center gap-1 text-xs text-slate-600">From<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={from} onChange={(e) => { setFrom(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
         <label className="flex items-center gap-1 text-xs text-slate-600">To<input className="fld h-8 w-36" type="date" disabled={busy || unmappedBusy} min={fyStart} max={fyEnd} value={to} onChange={(e) => { setTo(e.target.value); setReport(null); setUnmapped([]); setError(""); }} /></label>
         <span className="mr-auto text-[11px] text-slate-500">{branchName} · FY {fyCode}{statement === "BS" ? " · balance as at end date" : " · selected-period movement"}</span>
-        <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={compare} onChange={(e) => { setCompare(e.target.checked); setPreviousReport(null); }} />Compare prior period</label>
+        <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={compare} onChange={(e) => { setCompare(e.target.checked); setReport(null); setPreviousReport(null); }} />Compare previous year</label>
         <button type="button" className="btn btn-primary" disabled={busy || !templateId} onClick={() => void run()}><Play size={14} />{busy ? "Running…" : "Run"}</button>
         {report && <button type="button" className="btn" disabled={unmappedBusy} onClick={() => void refreshUnmapped()}><RotateCw size={14} />{unmappedBusy ? "Loading…" : "Unmapped"}</button>}
         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
