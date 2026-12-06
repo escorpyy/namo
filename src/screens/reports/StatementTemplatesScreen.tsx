@@ -47,7 +47,7 @@ export default function StatementTemplatesScreen(p: {
   const [definition, setDefinition] = useState<StatementTemplateDefinition>(blankDefinition());
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [activeStatement, setActiveStatement] = useState<StatementTemplateStatement>("PL");
-  const [tab, setTab] = useState<"definition" | "notes" | "report">("definition");
+  const [tab, setTab] = useState<"workspace" | "notes">("workspace");
   const [lookups, setLookups] = useState<{ groups: Row[]; subgroups: Row[]; chartLedgers: Row[]; ledgers: Awaited<ReturnType<typeof glSetupApi.get>>["ledgers"]; roles: Awaited<ReturnType<typeof glSetupApi.get>>["roles"] }>({ groups: [], subgroups: [], chartLedgers: [], ledgers: [], roles: [] });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -143,7 +143,7 @@ export default function StatementTemplatesScreen(p: {
     finally { setValuesBusy(false); }
   };
   useEffect(() => {
-    if (!template || tab !== "definition" || editorMode !== "simple") return;
+    if (!template || tab !== "workspace" || editorMode !== "simple") return;
     void loadValues(template.id, activeStatement);
     // Amounts follow the saved layout; edits in progress do not refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,7 +152,7 @@ export default function StatementTemplatesScreen(p: {
   const openTemplate = (id: number) => {
     if (id === selectedId) return;
     if (dirty && !window.confirm("Discard unsaved template changes and open another template?")) return;
-    setSelectedId(id); setTab("definition"); setActiveStatement("PL");
+    setSelectedId(id); setTab("workspace"); setActiveStatement("PL");
   };
   const createTemplate = async () => {
     if (dirty) return;
@@ -201,12 +201,12 @@ export default function StatementTemplatesScreen(p: {
       }
       if (editing || !event.altKey) return;
       const statementIndex = ["1", "2", "3", "4"].indexOf(event.key);
-      if (statementIndex >= 0) { event.preventDefault(); setTab("definition"); setActiveStatement(STATEMENTS[statementIndex]); return; }
-      if (key === "p") { event.preventDefault(); setTab("report"); return; }
+      if (statementIndex >= 0) { event.preventDefault(); setTab("workspace"); setActiveStatement(STATEMENTS[statementIndex]); return; }
+      if (key === "p") { event.preventDefault(); setTab("workspace"); return; }
       if (key === "n") { event.preventDefault(); setTab("notes"); return; }
-      if (key === "l") { event.preventDefault(); setTab("definition"); setEditorMode("simple"); return; }
+      if (key === "l") { event.preventDefault(); setTab("workspace"); setEditorMode("simple"); return; }
       // Alt+A belongs to "add accounts" in the layout editor.
-      if (key === "x") { event.preventDefault(); setTab("definition"); setEditorMode("advanced"); }
+      if (key === "x") { event.preventDefault(); setTab("workspace"); setEditorMode("advanced"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -237,7 +237,7 @@ export default function StatementTemplatesScreen(p: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  const goToLine = (statement: StatementTemplateStatement, code: string) => { setTab("definition"); setActiveStatement(statement); setEditorMode("simple"); setFocusNote(null); setFocusLine({ code }); };
+  const goToLine = (statement: StatementTemplateStatement, code: string) => { setTab("workspace"); setActiveStatement(statement); setEditorMode("simple"); setFocusNote(null); setFocusLine({ code }); };
   const openNote = (reference: string) => { setFocusLine(null); setFocusNote(reference); setTab("notes"); };
   const downloadFile = (filename: string, contents: string, type: string) => {
     const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -314,7 +314,7 @@ export default function StatementTemplatesScreen(p: {
       </select>
       {editing && history.length > 0 && <button type="button" className="btn" disabled={busy} title="Undo the last change (Ctrl+Z)" onClick={undoDefinition}><Undo2 size={14} />Undo</button>}
       {custom && editing && dirty && <button type="button" className="btn" disabled={busy} onClick={discardChanges}>Discard</button>}
-      {custom && <button type="button" className="btn btn-primary" disabled={busy || !template.isActive} title={editing ? "Ctrl+S" : "Change names, order and accounts"} onClick={() => { if (!editing) { setEditing(true); setTab("definition"); } else if (dirty) void save(); else setEditing(false); }}>{editing ? <Save size={14} /> : <Pencil size={14} />}{busy ? "Saving…" : editing ? (dirty ? "Save" : "Done") : "Customise"}</button>}
+      {custom && <button type="button" className="btn btn-primary" disabled={busy || !template.isActive} title={editing ? "Ctrl+S" : "Change names, order and accounts"} onClick={() => { if (!editing) { setEditing(true); setTab("workspace"); } else if (dirty) void save(); else setEditing(false); }}>{editing ? <Save size={14} /> : <Pencil size={14} />}{busy ? "Saving…" : editing ? (dirty ? "Save" : "Done") : "Customise"}</button>}
       {template?.isSystem && <button type="button" className="btn btn-primary" disabled={busy || loading} title="The built-in template stays as it is; you edit your own copy" onClick={() => void copyTemplate(true)}><Pencil size={14} />Customise a copy</button>}
       <div className="relative" onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(false); }}>
         <button type="button" className="btn" aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}><MoreHorizontal size={16} /></button>
@@ -326,7 +326,7 @@ export default function StatementTemplatesScreen(p: {
             {template && !template.isDefault && template.isActive && menuItem("Set as default", <Star size={14} />, () => void setDefault(), busy || dirty)}
             {custom && menuItem("Rename", <Pencil size={14} />, () => { setShowDetails((v) => !v); if (template.isActive) setEditing(true); })}
             {custom && menuItem(template.isActive ? "Deactivate" : "Activate", <Settings2 size={14} />, () => void toggleActive(), busy || dirty)}
-            {template && menuItem("Advanced setup (Alt+X)", <SlidersHorizontal size={14} />, () => { setTab("definition"); setEditorMode("advanced"); })}
+            {template && menuItem("Advanced setup (Alt+X)", <SlidersHorizontal size={14} />, () => { setTab("workspace"); setEditorMode("advanced"); })}
             <div className="my-1 border-t" />
             {template && menuItem("Export CSV", <Download size={14} />, exportCsv, busy)}
             {template && menuItem("Export JSON", <Download size={14} />, exportJson, busy)}
@@ -347,11 +347,10 @@ export default function StatementTemplatesScreen(p: {
     {loading && !template ? <div className="m-3 rounded border bg-white p-8 text-center text-sm text-slate-500"><LoaderCircle className="mr-2 inline animate-spin" size={16} />Loading template…</div>
       : !template ? <div className="m-3 rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">Select a template or create a new one.</div> : <>
       <nav className="statement-designer-tabs flex shrink-0 flex-wrap items-center gap-1 border-b px-3" aria-label="Statement design workflow">
-        <button type="button" className={tabBtn(tab === "definition")} onClick={() => setTab("definition")}>Layout</button>
+        <button type="button" className={tabBtn(tab === "workspace")} onClick={() => setTab("workspace")}>Layout &amp; Preview / Print</button>
         <button type="button" className={tabBtn(tab === "notes")} onClick={() => { setFocusNote(null); setTab("notes"); }}>Notes to Accounts</button>
-        <button type="button" className={tabBtn(tab === "report")} onClick={() => setTab("report")}>Preview &amp; print</button>
         <span className={`ml-auto hidden rounded px-2 py-1 text-[10px] font-medium sm:inline ${dirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`} role="status">{dirty ? "Unsaved changes" : template.isSystem ? "Built-in template" : !template.isActive ? "Inactive" : "Saved"}</span>
-        {tab === "definition" && <div className="flex w-full flex-wrap items-center gap-1 py-1">
+        {tab === "workspace" && <div className="flex w-full flex-wrap items-center gap-1 py-1">
           {STATEMENTS.map((statement) => <button key={statement} type="button" className={`statement-designer-subtab rounded px-2.5 py-1 text-xs font-medium ${activeStatement === statement ? "is-active" : "text-slate-600 hover:bg-slate-200"}`} onClick={() => { setFocusLine(null); setActiveStatement(statement); }}>{statementTitle[statement]}</button>)}
           {editorMode === "advanced" && <button type="button" className="btn ml-auto h-7" onClick={() => setEditorMode("simple")}><ArrowLeft size={13} />Back to simple layout</button>}
         </div>}
@@ -365,22 +364,29 @@ export default function StatementTemplatesScreen(p: {
               <div className="mt-2"><StatementNotesEditor definition={definition} readOnly={readOnlyTemplate} onChange={applyDefinition} onGoToLine={(statement, code) => goToLine(statement as StatementTemplateStatement, code)} /></div>
             </details>
           </div>
-          : tab === "definition"
-          ? (editorMode === "advanced"
-            ? <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} lookups={lookups} onChange={applyDefinition} />
-            : TREE_STATEMENTS.includes(activeStatement)
-            ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} chart={chart} values={values} valuesBusy={valuesBusy}
-                valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
-                onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={applyDefinition} focus={focusLine} onOpenNote={openNote} />
-            : <div className="space-y-2">
-              <p className="rounded border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs text-cyan-900">Built automatically from your chart of accounts and posted entries, so there is nothing to set up. It is the same for every template.</p>
-              {activeStatement === "CFS"
-                ? <CashFlowScreen embedded key={`cfs:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} previousFy={p.previousFy} setStatus={noStatus} dirtyRef={embeddedDirty} />
-                : <ChangesInEquityScreen embedded key={`scoe:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} setStatus={noStatus} dirtyRef={embeddedDirty} />}
-            </div>)
-          : template.isActive
-            ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
-            : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
+          : <div className="space-y-4">
+            <section aria-label="Statement layout">
+              <div className="mb-2 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-slate-800">Layout</h2><span className="text-[11px] text-slate-500">Changes appear in the preview below after saving the template.</span></div>
+              {editorMode === "advanced"
+                ? <StatementDefinitionEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} lookups={lookups} onChange={applyDefinition} />
+                : TREE_STATEMENTS.includes(activeStatement)
+                ? <StatementTreeEditor definition={definition} statement={activeStatement} readOnly={readOnlyTemplate} chart={chart} values={values} valuesBusy={valuesBusy}
+                    valuesNote={valuesError ? `Amounts unavailable: ${valuesError}` : dirty ? "Amounts are from the last saved layout" : ""}
+                    onRefreshValues={() => void loadValues(template.id, activeStatement)} onChange={applyDefinition} focus={focusLine} onOpenNote={openNote} />
+                : <div className="space-y-2">
+                  <p className="rounded border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs text-cyan-900">Built automatically from your chart of accounts and posted entries, so there is nothing to set up. It is the same for every template.</p>
+                  {activeStatement === "CFS"
+                    ? <CashFlowScreen embedded key={`cfs:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} previousFy={p.previousFy} setStatus={noStatus} dirtyRef={embeddedDirty} />
+                    : <ChangesInEquityScreen embedded key={`scoe:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} setStatus={noStatus} dirtyRef={embeddedDirty} />}
+                </div>}
+            </section>
+            <section aria-label="Preview and print" className="border-t pt-3">
+              <div className="mb-2 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-slate-800">Preview &amp; print</h2><span className="text-[11px] text-slate-500">Run the report, adjust columns, and export from the same workspace.</span></div>
+              {template.isActive
+                ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
+                : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
+            </section>
+          </div>}
       </div>
     </>}
   </main>;
