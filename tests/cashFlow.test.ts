@@ -66,6 +66,17 @@ describe("cash flow (indirect)", () => {
     expect(Math.abs(cf.difference)).toBeLessThan(0.005);
   });
 
+  it("shows the sale money in investing, not the gain in operating", () => {
+    // Equipment with book value 300 sold for 350 cash (gain 50), then one of book value 300 sold for 260 (loss 40).
+    for (const [proceeds, gain] of [[350, 50], [260, -40]]) {
+      const bs = [row("ASSET", "AG00", "Current Assets", "Cash", 1000, 1000 + proceeds, { cash: true }), row("ASSET", "AG02", "Fixed Assets", "Equipment", 300, 0), row("EQUITY", "AG05", "Capital", "Owner Capital", -1300, -1300)];
+      const result = row(gain > 0 ? "REVENUE" : "EXPENSE", "AG06", "Other", "Asset Sale", 0, -gain, gain > 0 ? { cr: gain } : { dr: -gain });
+      const cf = buildCashFlow(bs, [result], gain, gain, (r) => (r.generalLedgerId === result.generalLedgerId ? "ASSET_SALE" : undefined));
+      expect([cf.operating, cf.investing]).toEqual([0, proceeds]);
+      expect(Math.abs(cf.difference)).toBeLessThan(0.005);
+    }
+  });
+
   it("puts both years side by side, with nil where a line is missing", () => {
     expect(withPrior([{ label: "A", amount: 1 }, { label: "B", amount: 2 }], [{ label: "B", amount: 3 }, { label: "C", amount: 4 }]))
       .toEqual([{ label: "A", amount: 1, prior: 0 }, { label: "B", amount: 2, prior: 3 }, { label: "C", amount: 0, prior: 4 }]);

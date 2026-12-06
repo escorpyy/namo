@@ -54,6 +54,10 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
   const taxExpense = expenseOf(plRows.filter(isTax));
   const taxPaid = -taxExpense - noncash.filter((r) => r.accountType !== "EQUITY" && isTax(r)).reduce((s, r) => s + n(r.closing) - n(r.opening), 0);
 
+  // A gain or loss on selling an asset is not an operating cash flow; the whole sale money belongs to investing.
+  const saleGain = -expenseOf(plRows.filter((r) => classOf(r) === "ASSET_SALE"));
+  if (saleGain) adjustments.push({ label: saleGain > 0 ? "Gain on sale of assets" : "Loss on sale of assets", amount: -saleGain });
+
   const isInvesting = (r: FinancialReportRow) => { const c = classOf(r); return c ? c === "INVESTING" : INVESTING_GROUP.test(r.accountGroupName); };
   const investingAssets = assets.filter(isInvesting);
   const operatingAssets = assets.filter((r) => !isInvesting(r) && !isTax(r));
@@ -78,6 +82,12 @@ export function buildCashFlow(bsRows: FinancialReportRow[], plRows: FinancialRep
     const target = groups.find((g) => FIXED_ASSET_GROUP.test(g.name));
     if (target) target.amount -= unallocated;
     else groups.push({ name: "fixed assets", amount: -unallocated });
+  }
+  // The asset ledgers moved by the book value sold; adding the gain (or taking off the loss) turns that into sale money.
+  if (saleGain) {
+    const target = groups.find((g) => FIXED_ASSET_GROUP.test(g.name));
+    if (target) target.amount += saleGain;
+    else groups.push({ name: "fixed assets", amount: saleGain });
   }
   const investingLines: CashLine[] = groups.map((g) => ({ label: `Net (acquisition) / disposal of ${g.name}`, amount: g.amount })).filter((l) => Math.abs(l.amount) >= 0.005);
   if (income) investingLines.push({ label: "Interest and dividends received", amount: income });
