@@ -44,7 +44,7 @@ export function LinkedNotes(p: Props) {
     return () => { live = false; };
   }, [p.companyId, p.templateId, p.active, p.branchId, p.fyCode, p.fyStart, p.fyEnd, p.savedKey, tick]);
 
-  const notes = useMemo(() => (data ? buildNotes(data.current, data.previous ?? []) : []), [data]);
+  const notes = useMemo(() => (data ? buildNotes(data.current, data.previous ?? [], { onlySubgroups: true }) : []), [data]);
   useEffect(() => {
     if (!p.focus || !data) return;
     setOpen((now) => ({ ...now, [p.focus!]: true }));

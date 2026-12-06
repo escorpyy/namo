@@ -11,19 +11,20 @@ const empty: Def = { lines: [], formulas: [], mappings: [], notes: [] };
 const built = () => autoBuildExact(autoBuildExact(empty, "BS", chart), "PL", chart);
 
 describe("automatic note numbers", () => {
-  it("gives each account group one note, Balance Sheet first, and is stable on a second run", () => {
+  it("gives each subgroup one note, Balance Sheet first, and is stable on a second run", () => {
     const first = numberNotes(built());
     expect(first.def.lines.filter((l) => l.noteNo).map((l) => [l.statement, l.label, l.noteNo])).toEqual(
-      expect.arrayContaining([["BS", "Current Assets", "1"], ["PL", "Sales", "2"]]));
-    expect(first.added).toBe(2);
+      expect.arrayContaining([["BS", "Debtors", "1"], ["BS", "Other Current Assets", "2"], ["PL", "Sales", "3"]]));
+    expect(first.def.lines.filter((l) => l.noteNo).every((l) => l.role === "SUBGROUP")).toBe(true);
+    expect(first.added).toBe(3);
     expect(numberNotes(first.def).added).toBe(0);
   });
 
   it("keeps existing numbers and continues after the highest", () => {
     const def = built();
-    const lines = def.lines.map((l) => (l.statement === "BS" && l.label === "Current Assets" ? { ...l, noteNo: "8.2" } : l));
+    const lines = def.lines.map((l) => (l.statement === "BS" && l.label === "Debtors" ? { ...l, noteNo: "8.2" } : l));
     const result = numberNotes({ ...def, lines });
-    expect(result.def.lines.filter((l) => l.noteNo).map((l) => l.noteNo).sort()).toEqual(["8.2", "9"]);
+    expect(result.def.lines.filter((l) => l.noteNo).map((l) => l.noteNo).sort()).toEqual(["10", "8.2", "9"]);
   });
 
   it("prints notes with an anchor and escapes names", () => {

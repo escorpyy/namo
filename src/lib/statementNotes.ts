@@ -12,12 +12,13 @@ const cents = (v: number) => Math.round(v * 100) / 100;
  * Notes worked out from the books: every line with a note number contributes the ledgers under it.
  * `faceTotal` is what the statement itself shows on those lines, so a note on a total row (which has no ledgers of its own) is caught.
  */
-export function buildNotes(current: Row[], previous: Row[] = []): BuiltNote[] {
+export function buildNotes(current: Row[], previous: Row[] = [], options: { onlySubgroups?: boolean } = {}): BuiltNote[] {
   const notes = new Map<string, BuiltNote & { seen: Map<number, NoteItem> }>();
   const add = (rows: Row[], key: "current" | "previous") => {
     const walk = (list: Row[], above: string[]) => list.forEach((line) => {
-      walk(line.children, line.noteNo ? [...above, line.noteNo] : above);
-      if (!line.noteNo) return;
+      const eligible = !options.onlySubgroups || line.role === "SUBGROUP";
+      walk(line.children, eligible && line.noteNo ? [...above, line.noteNo] : above);
+      if (!line.noteNo || !eligible) return;
       const note = notes.get(line.noteNo) ?? { reference: line.noteNo, title: "", items: [], total: 0, previousTotal: 0, faceTotal: 0, seen: new Map<number, NoteItem>() };
       notes.set(line.noteNo, note);
       if (!note.title.split(" / ").includes(line.label)) note.title = note.title ? `${note.title} / ${line.label}` : line.label;
@@ -51,8 +52,8 @@ export function buildNotes(current: Row[], previous: Row[] = []): BuiltNote[] {
 export const noteAnchor = (reference: string) => `note-${reference.replace(/[^0-9a-z]+/gi, "-")}`;
 
 /**
- * Give a note number to every Balance Sheet and P&L line that holds accounts and has none, continuing after the highest number in use.
- * An account-group heading takes one note for everything under it; lines below a numbered line are already covered by it.
+ * Give a note number to every Balance Sheet and P&L subgroup row that holds accounts and has none, continuing after the highest number in use.
+ * Account-group headings and calculated totals are deliberately not Notes to Accounts.
  * Lines fed only by a GL Setup role (stock, say) are left alone.
  */
 export function numberNotes(def: Def): { def: Def; added: number } {
@@ -62,14 +63,12 @@ export function numberNotes(def: Def): { def: Def; added: number } {
   const holdsAccounts = (statement: string, code: string) => def.mappings.some((m) => m.statement === statement && m.lineCode === code && !m.glSetupRole);
   for (const statement of ["BS", "PL"] as const) {
     const rows = treeRows(def, statement);
-    const numberedBelow = (at: number) => { for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) if (rows[i].line.noteNo) return true; return false; };
     let covered = Infinity; // depth of the numbered line whose rows we are inside
     rows.forEach(({ line, depth }, i) => {
       if (depth > covered) return;
       covered = Infinity;
-      if (line.noteNo) { covered = depth; return; }
-      const group = line.role === "ACCOUNT_GROUP" && !numberedBelow(i) && rows.slice(i + 1).some((r) => r.depth > depth && holdsAccounts(statement, r.line.code));
-      if (group || (line.lineType === "MAPPED" && holdsAccounts(statement, line.code))) { fresh.set(key(statement, line.code), String(++next)); covered = depth; }
+      if (line.noteNo && line.role === "SUBGROUP") { covered = depth; return; }
+      if (line.role === "SUBGROUP" && holdsAccounts(statement, line.code)) { fresh.set(key(statement, line.code), String(++next)); covered = depth; }
     });
   }
   return { added: fresh.size, def: fresh.size ? { ...def, lines: def.lines.map((l) => (fresh.has(key(l.statement, l.code)) ? { ...l, noteNo: fresh.get(key(l.statement, l.code))! } : l)) } : def };

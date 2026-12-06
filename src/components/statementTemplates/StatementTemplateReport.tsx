@@ -45,7 +45,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   const [busy, setBusy] = useState(false);
   const [unmappedBusy, setUnmappedBusy] = useState(false);
   const [checklist, setChecklist] = useState<CheckItem[]>([]);
-  const notes = report ? buildNotes(report.rows, previousReport?.rows) : [];
+  const notes = report ? buildNotes(report.rows, previousReport?.rows, { onlySubgroups: true }) : [];
 
   // Worked out after each run. A part that cannot be fetched shows as "could not be checked", never as passed.
   useEffect(() => {
@@ -58,7 +58,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
       .catch(() => null);
     const typed = statementTemplatesApi.get(companyId, templateId).then((t) => t.notes ?? []).catch(() => []);
     void Promise.all([cash, typed]).then(([cashDifference, typedNotes]) => {
-      if (live) setChecklist(finalisationChecks({ statement: report.statement, unmapped: report.unmapped.length, balance: (report.checks as { ok: boolean; message: string }[] | undefined)?.[0], notes: buildNotes(report.rows), typed: typedNotes, cashDifference }));
+      if (live) setChecklist(finalisationChecks({ statement: report.statement, unmapped: report.unmapped.length, balance: (report.checks as { ok: boolean; message: string }[] | undefined)?.[0], notes: buildNotes(report.rows, [], { onlySubgroups: true }), typed: typedNotes, cashDifference }));
     });
     return () => { live = false; };
   }, [report]);
@@ -139,7 +139,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         walk(source.rows);
         return `<h2>${title}</h2><table><thead><tr><th>Particulars</th><th>Note</th><th>Amount</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
       };
-      popup.document.write(`<!doctype html><html><head><title>${escapeHtml(report.template.name)} statements</title><style>body{font:12px Arial;color:#172033;margin:28px}h1{text-align:center;font-size:18px}h2{margin-top:28px;border-bottom:2px solid #334155;padding-bottom:4px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:7px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:6px}.heading{font-weight:700;background:#f8fafc}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em;border-top:1px solid #cbd5e1}.account{font-weight:700;border-top:1px solid #cbd5e1}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${escapeHtml(report.template.name)} · Financial Statements</h1><p style="text-align:center">${report.from} to ${report.to} · FY ${report.fiscalYear}</p>${section(statement === "PL" ? "Profit & Loss" : "Balance Sheet", report)}${section(other === "PL" ? "Profit & Loss" : "Balance Sheet", second)}${notesHtml(buildNotes([...report.rows, ...second.rows]), false)}<script>window.onload=()=>window.print();</script></body></html>`); popup.document.close();
+      popup.document.write(`<!doctype html><html><head><title>${escapeHtml(report.template.name)} statements</title><style>body{font:12px Arial;color:#172033;margin:28px}h1{text-align:center;font-size:18px}h2{margin-top:28px;border-bottom:2px solid #334155;padding-bottom:4px}table{width:100%;border-collapse:collapse}th{background:#334155;color:#fff;text-align:left;padding:7px}th:last-child,td:last-child{text-align:right}td{border-bottom:1px solid #e2e8f0;padding:6px}.heading{font-weight:700;background:#f8fafc}.master{font-weight:700;background:#f1f5f9;text-transform:uppercase;letter-spacing:.04em;border-top:1px solid #cbd5e1}.account{font-weight:700;border-top:1px solid #cbd5e1}.account-total{font-weight:700;background:#f8fafc;border-top:2px solid #94a3b8}.master-total{font-weight:700;background:#dbeafe;border-top:2px solid #64748b;border-bottom:3px double #94a3b8}</style></head><body><h1>${escapeHtml(report.template.name)} · Financial Statements</h1><p style="text-align:center">${report.from} to ${report.to} · FY ${report.fiscalYear}</p>${section(statement === "PL" ? "Profit & Loss" : "Balance Sheet", report)}${section(other === "PL" ? "Profit & Loss" : "Balance Sheet", second)}${notesHtml(buildNotes([...report.rows, ...second.rows], [], { onlySubgroups: true }), false)}<script>window.onload=()=>window.print();</script></body></html>`); popup.document.close();
     } catch (e) { popup.close(); setError((e as Error).message || "Could not export the statement bundle."); }
     finally { setBusy(false); }
   };
