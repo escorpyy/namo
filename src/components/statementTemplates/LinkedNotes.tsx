@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { ListOrdered, RotateCw } from "lucide-react";
+import { ListOrdered, MoreHorizontal, RotateCw } from "lucide-react";
 import { masterApi, statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateDefinition as Def, type StatementTemplateStatement } from "../../api";
 import { previousYearPeriod } from "../../lib/comparativePeriod";
-import { buildNotes, noteAnchor, numberNotes } from "../../lib/statementNotes";
+import { buildNotes, noteAnchor, numberNotes, type NoteItem } from "../../lib/statementNotes";
+import { addAccountRow, updateRow, type Chart } from "../../lib/statementTree";
 
 type Props = {
   companyId: number; templateId: number; active: boolean; branchId: number; fyCode: string; fyStart: string; fyEnd: string;
-  definition: Def; savedKey: string; dirty: boolean; readOnly: boolean; focus: string | null;
+  definition: Def; chart: Chart; savedKey: string; dirty: boolean; readOnly: boolean; focus: string | null;
   onChange: (next: Def) => void; onGoToLine: (statement: StatementTemplateStatement, code: string) => void;
 };
 type Rows = StatementEngineLineResult[];
@@ -19,13 +20,18 @@ export function LinkedNotes(p: Props) {
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [dragItem, setDragItem] = useState<NoteItem | null>(null);
+  const [menu, setMenu] = useState<{ item: NoteItem; x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!p.active) { setData(null); return; }
     let live = true;
     setBusy(true); setError("");
     const run = (period: { fiscalYear: string; from: string; to: string }) => Promise.all((["BS", "PL"] as const).map((statement) =>
-      statementTemplatesApi.report({ companyId: p.companyId, templateId: p.templateId, branchId: p.branchId, statement, ...period }))).then((reports) => reports.flatMap((r) => r.rows));
+      statementTemplatesApi.report({ companyId: p.companyId, templateId: p.templateId, branchId: p.branchId, statement, ...period }).then((report) => {
+        const tag = (rows: Rows): Rows => rows.map((row) => ({ ...row, statement, children: tag(row.children) }));
+        return tag(report.rows);
+      }))).then((reports) => reports.flatMap((r) => r));
     const current = run({ fiscalYear: p.fyCode, from: p.fyStart.slice(0, 10), to: p.fyEnd.slice(0, 10) });
     // No earlier year, or one that cannot be run, just means no comparative column.
     const previous = masterApi("fiscal-years").list(p.companyId).then((years) => {
@@ -47,6 +53,22 @@ export function LinkedNotes(p: Props) {
 
   const numbered = numberNotes(p.definition);
   const hasPrevious = !!data?.previous;
+  const noteReferences = useMemo(() => [...new Set([...notes.map((note) => note.reference), ...p.definition.notes.map((note) => note.reference.trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [notes, p.definition.notes]);
+  const moveLedger = (item: NoteItem, reference: string, reverse = false) => {
+    if (p.readOnly || !item.statement || !reference.trim()) return;
+    const statement = item.statement;
+    let next: Def = { ...p.definition, mappings: p.definition.mappings.filter((mapping) => !(mapping.statement === statement && mapping.generalLedgerId === item.id)) };
+    const destination = next.lines.filter((line) => line.statement === statement && line.noteNo?.trim() === reference.trim()).at(-1)?.code ?? null;
+    const added = addAccountRow(next, statement, p.chart, [{ kind: "ledger", id: item.id }], destination, item.name);
+    if (!added) return;
+    next = updateRow(added.def, statement, added.code, { noteNo: reference.trim() });
+    if (reverse) next = { ...next, lines: next.lines.map((line) => line.statement === statement && line.code === added.code ? { ...line, nature: line.nature === "CREDIT" ? "DEBIT" : "CREDIT" } : line) };
+    p.onChange(next); setMenu(null); setDragItem(null);
+  };
+  const promptMove = (item: NoteItem, reverse = false) => {
+    const reference = window.prompt(`Move ${item.code} to note number:`, noteReferences[0] ?? "");
+    if (reference?.trim()) moveLedger(item, reference.trim(), reverse);
+  };
   return <section className="space-y-2" aria-label="Linked notes">
     <div className="flex flex-wrap items-center gap-2 rounded border bg-white px-3 py-2">
       <div className="mr-auto"><h2 className="text-sm font-semibold text-slate-900">Notes to Accounts</h2><p className="text-[11px] text-slate-500">Amounts come from the ledgers behind each line that has a note number · FY {p.fyCode}</p></div>
@@ -63,7 +85,7 @@ export function LinkedNotes(p: Props) {
         const lines = p.definition.lines.filter((l) => (l.statement === "PL" || l.statement === "BS") && l.noteNo?.trim() === note.reference);
         const agrees = Math.abs(note.total - note.faceTotal) < 0.005;
         const isOpen = !!open[note.reference];
-        return <article key={note.reference} id={noteAnchor(note.reference)} className="rounded border bg-white">
+        return <article key={note.reference} id={noteAnchor(note.reference)} className={`rounded border bg-white ${dragItem ? "border-dashed border-cyan-400" : ""}`} onDragOver={(event) => { if (dragItem) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragItem) moveLedger(dragItem, note.reference); }}>
           <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-blue-50" aria-expanded={isOpen} onClick={() => setOpen((now) => ({ ...now, [note.reference]: !isOpen }))}>
             <span className="w-16 shrink-0 font-semibold text-slate-900">Note {note.reference}</span>
             <span className="min-w-0 flex-1 truncate text-slate-800">{typed?.title && typed.title !== "New note" ? typed.title : note.title}</span>
@@ -74,9 +96,10 @@ export function LinkedNotes(p: Props) {
           {isOpen && <div className="border-t px-3 py-2">
             <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">On the statement:{lines.map((l) => <button key={`${l.statement}:${l.code}`} type="button" className="rounded bg-cyan-50 px-2 py-0.5 font-medium text-cyan-800 hover:underline" onClick={() => p.onGoToLine(l.statement, l.code)}>{l.statement === "PL" ? "P&L" : "Balance Sheet"} › {l.label}</button>)}</div>
             <table className="w-full text-xs"><thead><tr className="text-left text-[11px] text-slate-500"><th className="py-1">Ledger</th>{hasPrevious && <th className="w-32 text-right">Previous year</th>}<th className="w-32 text-right">Current</th></tr></thead>
-              <tbody>{note.items.map((item) => <tr key={item.id} className="border-t"><td className="py-1">{item.code} — {item.name}</td>{hasPrevious && <td className="text-right tabular-nums text-slate-500">{money(item.previous)}</td>}<td className="text-right tabular-nums">{money(item.current)}</td></tr>)}</tbody></table>
+              <tbody>{note.items.map((item) => <tr key={item.id} draggable={!p.readOnly && !!item.statement} onDragStart={() => setDragItem(item)} onDragEnd={() => setDragItem(null)} onContextMenu={(event) => { event.preventDefault(); if (!p.readOnly && item.statement) setMenu({ item, x: event.clientX, y: event.clientY }); }} className="border-t hover:bg-cyan-50"><td className="py-1"><span className="inline-flex items-center gap-1.5"><MoreHorizontal size={12} className="text-slate-400" />{item.code} — {item.name}</span></td>{hasPrevious && <td className="text-right tabular-nums text-slate-500">{money(item.previous)}</td>}<td className="text-right tabular-nums">{money(item.current)}</td></tr>)}</tbody></table>
           </div>}
         </article>;
       })}
+    {menu && <div className="fixed z-50 w-64 rounded border bg-white p-1 text-xs shadow-lg" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}><button type="button" className="w-full rounded px-2 py-1.5 text-left font-medium text-slate-700 hover:bg-cyan-50" onClick={() => promptMove(menu.item)}>Move ledger to another note…</button><button type="button" className="w-full rounded px-2 py-1.5 text-left font-medium text-slate-700 hover:bg-cyan-50" onClick={() => promptMove(menu.item, true)}>Move and reverse sign…</button><p className="px-2 py-1 text-[10px] text-slate-500">Dragging moves with the normal sign. Reverse sign changes this ledger’s mapped row from debit to credit, or vice versa.</p></div>}
   </section>;
 }

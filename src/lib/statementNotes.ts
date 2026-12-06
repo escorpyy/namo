@@ -2,7 +2,7 @@ import type { StatementEngineLineResult as Row, StatementTemplateDefinition as D
 import { flatten as treeRows } from "./statementTree";
 import { escapeHtml } from "./printWindow";
 
-export type NoteItem = { id: number; code: string; name: string; current: number; previous: number };
+export type NoteItem = { id: number; code: string; name: string; current: number; previous: number; statement?: "PL" | "BS"; lineCode?: string };
 export type BuiltNote = { reference: string; title: string; items: NoteItem[]; total: number; previousTotal: number; faceTotal: number };
 
 const flatten = (rows: Row[]): Row[] => rows.flatMap((row) => [row, ...flatten(row.children)]);
@@ -27,6 +27,11 @@ export function buildNotes(current: Row[], previous: Row[] = []): BuiltNote[] {
         const item = note.seen.get(ledger.id) ?? { id: ledger.id, code: ledger.code, name: ledger.name, current: 0, previous: 0 };
         // A ledger sits on one line only, so setting (not adding) keeps nested note numbers from counting it twice.
         item[key] = Number(ledger.amount);
+        if (key === "current") {
+          const source = line as Row & { statement?: "PL" | "BS" };
+          item.statement = source.statement;
+          item.lineCode = line.code;
+        }
         note.seen.set(ledger.id, item);
       }
     });

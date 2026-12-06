@@ -360,7 +360,7 @@ export default function StatementTemplatesScreen(p: {
         {tab === "notes"
           ? <div className="space-y-3">
             <LinkedNotes companyId={p.companyId} templateId={template.id} active={template.isActive} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd}
-              definition={definition} savedKey={savedSnapshot} dirty={dirty} readOnly={readOnlyTemplate} focus={focusNote} onChange={applyDefinition} onGoToLine={goToLine} />
+              definition={definition} chart={chart} savedKey={savedSnapshot} dirty={dirty} readOnly={readOnlyTemplate} focus={focusNote} onChange={applyDefinition} onGoToLine={goToLine} />
             <details className="rounded border bg-slate-50 p-2"><summary className="cursor-pointer text-xs font-semibold text-slate-700">Typed notes ({definition.notes.length})</summary>
               <div className="mt-2"><StatementNotesEditor definition={definition} readOnly={readOnlyTemplate} onChange={applyDefinition} onGoToLine={(statement, code) => goToLine(statement as StatementTemplateStatement, code)} /></div>
             </details>
