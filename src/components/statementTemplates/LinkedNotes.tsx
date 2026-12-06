@@ -3,7 +3,7 @@ import { ListOrdered, MoreHorizontal, RotateCw } from "lucide-react";
 import { masterApi, statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateDefinition as Def, type StatementTemplateStatement } from "../../api";
 import { previousYearPeriod } from "../../lib/comparativePeriod";
 import { buildNotes, noteAnchor, numberNotes, type NoteItem } from "../../lib/statementNotes";
-import { addAccountRow, updateRow, type Chart } from "../../lib/statementTree";
+import { addAccountRow, addTargets, updateRow, type Chart } from "../../lib/statementTree";
 
 type Props = {
   companyId: number; templateId: number; active: boolean; branchId: number; fyCode: string; fyStart: string; fyEnd: string;
@@ -58,11 +58,15 @@ export function LinkedNotes(p: Props) {
     if (p.readOnly || !item.statement || !reference.trim()) return;
     const statement = item.statement;
     let next: Def = { ...p.definition, mappings: p.definition.mappings.filter((mapping) => !(mapping.statement === statement && mapping.generalLedgerId === item.id)) };
-    const destination = next.lines.filter((line) => line.statement === statement && line.noteNo?.trim() === reference.trim()).at(-1)?.code ?? null;
-    const added = addAccountRow(next, statement, p.chart, [{ kind: "ledger", id: item.id }], destination, item.name);
-    if (!added) return;
-    next = updateRow(added.def, statement, added.code, { noteNo: reference.trim() });
-    if (reverse) next = { ...next, lines: next.lines.map((line) => line.statement === statement && line.code === added.code ? { ...line, nature: line.nature === "CREDIT" ? "DEBIT" : "CREDIT" } : line) };
+    const destination = next.lines.filter((line) => line.statement === statement && line.noteNo?.trim() === reference.trim() && line.role === "SUBGROUP").at(-1);
+    if (destination && !reverse) {
+      next = addTargets(next, statement, p.chart, destination.code, [{ kind: "ledger", id: item.id }]);
+    } else {
+      const added = addAccountRow(next, statement, p.chart, [{ kind: "ledger", id: item.id }], destination?.code ?? null, item.name);
+      if (!added) return;
+      next = updateRow(added.def, statement, added.code, { noteNo: reference.trim() });
+      next = { ...next, lines: next.lines.map((line) => line.statement === statement && line.code === added.code ? { ...line, role: "SUBGROUP", ...(reverse ? { nature: line.nature === "CREDIT" ? "DEBIT" : "CREDIT" } : {}) } : line) };
+    }
     p.onChange(next); setMenu(null); setDragItem(null);
   };
   const promptMove = (item: NoteItem, reverse = false) => {
