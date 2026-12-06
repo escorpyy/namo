@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
-import { Download, Play, RotateCw } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Download, Maximize2, Play, RotateCw } from "lucide-react";
 import { cashFlowClassesApi, financialReportsApi, masterApi, statementTemplatesApi, type StatementEngineLineResult, type StatementTemplateReport, type StatementTemplateReportQuery } from "../../api";
 
 import { previousYearPeriod, showComparativeRows } from "../../lib/comparativePeriod";
@@ -15,20 +15,22 @@ const lineVisible = (row: StatementEngineLineResult): boolean => row.visible || 
 const openNote = (reference: string) => { const el = document.getElementById(noteAnchor(reference)); if (el instanceof HTMLDetailsElement) { el.open = true; el.scrollIntoView({ block: "center" }); } };
 const noteLink = (reference: string | null) => (reference ? `<a href="#${noteAnchor(reference)}">${escapeHtml(reference)}</a>` : "");
 const rowTone = (row: StatementEngineLineResult) => row.role === "MASTER_GROUP" ? "border-t bg-slate-100 font-semibold uppercase tracking-wide text-slate-700" : row.role === "ACCOUNT_GROUP" ? "border-t font-semibold text-slate-700" : row.role === "ACCOUNT_GROUP_TOTAL" ? "border-t-2 bg-slate-50 font-bold" : row.role === "MASTER_GROUP_TOTAL" ? "border-t-2 bg-blue-100 font-bold [border-bottom:3px_double_#94a3b8]" : row.lineType === "HEADING" ? "bg-slate-50 font-semibold text-slate-700" : "border-t text-slate-800";
-function StatementRows({ rows, previous, depth = 0, drill }: { rows: StatementEngineLineResult[]; previous?: Map<string, string | null>; depth?: number; drill: DrillContext }) {
+type ReportFormat = { border: "rows" | "grid" | "none"; particularsAlign: "left" | "center" | "right" };
+const cellBorder = (border: ReportFormat["border"]) => border === "grid" ? "border border-slate-200" : border === "rows" ? "border-b border-slate-100" : "border-0";
+function StatementRows({ rows, previous, depth = 0, drill, format }: { rows: StatementEngineLineResult[]; previous?: Map<string, string | null>; depth?: number; drill: DrillContext; format: ReportFormat }) {
   const [open, setOpen] = useState<Record<number, boolean>>({});
   return <>
     {rows.filter(lineVisible).map((row) => <Fragment key={row.id}>
       <tr className={rowTone(row)}>
-        <td className="px-3 py-2" style={{ paddingLeft: `${12 + depth * 20}px` }}>
+        <td className={`${cellBorder(format.border)} px-3 py-2`} style={{ paddingLeft: `${12 + depth * 20}px`, textAlign: format.particularsAlign }}>
           {row.code}<span className="ml-2 font-normal">{row.label}</span>
           {row.noteNo && <button type="button" className="ml-2 text-[11px] font-normal text-cyan-800 underline" onClick={() => openNote(row.noteNo!)}>Note {row.noteNo}</button>}
           {row.role && <span className="ml-2 rounded border px-1.5 py-0.5 text-[9px] font-normal uppercase text-slate-500">{row.role.replaceAll("_", " ")}</span>}
         </td>
-        <td className="px-3 py-2 text-right tabular-nums">{row.ledgers.length ? <button type="button" className="underline decoration-dotted" title="Show the ledgers behind this figure" aria-expanded={!!open[row.id]} onClick={() => setOpen((now) => ({ ...now, [row.id]: !now[row.id] }))}>{money(row.amount)}</button> : money(row.amount)}</td>{previous && <td className="px-3 py-2 text-right tabular-nums text-slate-500">{money(previous.get(row.code))}</td>}
+        <td className={`${cellBorder(format.border)} px-3 py-2 text-right tabular-nums`}>{row.ledgers.length ? <button type="button" className="underline decoration-dotted" title="Show the ledgers behind this figure" aria-expanded={!!open[row.id]} onClick={() => setOpen((now) => ({ ...now, [row.id]: !now[row.id] }))}>{money(row.amount)}</button> : money(row.amount)}</td>{previous && <td className={`${cellBorder(format.border)} px-3 py-2 text-right tabular-nums text-slate-500`}>{money(previous.get(row.code))}</td>}
       </tr>
       {open[row.id] && <StatementLineLedgers row={row} drill={drill} columns={previous ? 3 : 2} indent={12 + depth * 20} />}
-      {row.children.length > 0 && <StatementRows rows={row.children} previous={previous} depth={depth + 1} drill={drill} />}
+      {row.children.length > 0 && <StatementRows rows={row.children} previous={previous} depth={depth + 1} drill={drill} format={format} />}
     </Fragment>)}
   </>;
 }
@@ -45,7 +47,46 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
   const [busy, setBusy] = useState(false);
   const [unmappedBusy, setUnmappedBusy] = useState(false);
   const [checklist, setChecklist] = useState<CheckItem[]>([]);
+  const [format, setFormat] = useState<ReportFormat>({ border: "rows", particularsAlign: "left" });
+  const [widths, setWidths] = useState({ particulars: 64, current: 18, comparative: 18 });
+  const tableRef = useRef<HTMLTableElement>(null);
+  const resizeRef = useRef<{ key: "particulars" | "current" | "comparative"; x: number; value: number } | null>(null);
   const notes = report ? buildNotes(report.rows, previousReport?.rows, { onlySubgroups: true }) : [];
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const drag = resizeRef.current, width = tableRef.current?.clientWidth;
+      if (!drag || !width) return;
+      const delta = (event.clientX - drag.x) / width * 100;
+      const next = Math.max(10, Math.min(80, drag.value + delta));
+      setWidths((old) => {
+        const other = 100 - next;
+        if (drag.key === "particulars") return { particulars: next, current: previousReport ? other * old.current / (old.current + old.comparative) : other, comparative: previousReport ? other * old.comparative / (old.current + old.comparative) : 0 };
+        const particulars = Math.max(25, Math.min(80, old.particulars));
+        const numeric = 100 - particulars;
+        if (!previousReport) return { particulars, current: numeric, comparative: 0 };
+        const current = drag.key === "current" ? Math.max(10, Math.min(numeric - 10, next)) : old.current;
+        const comparative = drag.key === "comparative" ? Math.max(10, Math.min(numeric - 10, next)) : old.comparative;
+        return drag.key === "current" ? { particulars, current, comparative: numeric - current } : { particulars, current: numeric - comparative, comparative };
+      });
+    };
+    const stop = () => { resizeRef.current = null; document.body.style.cursor = ""; };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", stop);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); };
+  }, [previousReport]);
+  const startResize = (key: "particulars" | "current" | "comparative", event: React.PointerEvent) => {
+    event.preventDefault(); event.stopPropagation();
+    resizeRef.current = { key, x: event.clientX, value: widths[key] }; document.body.style.cursor = "col-resize";
+  };
+  const autofit = () => {
+    if (!report) return;
+    let longest = 12;
+    const walk = (rows: StatementEngineLineResult[], depth = 0) => rows.forEach((row) => { longest = Math.max(longest, row.code.length + row.label.length + depth * 2 + 4); walk(row.children, depth + 1); });
+    walk(report.rows);
+    const particulars = Math.max(45, Math.min(78, longest * 1.7));
+    const numeric = 100 - particulars;
+    setWidths({ particulars, current: previousReport ? numeric / 2 : numeric, comparative: previousReport ? numeric / 2 : 0 });
+  };
 
   // Worked out after each run. A part that cannot be fetched shows as "could not be checked", never as passed.
   useEffect(() => {
@@ -160,6 +201,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         {report && <button type="button" className="btn" onClick={exportCsv}><Download size={14} />CSV</button>}
         {report && <button type="button" className="btn" onClick={exportPdf}><Download size={14} />PDF</button>}
         {report && <button type="button" className="btn" onClick={() => void exportBundlePdf()}><Download size={14} />Bundle PDF</button>}
+        {report && <><label className="flex items-center gap-1 text-[11px] text-slate-600">Borders<select className="fld h-8" value={format.border} onChange={(e) => setFormat((old) => ({ ...old, border: e.target.value as ReportFormat["border"] }))}><option value="rows">Rows</option><option value="grid">Grid</option><option value="none">None</option></select></label><label className="flex items-center gap-1 text-[11px] text-slate-600">Particulars<select className="fld h-8" value={format.particularsAlign} onChange={(e) => setFormat((old) => ({ ...old, particularsAlign: e.target.value as ReportFormat["particularsAlign"] }))}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><button type="button" className="btn" onClick={autofit} title="Fit columns to the statement contents"><Maximize2 size={14} />Autofit</button></>}
       </div>
       {error && <div role="alert" className="mt-2 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm text-rose-700">{error}</div>}
     </section>
@@ -167,7 +209,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     {report && <div className={`grid items-start gap-2 ${side ? "xl:grid-cols-[minmax(0,1fr)_minmax(220px,22%)]" : ""}`}>
       <section className="min-w-0 overflow-hidden rounded border bg-white shadow-sm" aria-label="Statement">
         <div className="border-b px-4 py-2 text-center"><div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{report.template.name}</div><h2 className="font-semibold text-slate-900">{statement === "PL" ? "Profit & Loss" : "Balance Sheet"}</h2><p className="text-xs text-slate-500">{report.periodMode === "AS_OF_END" ? `As at ${report.to}` : `For ${report.from} to ${report.to}`} · FY {report.fiscalYear}</p></div>
-        <div className="overflow-auto"><table className="w-full min-w-[420px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Current (NPR)</th>{previousReport && <th className="px-3 py-2 text-right">Comparative (NPR)</th>}</tr></thead><tbody><StatementRows rows={report.rows} previous={previousReport ? new Map((() => { const map = new Map<string, string | null>(); const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { map.set(row.code, row.amount); walk(row.children); }); walk(previousReport.rows); return map; })()) : undefined} drill={{ companyId, branchId, fiscalYear: report.fiscalYear, from: report.periodMode === "AS_OF_END" ? fyStart.slice(0, 10) : report.from, to: report.to }} /></tbody></table></div>
+        <div className="overflow-auto"><table ref={tableRef} className="w-full min-w-[420px] text-xs" style={{ tableLayout: "fixed" }}><colgroup><col style={{ width: `${widths.particulars}%` }} /><col style={{ width: `${previousReport ? widths.current : 100 - widths.particulars}%` }} />{previousReport && <col style={{ width: `${widths.comparative}%` }} />}</colgroup><thead><tr className="bg-slate-700 text-left text-white"><th className="relative px-3 py-2" style={{ textAlign: format.particularsAlign }}>Particulars<span role="separator" aria-label="Resize particulars column" tabIndex={0} className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none hover:bg-white/30" onPointerDown={(e) => startResize("particulars", e)} /></th><th className="relative px-3 py-2 text-right">Current (NPR)<span role="separator" aria-label="Resize current column" tabIndex={0} className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none hover:bg-white/30" onPointerDown={(e) => startResize("current", e)} /></th>{previousReport && <th className="relative px-3 py-2 text-right">Comparative (NPR)<span role="separator" aria-label="Resize comparative column" tabIndex={0} className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none hover:bg-white/30" onPointerDown={(e) => startResize("comparative", e)} /></th>}</tr></thead><tbody><StatementRows rows={report.rows} previous={previousReport ? new Map((() => { const map = new Map<string, string | null>(); const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { map.set(row.code, row.amount); walk(row.children); }); walk(previousReport.rows); return map; })()) : undefined} drill={{ companyId, branchId, fiscalYear: report.fiscalYear, from: report.periodMode === "AS_OF_END" ? fyStart.slice(0, 10) : report.from, to: report.to }} format={format} /></tbody></table></div>
         {!report.rows.length && <div className="p-8 text-center text-sm text-slate-500">This template has no lines for the selected statement.</div>}
         {notes.length > 0 && <div className="border-t px-3 py-2"><h3 className="text-xs font-semibold text-slate-800">Notes (from the ledgers)</h3>
           {notes.map((note) => <details key={note.reference} id={noteAnchor(note.reference)} className="border-t py-1 text-xs"><summary className="cursor-pointer">Note {note.reference}: {note.title} — <span className="tabular-nums">{money(note.total)}</span>{previousReport && <span className="ml-2 tabular-nums text-slate-500">({money(note.previousTotal)})</span>}</summary>
