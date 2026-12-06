@@ -6,6 +6,7 @@ import {
   linesOf, mappingLabel, moveRow, moveRowTo, outdentRow, placedTargets, removeRow, removeTarget, setChildSign, setTerms, signOfChild, specialInUse, targetKeyOf, termsOf, toggleShowTotal,
   unplacedAccounts, updateRow, type Chart, type RowKind, type SpecialKey, type Target, type Term,
 } from "../../lib/statementTree";
+import { numberNotes } from "../../lib/statementNotes";
 
 type Props = {
   definition: Def;
@@ -167,6 +168,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   }, [chart, definition.mappings, query, rows, statement]);
   const unplaced = useMemo(() => unplacedAccounts(definition, statement, chart), [definition, statement, chart]);
   const apply = (next: Def) => onChange(next);
+  const buildAndLinkNotes = (scope?: { groupIds?: number[] }) => numberNotes(autoBuild(definition, statement, chart, { ...scope, exactHierarchy: true })).def;
   useEffect(() => {
     if (!focus) return;
     setPickedRow(focus.code); setQuery("");
@@ -178,9 +180,9 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
     setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id));
     setBuildDlg(true);
   };
-  const confirmBuild = () => { setPickedRow(null); apply(autoBuild(definition, statement, chart, { groupIds: buildGroups, exactHierarchy: true })); setBuildDlg(false); };
+  const confirmBuild = () => { setPickedRow(null); apply(buildAndLinkNotes({ groupIds: buildGroups })); setBuildDlg(false); };
   useEffect(() => {
-    if (!readOnly && !rows.length && chart.groups.length) apply(autoBuild(definition, statement, chart, { exactHierarchy: true }));
+    if (!readOnly && !rows.length && chart.groups.length) apply(buildAndLinkNotes());
     // Only bootstrap a genuinely empty statement; subsequent edits remain user-controlled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statement, chart.groups.length]);
@@ -323,7 +325,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
       </section>}
     </aside>}
 
-    {buildDlg && <Overlay onClose={() => setBuildDlg(false)}><div className="border-b px-4 py-3"><h3 className="font-semibold text-slate-900">Build {title[statement]} from chart</h3><p className="mt-1 text-xs text-slate-500">Choose all groups or select the groups that should appear. Subgroups and ledgers remain available inside selected groups.</p></div><div className="max-h-[55vh] overflow-auto p-4"><div className="mb-3 flex gap-2"><button type="button" className="btn" onClick={() => setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id))}>Show all</button><button type="button" className="btn" onClick={() => setBuildGroups([])}>Clear</button></div><div className="space-y-1">{chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => <label key={g.id} className="flex items-center gap-2 rounded border px-3 py-2 text-sm hover:bg-blue-50"><input type="checkbox" checked={buildGroups.includes(g.id)} onChange={(e) => setBuildGroups((cur) => e.target.checked ? [...cur, g.id] : cur.filter((id) => id !== g.id))} /><span className="font-medium">{g.code}</span><span>{g.name}</span></label>)}</div></div><div className="flex justify-end gap-2 border-t px-4 py-3"><button type="button" className="btn" onClick={() => setBuildDlg(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={!buildGroups.length} onClick={confirmBuild}><Sparkles size={14} />Build selected</button></div></Overlay>}
+    {buildDlg && <Overlay onClose={() => setBuildDlg(false)}><div className="border-b px-4 py-3"><h3 className="font-semibold text-slate-900">Build {title[statement]} from chart</h3><p className="mt-1 text-xs text-slate-500">Choose all groups or select the groups that should appear. Subgroups and ledgers remain available inside selected groups.</p><p className="mt-1 text-xs text-cyan-800">Note numbers will be assigned automatically to the built account rows; existing note links are preserved.</p></div><div className="max-h-[55vh] overflow-auto p-4"><div className="mb-3 flex gap-2"><button type="button" className="btn" onClick={() => setBuildGroups(chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => g.id))}>Show all</button><button type="button" className="btn" onClick={() => setBuildGroups([])}>Clear</button></div><div className="space-y-1">{chart.groups.filter((g) => (STATEMENT_TYPES[statement] ?? []).includes(g.type)).map((g) => <label key={g.id} className="flex items-center gap-2 rounded border px-3 py-2 text-sm hover:bg-blue-50"><input type="checkbox" checked={buildGroups.includes(g.id)} onChange={(e) => setBuildGroups((cur) => e.target.checked ? [...cur, g.id] : cur.filter((id) => id !== g.id))} /><span className="font-medium">{g.code}</span><span>{g.name}</span></label>)}</div></div><div className="flex justify-end gap-2 border-t px-4 py-3"><button type="button" className="btn" onClick={() => setBuildDlg(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={!buildGroups.length} onClick={confirmBuild}><Sparkles size={14} />Build selected + link notes</button></div></Overlay>}
     {totalDlg && <TotalBuilder definition={definition} statement={statement} edit={totalDlg.edit} afterCode={totalDlg.after} values={values} onApply={apply} onClose={() => setTotalDlg(null)} />}
     {accountDlg && <AccountPicker definition={definition} statement={statement} chart={chart} addTo={accountDlg.addTo} afterCode={accountDlg.after} onApply={apply} onClose={() => setAccountDlg(null)} />}
   </section>;
