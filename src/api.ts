@@ -627,6 +627,7 @@ export interface StatementTemplate extends StatementTemplateSummary {
 export interface StatementEngineLineResult {
   id: number; code: string; label: string; parentLineId: number | null; lineType: StatementTemplateLineType;
   role: string | null; amount: string | null; visible: boolean; children: StatementEngineLineResult[];
+  noteNo: string | null; ledgers: { id: number; code: string; name: string; amount: string }[];
 }
 export interface StatementTemplateReport {
   template: Pick<StatementTemplateSummary, "id" | "name" | "isSystem" | "isDefault">; statement: "PL" | "BS";

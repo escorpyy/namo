@@ -19,6 +19,7 @@ export type EngineLine = {
   label: string;
   statement: StatementCode;
   parentLineId: number | null;
+  noteNo?: string | null;
   sortOrder: number;
   lineType: LineType;
   nature: Nature | null;
@@ -57,6 +58,9 @@ export type EngineInput = {
 
 export type EngineLineResult = {
   id: number;
+  noteNo: string | null;
+  /** The ledgers behind a mapped line, signed the same way as the line. */
+  ledgers: { id: number; code: string; name: string; amount: string }[];
   code: string;
   label: string;
   parentLineId: number | null;
@@ -224,6 +228,7 @@ export function buildStatement(input: EngineInput): EngineOutput {
   const unmapped: UnmappedLedger[] = [];
   const warnings: string[] = [];
   const seenLedgerIds = new Set<number>();
+  const lineLedgers = new Map<number, EngineLineResult["ledgers"]>();
   for (const ledger of input.ledgers) {
     if (seenLedgerIds.has(ledger.id)) throw new StatementEngineError(`Duplicate ledger row ${ledger.id}.`, "DUPLICATE_LEDGER", String(ledger.id));
     seenLedgerIds.add(ledger.id);
@@ -239,6 +244,7 @@ export function buildStatement(input: EngineInput): EngineOutput {
     }
     const signed = line.nature === "CREDIT" ? -raw : raw;
     lineValues.set(lineId, (lineValues.get(lineId) ?? ZERO) + signed);
+    if (signed !== ZERO) lineLedgers.set(lineId, [...(lineLedgers.get(lineId) ?? []), { id: ledger.id, code: ledger.code, name: ledger.name, amount: fmt(signed, 2) }]);
   }
   for (const line of input.lines) if (line.lineType === "MAPPED" && !input.mappings.some((m) => m.lineId === line.id)) {
     warnings.push(`Mapped line ${line.code} has no mapping selectors.`);
@@ -257,7 +263,7 @@ export function buildStatement(input: EngineInput): EngineOutput {
     const visible = line.showWhenZero || value !== null && abs(value) >= 5_000n || children.some((c) => c.visible);
     return {
       id: line.id, code: line.code, label: line.label, parentLineId: line.parentLineId,
-      lineType: line.lineType, role: line.role,
+      lineType: line.lineType, role: line.role, noteNo: line.noteNo?.trim() || null, ledgers: lineLedgers.get(line.id) ?? [],
       amount: value === null ? null : fmt(value, 2), visible, children,
     };
   };
