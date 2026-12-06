@@ -123,7 +123,9 @@ describe.skipIf(!DB_READY)("Import cost assessment (API)", () => {
     const second = await call("POST", api("import-assessments"), { companyId: W.co, branchId: W.br, fiscalYear: "2082/83", importBillId: goods.id, assessmentDate: "2025-10-16", userId, terms: termInput });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
     expect((await call("DELETE", `${api("import-assessments")}/${second.body.document.id}?companyId=${W.co}&userId=${userId}`, { userId })).status).toBe(200);
-    expect((await call("GET", `${api("import-assessments")}/eligible-imports?companyId=${W.co}&branchId=${W.br}&fiscalYear=2082%2F83`)).body.rows.map((r: any) => r.id)).toEqual([goods.id]);
+    const eligibleNow = (await call("GET", `${api("import-assessments")}/eligible-imports?companyId=${W.co}&branchId=${W.br}&fiscalYear=2082%2F83`)).body.rows;
+    expect(eligibleNow.map((r: any) => r.id)).toEqual([goods.id]);
+    expect(eligibleNow[0]).toMatchObject({ vendorGLId: W.vendor });
     const beforeVoucherCount = Number((await rows(sql`select count(*)::int as n from "JournalVoucher" where "companyId" = ${W.co}`))[0].n);
 
     const applied = await call("POST", `${api("import-assessments")}/${assessmentId}/apply?companyId=${W.co}`, { userId });
@@ -211,6 +213,8 @@ describe.skipIf(!DB_READY)("Import cost assessment (API)", () => {
     const loaded = await call("GET", `${api("import-assessments")}/${assessmentId}?companyId=${W.co}`);
     expect(loaded.status).toBe(200);
     expect(loaded.body.document.preview.lines.map((l: any) => Number(l.landedValue).toFixed(2))).toEqual(["1433.63", "671.37"]);
+    // the screen's Vendor panel and ledger peek need the source bill's vendor, from the saved assessment as well as from the eligible list
+    expect(loaded.body.document).toMatchObject({ importVendorGLId: W.vendor });
   });
 
   it("a goods bill can carry several assessments: each posts its own voucher, landed cost accumulates, and reversing one leaves the others", async () => {

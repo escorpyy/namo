@@ -1,7 +1,7 @@
 import { NarrationInput } from "../../components/NarrationInput";
 import { takeRecord } from "../../lib/recordView";
 import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { ArrowRight, Copy, Download, FileCheck2, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { Copy, Download, FileCheck2, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { ApiError, importAssessmentApi, type ImportAssessmentPreview, type ImportAssessmentTermInput, type PLookups } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
@@ -13,10 +13,12 @@ import { LedgerTab } from "../../components/purchase/AssessmentLedgerTab";
 import { MatrixTab } from "../../components/purchase/AssessmentMatrixTab";
 import { ProductsTab } from "../../components/purchase/AssessmentProductsTab";
 import { AssessmentInsights, AssessmentSummary } from "../../components/purchase/AssessmentPanels";
-import { HeaderSummary } from "../../components/purchase/EntryShell";
+import { CountStrip, EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import { adToBs } from "../../lib/nepaliDate";
-import { EmptyPanel, SidePanel, usePanelState } from "../../components/purchase/BillPanels";
-import { DocHeader, focusStep, formEnterKey, FormSection, Pill } from "../../components/purchase/Bits";
+import { EmptyPanel, usePanelState } from "../../components/purchase/BillPanels";
+import { focusStep, money, Pill } from "../../components/purchase/Bits";
 import { allocationCsv, openAssessmentsFor, readiness } from "../../lib/assessmentInsights";
 import {
   allocationsByTerm, buildMatrix, cents, ledgerCheck, lineId, manualGapCents, manualSeed,
@@ -46,6 +48,9 @@ const ASSESSMENT_HELP: [string, string][] = [
   ["In a product's charges: Enter, PgUp / PgDn, Esc", "Next amount / previous or next product / close"],
   ["Alt+1 / Alt+2", "Focus the sidebar / the form"],
   ["Alt+[ / Alt+] / Alt+\\", "Left panel / right panel / both"],
+  ["Alt+Shift+H", "Fold / unfold the header"],
+  ["Alt+Shift+V / Alt+Shift+L", "Goods bill field / first charge"],
+  ["Alt+Shift+S / Alt+Shift+G", "Vendor and stock panel / vendor ledger peek (Esc closes)"],
   ["Alt+, / Alt+.", "Previous / next workspace tab"],
   ["Esc", "Cancel editing / close"],
   ["F1 / ?", "This help"],
@@ -54,9 +59,8 @@ type WorkTab = "charges" | "products" | "matrix" | "ledger";
 const WORK_TABS: [WorkTab, string][] = [["charges", "Charge terms"], ["products", "Product-wise"], ["matrix", "Full matrix"], ["ledger", "Ledger check"]];
 type Doc = Record<string, any> & { id: number; isPosted: boolean; state: string; terms: Record<string, any>[] };
 export type ImportOption = Record<string, any> & { id: number; invoiceNumber: string; invoiceDate: string };
-export type Stage = "header" | "work";
 // What a tab keeps of its assessment so it can be put back when the user returns to it (the workspace shows one entry at a time).
-export interface AssessmentSnapshot { doc: Doc | null; form: Form; editing: boolean; preview: ImportAssessmentPreview | null; stage: Stage; workTab?: WorkTab; baseSig: string; message: string }
+export interface AssessmentSnapshot { doc: Doc | null; form: Form; editing: boolean; preview: ImportAssessmentPreview | null; workTab?: WorkTab; baseSig: string; message: string }
 
 // One assessment, open in one tab of the cost assessment workspace. The workspace owns the lookups, the goods bills and the list.
 export interface AssessmentEntryProps extends PurchaseScreenProps {
@@ -109,7 +113,6 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const [doc, setDoc] = useState<Doc | null>(restored.current?.doc ?? fetched ?? null);
   const [form, setForm] = useState<Form | null>(restored.current?.form ?? (fetched ? asForm(fetched) : first.current));
   const [editing, setEditing] = useState(restored.current?.editing ?? !p.docId);
-  const [stage, setStage] = useState<Stage>(restored.current?.stage ?? (p.docId ? "work" : "header"));
   const [workTab, setWorkTab] = useState<WorkTab>(restored.current?.workTab ?? "charges");
   const [preview, setPreview] = useState<ImportAssessmentPreview | null>(restored.current?.preview ?? fetched?.preview ?? null);
   const [previewError, setPreviewError] = useState("");
@@ -124,7 +127,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     void (kind === "err" ? dlg.error(text, { title }) : dlg.warning(text, { title }));
   };
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
-  const [rightCollapsed, toggleRight] = usePanelState("assessment-right-collapsed");
+  // the same shell as the purchase bill: folding header, Vendor / Stock panel, vendor ledger peek (the goods bill field is the party field)
+  const shell = useEntryShell({ storageKey: "assessment", docId: doc?.id, errors, partyField: "importBillId", firstLine: '[data-field="terms.0.termId"]' });
+  // the Stock tab follows the product row the cursor is on in the Product-wise tab
+  const [focusedProductCode, setFocusedProductCode] = useState("");
+  const focusedProductId = String(lookups.products.find((x) => x.code === focusedProductCode)?.id ?? "");
+  const productInfo = useProductInfo(p.companyId, p.branchId, focusedProductId);
   const baseSig = useRef(restored.current?.baseSig ?? (fetched ? JSON.stringify(asForm(fetched)) : first.current ? JSON.stringify(first.current) : ""));
   const seq = useRef(0);
   const dirty = !!form && editing && JSON.stringify(form) !== baseSig.current;
@@ -136,7 +144,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     importAssessmentApi.get(p.docId, p.companyId).then((r) => {
       if (!live) return;
       const d = r.document as Doc;
-      setDoc(d); setForm(asForm(d)); setEditing(false); setPreview(d.preview ?? null); baseSig.current = JSON.stringify(asForm(d)); setStage("work");
+      setDoc(d); setForm(asForm(d)); setEditing(false); setPreview(d.preview ?? null); baseSig.current = JSON.stringify(asForm(d));
       setMessage(`Opened assessment ${d.assessmentNumber}`);
     }).catch((e: Error) => live && alertUser(e.message, "err", "Could not open the assessment"));
     return () => { live = false; };
@@ -144,7 +152,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
 
   // what the workspace and the next visit to this tab need to know
   useEffect(() => { p.onMeta(p.tabId, { title: doc ? String(doc.assessmentNumber) : "New assessment", dirty, docId: doc?.id ?? p.docId ?? null }); }, [doc?.assessmentNumber, doc?.id, dirty, p.tabId]);
-  useEffect(() => { if (form) p.snapRef.current = { doc, form, editing, preview, stage, workTab, baseSig: baseSig.current, message }; });
+  useEffect(() => { if (form) p.snapRef.current = { doc, form, editing, preview, workTab, baseSig: baseSig.current, message }; });
   useEffect(() => {
     p.setStatus({
       mode: editing ? doc ? "edit" : "new" : "view", count: p.assessments.length, shown: p.assessments.length, message, kind: "info",
@@ -218,7 +226,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     applyLive({ ...form, terms: form.terms.map((t, i) => i === index ? { ...t, ...patch } : t) }, "terms");
   };
   const addCharge = () => {
-    if (!form || !editing || busy || stage !== "work") return;
+    if (!form || !editing || busy) return;
     const index = form.terms.length;
     setWorkTab("charges");
     applyLive({ ...form, terms: [...form.terms, blankTerm()] }, "terms");
@@ -276,7 +284,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     },
   });
 
-  // ---- header stage: the header form first; the charges open when it is complete ----
+  // ---- header: shown above the charges; it folds into a one-line summary once complete (Alt+Shift+H) ----
   const headerErrors = (f: Form) => {
     const e: Record<string, string> = {};
     if (!f.importBillId) e.importBillId = "Choose a posted goods bill";
@@ -305,29 +313,15 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
       return out;
     });
   };
-  const confirmHeader = () => {
-    if (!form) return false;
-    const e = headerErrors(form);
-    setErrors((cur) => ({ ...Object.fromEntries(Object.entries(cur).filter(([k]) => !HEADER_KEYS.has(k))), ...e }));
-    const [field, text] = Object.entries(e)[0] ?? [];
-    if (field) { alertUser(text, "warn"); focusLater(`[data-field="${field}"]`, 30); return false; }
-    setStage("work");
-    setMessage(doc ? "Header checked" : "Header complete — add the charges");
-    focusLater('[data-field="terms.0.termId"]');
-    return true;
-  };
-  const editHeader = () => { setStage("header"); focusLater('[data-field="assessmentDate"]', 40); };
+  const editHeader = () => { shell.setHdrOff(false); focusLater('[data-field="assessmentDate"]', 40); };
   const jump = (field: string) => {
-    if (field.startsWith("tab:")) { setStage("work"); setWorkTab(field.slice(4) as WorkTab); return; }
-    const inHeader = HEADER_KEYS.has(field);
-    setStage(inHeader ? "header" : "work");
-    if (!inHeader) setWorkTab("charges");
+    if (field.startsWith("tab:")) { setWorkTab(field.slice(4) as WorkTab); return; }
+    if (HEADER_KEYS.has(field)) shell.setHdrOff(false); else setWorkTab("charges");
     focusLater(`[data-field="${field}"]`, 80);
   };
 
   const save = async () => {
     if (!form || !editing) return;
-    if (stage === "header" && !doc) { confirmHeader(); return; }
     const e: Record<string, string> = headerErrors(form);
     if (!form.terms.some((t) => t.termId)) e.terms = "Add at least one charge term";
     for (const t of form.terms) {
@@ -337,9 +331,9 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     setErrors(e);
     if (Object.keys(e).length) {
       alertUser(Object.values(e)[0], "warn");
-      if (Object.keys(e).some((k) => HEADER_KEYS.has(k))) { setStage("header"); focusLater(`[data-field="${Object.keys(e).find((k) => HEADER_KEYS.has(k))}"]`, 80); }
+      if (Object.keys(e).some((k) => HEADER_KEYS.has(k))) { shell.setHdrOff(false); focusLater(`[data-field="${Object.keys(e).find((k) => HEADER_KEYS.has(k))}"]`, 80); }
       else {
-        setStage("work"); setWorkTab("charges");
+        setWorkTab("charges");
         focusLater('[data-field^="terms."][aria-invalid="true"], [data-field^="terms."]', 80);
       }
       return;
@@ -353,13 +347,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     try {
       const r = doc ? await importAssessmentApi.update(doc.id, p.companyId, body) : await importAssessmentApi.create(body);
       const d = r.document as Doc;
-      setDoc(d); setForm(asForm(d)); setEditing(false); setPreview(d.preview ?? preview); baseSig.current = JSON.stringify(asForm(d)); setStage("work");
+      setDoc(d); setForm(asForm(d)); setEditing(false); setPreview(d.preview ?? preview); baseSig.current = JSON.stringify(asForm(d));
       setMessage(`Saved draft ${d.assessmentNumber}`); p.onChanged();
     } catch (ex) {
       const err = ex as ApiError;
       if (err.field) {
         setErrors({ [err.field]: err.message });
-        if (HEADER_KEYS.has(err.field)) setStage("header");
+        if (HEADER_KEYS.has(err.field)) shell.setHdrOff(false);
         focusLater(`[data-field="${err.field}"]`, 80);
       }
       alertUser(err.message, "err", "Could not save the assessment");
@@ -428,15 +422,15 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
     if (helpOpen) { if (e.key === "Escape" || e.key === "F1") { e.preventDefault(); e.stopPropagation(); setHelpOpen(false); } return; }
     if (e.key === "F1" || (e.key === "?" && !typing)) { e.preventDefault(); setHelpOpen(true); return; }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && stage === "work" && !target.closest('[role="dialog"]')) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !target.closest('[role="dialog"]')) {
       e.preventDefault(); goSection(e.key === "ArrowRight" ? 1 : -1); return;
     }
-    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyH") { e.preventDefault(); e.stopPropagation(); if (stage === "work") editHeader(); else confirmHeader(); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (e.shiftKey) return; // Alt+Shift+H / V / L / S / G belong to the shared entry shell
       if (e.code === "Digit1" || e.code === "Digit2") { e.preventDefault(); focusZone(e.code === "Digit1" ? "sidebar" : "form"); return; }
       if (e.code === "BracketLeft") { e.preventDefault(); toggleLeft(); }
-      else if (e.code === "BracketRight") { e.preventDefault(); toggleRight(); }
-      else if (e.code === "Backslash") { e.preventDefault(); const both = leftCollapsed && rightCollapsed; if (leftCollapsed === both) toggleLeft(); if (rightCollapsed === both) toggleRight(); }
+      else if (e.code === "BracketRight") { e.preventDefault(); shell.setRightOff((v) => !v); }
+      else if (e.code === "Backslash") { e.preventDefault(); const both = leftCollapsed && shell.rightOff; if (leftCollapsed === both) toggleLeft(); if (shell.rightOff === both) shell.setRightOff((v) => !v); }
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && editing) { e.preventDefault(); void save(); }
@@ -542,71 +536,51 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   if (!form) {
     return <section data-assessment-document className="grid min-h-0 flex-1 place-items-center text-slate-500">{message === "Loading…" ? "Loading…" : message}</section>;
   }
-  const headerReady = stage === "work" || !!doc;
   const billLabel = source ? `${source.invoiceNumber}${source.invoiceDate ? ` · ${source.invoiceDate}` : ""}` : "";
   const stats = ([
     ["Goods value", preview?.goodsValue], [isImport ? "CIF base" : "Base value", preview?.cifValue], ["Invoiced services", preview?.invoicedCapitalizedCosts],
     ["Earlier costs", preview?.existingPurchaseTermCosts], ["Assessed net", preview?.assessedNet], ["Final landed value", preview?.totalLandedValue],
   ] as const);
 
-  return (
-    <section data-assessment-document className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DocHeader title="Cost assessment" number={doc ? String(doc.assessmentNumber) : undefined} pill={doc ? <Pill text={doc.state} tone={stateTone(doc.state)} /> : undefined}
-        branchName={p.branchName} fyCode={p.fyCode} dirty={dirty} steps={doc ? undefined : { labels: ["Header", "Charges"], current: stage === "header" ? 0 : 1 }}
-        right={<span className="max-w-[40ch] truncate text-[12px] text-slate-500" role="status" title={message}>{message}</span>} />
+  const sourceVendorId = String(selectedImport?.vendorGLId ?? doc?.importVendorGLId ?? "");
+  const sourceSubLedgerId = String(selectedImport?.subLedgerId ?? doc?.importSubLedgerId ?? "");
+  const vendor = lookups.vendors.find((v) => String(v.id) === sourceVendorId);
+  const headerDone = Object.keys(headerErrors(form)).length === 0;
+  const ro = !editing || busy;
+  const fmtDate = (v: string) => (v ? (p.calendar === "BS" ? adToBs(v) ?? v : v) : "—");
 
-      {stage === "work" && (
-        <HeaderSummary onOpen={editHeader} items={[billLabel || "Goods bill", doc ? String(doc.assessmentNumber) : "New assessment", form.assessmentDate ? (p.calendar === "BS" ? adToBs(form.assessmentDate) ?? form.assessmentDate : form.assessmentDate) : "—", ...(form.referenceNo ? [form.referenceNo] : [])]} />
-      )}
-      <div className="flex min-h-0 flex-1">
-        <div data-zone="form" onKeyDown={(e) => {
-          if (stage === "header" && editing && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).getAttribute("data-field") === "remarks") { e.preventDefault(); e.stopPropagation(); confirmHeader(); return; }
-          formEnterKey(e);
-        }} className={`lg-scroll min-w-0 flex-1 px-5 py-4 ${stage === "header" ? "overflow-y-auto" : "flex min-h-0 flex-col gap-4 overflow-hidden"}`}>
-          {stage === "header" ? (
-            <div className="space-y-4">
-              {!doc && <p className="text-[12.5px] text-slate-500">Choose the goods bill and set the date. The charges open when the header is complete.</p>}
-              <FormSection title="Header" hint="Source bill and assessment details">
-                <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 md:grid-cols-2">
-                  <div className="block lg-label [&>div]:mt-1">Assessment date
-                    <DateInput fieldName="assessmentDate" value={form.assessmentDate} calendar={p.calendar} hasError={!!errors.assessmentDate} disabled={!editing || busy}
-                      onChange={(v) => form && applyLive({ ...form, assessmentDate: v }, "header")} onBlurField={() => {}} />
-                    {errors.assessmentDate && <span className="block text-[11.5px] font-normal text-rose-700" role="alert">{errors.assessmentDate}</span>}
-                  </div>
-                  <div data-assessment-field>
-                    <span className="lg-label mb-1 block">Posted goods bill (local or import)</span>
-                    <MasterReferencePicker
-                      fieldName="importBillId" required label="Posted goods bill (local or import)" value={form.importBillId} options={importOptions}
-                      onChange={(v) => {
-                        if (v === form.importBillId) return;
-                        const hadManualAmounts = form.terms.some((term) => Object.values(term.manual).some((amount) => amount.trim() !== ""));
-                        applyLive({ ...form, importBillId: v, terms: form.terms.map((term) => ({ ...term, manual: {} })) }, "header");
-                        if (hadManualAmounts) setMessage("Source bill changed; previous product allocations were cleared.");
-                      }} disabled={!editing || busy || !!doc} hasError={!!errors.importBillId}
-                      scopeKey="purchase-bills" contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose a goods bill…"
-                    />
-                    {errors.importBillId && <p className="mt-0.5 text-[11px] text-red-700" role="alert">{errors.importBillId}</p>}
-                  </div>
-                  <label className="block lg-label [&>input]:mt-1 [&>textarea]:mt-1">{isImport ? "Customs / reference no" : "Reference no"}
-                    <input data-assessment-field data-field="referenceNo" className={fieldClass} maxLength={60} disabled={!editing || busy} value={form.referenceNo} onChange={(e) => applyLive({ ...form, referenceNo: e.target.value }, "header")} />
-                  </label>
-                  <label className="block lg-label [&>input]:mt-1 [&>textarea]:mt-1">Linked goods invoice
-                    <input className={`${fieldClass} bg-slate-100`} readOnly aria-readonly="true" value={billLabel || "Choose a posted goods bill"} />
-                  </label>
-                  <label className="block lg-label [&>input]:mt-1 [&>textarea]:mt-1 md:col-span-2">Remarks
-                    <NarrationInput multiline companyId={p.companyId} id="assessment-remarks" data-assessment-field data-field="remarks" className="fld min-h-[64px] w-full resize-y py-2" rows={2} maxLength={1024}
-                      disabled={!editing || busy} value={form.remarks} onText={(v) => applyLive({ ...form, remarks: v }, "header")} placeholder="Add a note for this assessment" />
-                  </label>
-                </div>
-              </FormSection>
-              <div className="flex justify-end pb-1">
-                <button type="button" data-nav="header-continue" className="btn btn-primary" onClick={confirmHeader}>
-                  {doc ? "Done — back to charges" : "Continue to charges"} <ArrowRight size={14} />{!doc && <span className="kbd">Ctrl+S</span>}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
+  return (
+    <>
+      <EntryFrame shell={shell} partyLabel="Vendor" partyName={vendor?.name}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone, ro })}
+        summary={<HeaderSummary shell={shell} onOpen={editHeader} trailing={doc ? <Pill text={doc.state} tone={stateTone(doc.state)} /> : undefined}
+          items={[vendor?.name ?? "Goods bill", billLabel || "—", doc ? `Assessment ${doc.assessmentNumber}` : "New assessment", fmtDate(form.assessmentDate), ...(form.referenceNo ? [form.referenceNo] : [])]} />}
+        header={<WideHeader>
+          <HField label="Assessment No" span={2}>
+            <input className={`${fieldClass} bg-slate-100`} readOnly aria-readonly="true" tabIndex={-1} value={doc ? String(doc.assessmentNumber) : "New"} />
+          </HField>
+          <HField label="Assessment Date" span={2} required error={errors.assessmentDate}>
+            <DateInput fieldName="assessmentDate" value={form.assessmentDate} calendar={p.calendar} hasError={!!errors.assessmentDate} disabled={!editing || busy}
+              onChange={(v) => form && applyLive({ ...form, assessmentDate: v }, "header")} onBlurField={() => {}} />
+          </HField>
+          <HField label="Posted goods bill (local or import)" span={4} required error={errors.importBillId}>
+            <MasterReferencePicker
+              fieldName="importBillId" required label="Posted goods bill (local or import)" value={form.importBillId} options={importOptions}
+              onChange={(v) => {
+                if (v === form.importBillId) return;
+                const hadManualAmounts = form.terms.some((term) => Object.values(term.manual).some((amount) => amount.trim() !== ""));
+                applyLive({ ...form, importBillId: v, terms: form.terms.map((term) => ({ ...term, manual: {} })) }, "header");
+                if (hadManualAmounts) setMessage("Source bill changed; previous product allocations were cleared.");
+              }} disabled={!editing || busy || !!doc} hasError={!!errors.importBillId}
+              scopeKey="purchase-bills" contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose a goods bill…"
+            />
+          </HField>
+          <HField label={isImport ? "Customs / reference no" : "Reference no"} span={2}>
+            <input data-assessment-field data-field="referenceNo" className={fieldClass} maxLength={60} disabled={!editing || busy} value={form.referenceNo} onChange={(e) => applyLive({ ...form, referenceNo: e.target.value }, "header")} />
+          </HField>
+        </WideHeader>}
+        lines={<div className="flex min-h-0 flex-1 flex-col gap-3 px-3 py-2"
+          onFocusCapture={(e) => { const row = (e.target as HTMLElement).closest<HTMLElement>("[data-prow]"); if (row?.dataset.pcode) setFocusedProductCode(row.dataset.pcode); }}>
               <div className="flex shrink-0 items-end justify-between gap-3 border-b border-slate-200">
                 <div role="tablist" aria-label="Assessment sections" className="flex gap-1">
                   {WORK_TABS.map(([id, label]) => {
@@ -775,21 +749,34 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                   <LedgerTab result={ledgerResult} ready={readyToShow} voucherNumber={doc?.voucherNumber} reversalVoucherNumber={doc?.reversalVoucherNumber} />
                 )}
               </section>
-            </>
-          )}
-        </div>
-
-        <SidePanel side="right" title="Landed cost" collapsed={rightCollapsed} onToggle={toggleRight} shortcut="Alt+]">
-          {headerReady
-            ? <AssessmentInsights preview={preview ?? doc?.preview ?? null} previewError={previewError} previewPending={previewPending}
-                source={selectedImport ? { label: billLabel, cif: String(selectedImport.cifValue ?? "0"), isImport, lineCount: selectedImport.lines?.length ?? 0 } : undefined}
-                charges={insightCharges} duplicates={duplicates} checks={allChecks} showChecks={!isApplied && !doc?.reversedAt} onJump={jump} />
-            : <EmptyPanel>What the charges do to the landed cost appears here once the header is complete.</EmptyPanel>}
-        </SidePanel>
-      </div>
-
-      <footer className="tape flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2.5 px-5 py-3">
-        {!!form.importBillId && (
+        </div>}
+        below={<div className="shrink-0 px-3 pb-2">
+          <label className="block lg-label [&>textarea]:mt-1">Remarks
+            <NarrationInput multiline companyId={p.companyId} id="assessment-remarks" data-assessment-field data-field="remarks" className="fld min-h-[48px] w-full resize-y py-1.5" rows={2} maxLength={1024}
+              disabled={!editing || busy} value={form.remarks} onText={(v) => applyLive({ ...form, remarks: v }, "header")} placeholder="Add a note for this assessment" />
+          </label>
+        </div>}
+        partyPanel={<div className="space-y-2 px-2 py-1.5 text-[12px]">
+          <div className="space-y-0.5">
+            {vendor ? <>
+              <div className="truncate font-semibold text-ink" title={vendor.name}>{vendor.name}</div>
+              {vendor.paymentTermDays != null && <div className="flex justify-between text-slate-600"><span>Payment terms</span><span>{vendor.paymentTermDays} days</span></div>}
+              {vendor.creditLimit && <div className="flex justify-between text-slate-600"><span>Credit limit</span><span className="tabular-nums">{money(vendor.creditLimit)}</span></div>}
+            </> : <p className="text-slate-500">Choose a goods bill to see its vendor.</p>}
+          </div>
+          <div className="border-t border-slate-200 pt-1.5">
+            <div className="mb-1 text-[11px] font-semibold text-slate-600">Landed cost</div>
+            {form.importBillId
+              ? <AssessmentInsights preview={preview ?? doc?.preview ?? null} previewError={previewError} previewPending={previewPending}
+                  source={selectedImport ? { label: billLabel, cif: String(selectedImport.cifValue ?? "0"), isImport, lineCount: selectedImport.lines?.length ?? 0 } : undefined}
+                  charges={insightCharges} duplicates={duplicates} checks={allChecks} showChecks={!isApplied && !doc?.reversedAt} onJump={jump} />
+              : <EmptyPanel>What the charges do to the landed cost appears here once a goods bill is chosen.</EmptyPanel>}
+          </div>
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={lookups} productId={focusedProductId} info={productInfo} calendar={p.calendar} currentRate="" />}
+        ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={lookups.fiscalYears.find((y) => y.startDate <= form.assessmentDate && form.assessmentDate <= y.endDate)?.code ?? p.fyCode}
+          date={form.assessmentDate} vendorGLId={sourceVendorId} subLedgerId={sourceSubLedgerId} calendar={p.calendar} />}
+        footerMain={!!form.importBillId ? (
           <section aria-label="Cost assessment summary" aria-live="polite" aria-busy={previewPending} className="flex min-w-0 flex-1 flex-wrap items-end gap-x-6 gap-y-2">
             {stats.slice(0, -1).map(([label, value]) => (
               <div key={label} className="min-w-0">
@@ -804,13 +791,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
             </div>
             {previewError && <span role="alert" className="max-w-[40ch] truncate text-[12px] text-rose-300" title={previewError}>{previewError}</span>}
           </section>
-        )}
-        {helpOpen && <ShortcutsOverlay onClose={() => setHelpOpen(false)} shortcuts={ASSESSMENT_HELP} />}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        ) : <CountStrip items={[["Charges", activeTerms.length], ["Status", doc?.state ?? "Draft"]]} />}
+        footerButtons={<>
           {editing ? (
             <>
-              <button type="button" className="btn btn-primary" disabled={busy || (stage === "header" && !doc)} title={stage === "header" && !doc ? "Finish the header first (Continue to charges)" : undefined} onClick={() => void save()}><Save size={14} /> Save draft <span className="kbd">Ctrl+S</span></button>
-              <button type="button" className="btn" disabled={busy} onClick={cancel}><X size={14} /> Cancel <span className="kbd">Esc</span></button>
+              <button type="button" className="btn btn-primary" data-nav data-save-button disabled={busy} onClick={() => void save()}><Save size={14} /> Save draft <span className="kbd">Ctrl+S</span></button>
+              <button type="button" data-nav className="btn" disabled={busy} onClick={cancel}><X size={14} /> Cancel <span className="kbd">Esc</span></button>
             </>
           ) : (
             <>
@@ -823,8 +809,8 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
             </>
           )}
           {doc?.reversedAt && <span className="text-[12px] text-amber-300">Reversed: {doc.reversalReason}</span>}
-        </div>
-      </footer>
-    </section>
+        </>} />
+      {helpOpen && <ShortcutsOverlay onClose={() => setHelpOpen(false)} shortcuts={ASSESSMENT_HELP} />}
+    </>
   );
 }

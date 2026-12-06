@@ -93,7 +93,7 @@ export function ProductsTab(p: ProductsTabProps) {
             {p.lines.map((l) => {
               const id = lineId(l), terms = cents(l.capitalizedAssessments);
               return (
-                <tr key={id} data-prow tabIndex={0} aria-label={`${lineLabel(l)}: open its charges`} onKeyDown={(e) => rowKeys(e, id)} onDoubleClick={() => open(id)}
+                <tr key={id} data-prow data-pcode={l.productCode ?? ""} tabIndex={0} aria-label={`${lineLabel(l)}: open its charges`} onKeyDown={(e) => rowKeys(e, id)} onDoubleClick={() => open(id)}
                   className="cursor-default border-t border-slate-100 outline-none transition-colors hover:bg-cobalt-50/40 focus:bg-cobalt-50 focus:ring-2 focus:ring-inset focus:ring-cobalt-600">
                   <td className="px-2.5 py-2"><span className="mr-2 text-slate-400">{l.lineNumber}</span><span className="font-medium text-ink">{lineLabel(l)}</span>{l.description && l.productCode ? <span className="ml-2 text-slate-500">{l.description}</span> : null}</td>
                   <td className="px-2.5 py-2 text-right tabular-nums">{l.quantity ?? ""}</td>

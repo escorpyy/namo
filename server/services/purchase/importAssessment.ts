@@ -257,7 +257,7 @@ export async function listImportAssessments(filter: { companyId: number; branchI
 }
 
 export async function eligibleImportBills(filter: { companyId: number; branchId: number; fiscalYear: string }) {
-  const rows = await db.select({ id: S.purchaseBill.id, invoiceNumber: S.purchaseBill.invoiceNumber, invoiceDate: S.purchaseBill.invoiceDate, basicAmount: S.purchaseBill.basicAmount, invoiceType: S.purchaseBill.invoiceType })
+  const rows = await db.select({ id: S.purchaseBill.id, invoiceNumber: S.purchaseBill.invoiceNumber, invoiceDate: S.purchaseBill.invoiceDate, basicAmount: S.purchaseBill.basicAmount, invoiceType: S.purchaseBill.invoiceType, vendorGLId: S.purchaseBill.vendorGLId, subLedgerId: S.purchaseBill.subLedgerId })
     .from(S.purchaseBill).where(and(eq(S.purchaseBill.companyId, filter.companyId), eq(S.purchaseBill.branchId, filter.branchId), eq(S.purchaseBill.fiscalYear, filter.fiscalYear),
       eq(S.purchaseBill.isPosted, true), sql`${S.purchaseBill.purchaseType} IN ('GOODS_PURCHASE_OTHERS','GOODS_PURCHASE_CAPITAL')`, sql`${S.purchaseBill.mainBillId} IS NULL`, sql`${S.purchaseBill.reversalOfId} IS NULL`, sql`${S.purchaseBill.returnOfBillId} IS NULL`,
       sql`NOT EXISTS (SELECT 1 FROM "PurchaseBill" r WHERE r."reversalOfId" = "PurchaseBill"."id" AND r."isPosted")`))
@@ -317,7 +317,7 @@ export async function updateImportAssessment(id: number, companyId: number, inpu
 
 export async function getImportAssessment(id: number, companyId: number) {
   return inTx(undefined, async (tx) => {
-    const [doc] = await tx.select({ doc: S.purchaseImportAssessment, invoiceNumber: S.purchaseBill.invoiceNumber, importInvoiceDate: S.purchaseBill.invoiceDate })
+    const [doc] = await tx.select({ doc: S.purchaseImportAssessment, invoiceNumber: S.purchaseBill.invoiceNumber, importInvoiceDate: S.purchaseBill.invoiceDate, importVendorGLId: S.purchaseBill.vendorGLId, importSubLedgerId: S.purchaseBill.subLedgerId })
       .from(S.purchaseImportAssessment).innerJoin(S.purchaseBill, eq(S.purchaseBill.id, S.purchaseImportAssessment.importBillId))
       .where(and(eq(S.purchaseImportAssessment.id, id), eq(S.purchaseImportAssessment.companyId, companyId))).limit(1);
     if (!doc) throw new HttpError(404, "Import assessment not found.");
@@ -354,7 +354,7 @@ export async function getImportAssessment(id: number, companyId: number) {
       const calculation = await calculate(tx, doc.doc.importBillId, terms, manualFromRows(allocations));
       preview = previewBody(calculation);
     }
-    return { document: { ...doc.doc, state: stateOf(doc.doc), invoiceNumber: doc.invoiceNumber, importInvoiceDate: doc.importInvoiceDate, voucherNumber: voucherNo(doc.doc.journalVoucherId), reversalVoucherNumber: voucherNo(doc.doc.reversalVoucherId), terms: termRows.map((t) => ({ ...t, manualAmounts: t.allocationMode === "MANUAL" ? allocations.filter((a) => a.assessmentTermId === t.id).map((a) => ({ purchaseBillLineId: a.purchaseBillLineId, amount: a.allocatedAmount })) : [] })), allocations, preview, lineSnapshots: lineSnapshots.map((r) => r.snapshot) } };
+    return { document: { ...doc.doc, state: stateOf(doc.doc), invoiceNumber: doc.invoiceNumber, importInvoiceDate: doc.importInvoiceDate, importVendorGLId: doc.importVendorGLId, importSubLedgerId: doc.importSubLedgerId, voucherNumber: voucherNo(doc.doc.journalVoucherId), reversalVoucherNumber: voucherNo(doc.doc.reversalVoucherId), terms: termRows.map((t) => ({ ...t, manualAmounts: t.allocationMode === "MANUAL" ? allocations.filter((a) => a.assessmentTermId === t.id).map((a) => ({ purchaseBillLineId: a.purchaseBillLineId, amount: a.allocatedAmount })) : [] })), allocations, preview, lineSnapshots: lineSnapshots.map((r) => r.snapshot) } };
   });
 }
 
