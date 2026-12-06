@@ -1,4 +1,6 @@
-import type { StatementEngineLineResult as Row, StatementTemplateNoteDefinition as TypedNote } from "../api";
+import type { StatementEngineLineResult as Row, StatementTemplateDefinition as Def, StatementTemplateNoteDefinition as TypedNote } from "../api";
+import { flatten as treeRows } from "./statementTree";
+import { escapeHtml } from "./printWindow";
 
 export type NoteItem = { id: number; code: string; name: string; current: number; previous: number };
 export type BuiltNote = { reference: string; title: string; items: NoteItem[]; total: number; previousTotal: number; faceTotal: number };
@@ -39,6 +41,41 @@ export function buildNotes(current: Row[], previous: Row[] = []): BuiltNote[] {
     })
     .filter((note) => note.items.length || note.faceTotal)
     .sort((a, b) => a.reference.localeCompare(b.reference, undefined, { numeric: true }));
+}
+
+export const noteAnchor = (reference: string) => `note-${reference.replace(/[^0-9a-z]+/gi, "-")}`;
+
+/**
+ * Give a note number to every Balance Sheet and P&L line that holds accounts and has none, continuing after the highest number in use.
+ * An account-group heading takes one note for everything under it; lines below a numbered line are already covered by it.
+ * Lines fed only by a GL Setup role (stock, say) are left alone.
+ */
+export function numberNotes(def: Def): { def: Def; added: number } {
+  let next = Math.max(0, ...[...def.lines.map((l) => l.noteNo), ...def.notes.map((n) => n.reference)].map((v) => Math.floor(Number(v)) || 0));
+  const fresh = new Map<string, string>();
+  const key = (statement: string, code: string) => `${statement}:${code}`;
+  const holdsAccounts = (statement: string, code: string) => def.mappings.some((m) => m.statement === statement && m.lineCode === code && !m.glSetupRole);
+  for (const statement of ["BS", "PL"] as const) {
+    const rows = treeRows(def, statement);
+    const numberedBelow = (at: number) => { for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) if (rows[i].line.noteNo) return true; return false; };
+    let covered = Infinity; // depth of the numbered line whose rows we are inside
+    rows.forEach(({ line, depth }, i) => {
+      if (depth > covered) return;
+      covered = Infinity;
+      if (line.noteNo) { covered = depth; return; }
+      const group = line.role === "ACCOUNT_GROUP" && !numberedBelow(i) && rows.slice(i + 1).some((r) => r.depth > depth && holdsAccounts(statement, r.line.code));
+      if (group || (line.lineType === "MAPPED" && holdsAccounts(statement, line.code))) { fresh.set(key(statement, line.code), String(++next)); covered = depth; }
+    });
+  }
+  return { added: fresh.size, def: fresh.size ? { ...def, lines: def.lines.map((l) => (fresh.has(key(l.statement, l.code)) ? { ...l, noteNo: fresh.get(key(l.statement, l.code))! } : l)) } : def };
+}
+
+/** The notes as printed pages after the statement; each carries the anchor its note number on the statement points to. */
+export function notesHtml(notes: BuiltNote[], withPrevious: boolean): string {
+  if (!notes.length) return "";
+  const amount = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cells = (current: number, previous: number) => `<td>${amount(current)}</td>${withPrevious ? `<td>${amount(previous)}</td>` : ""}`;
+  return `<h2 style="margin-top:28px">Notes to Accounts</h2>${notes.map((note) => `<h3 id="${noteAnchor(note.reference)}">Note ${escapeHtml(note.reference)}: ${escapeHtml(note.title)}</h3><table><thead><tr><th>Ledger</th><th>Current</th>${withPrevious ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${note.items.map((i) => `<tr><td>${escapeHtml(i.code)} ${escapeHtml(i.name)}</td>${cells(i.current, i.previous)}</tr>`).join("")}<tr style="font-weight:700"><td>Total</td>${cells(note.total, note.previousTotal)}</tr></tbody></table>`).join("")}`;
 }
 
 export type CheckItem = { label: string; ok: boolean; detail: string };

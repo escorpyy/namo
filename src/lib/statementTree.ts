@@ -324,7 +324,7 @@ export function mappingLabel(chart: Chart, m: Mapping): string {
   if (m.accountGroupId != null) return targetName(chart, { kind: "group", id: m.accountGroupId });
   if (m.accountSubGroupId != null) return targetName(chart, { kind: "subgroup", id: m.accountSubGroupId });
   if (m.generalLedgerId != null) return targetName(chart, { kind: "ledger", id: m.generalLedgerId });
-  if (m.glSetupRole) return `GL Setup: ${m.glSetupRole.replaceAll("_", " ").toLowerCase()}`;
+  if (m.glSetupRole) return `Automatic: ${m.glSetupRole.replace(/_(PL|BS)$/i, "").replaceAll("_", " ").toLowerCase()}`;
   if (m.accountFlag) return "All cash & bank ledgers";
   return "Account";
 }

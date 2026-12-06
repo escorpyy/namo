@@ -74,11 +74,10 @@ export function StatementNotesEditor({ definition, readOnly, onChange, onGoToLin
     patchNote(noteIndex, { ledgers: ledgers.map((ledger, index) => ({ ...ledger, sortOrder: index })) });
   };
 
-  return <div className="grid min-h-full gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+  return <div className="grid gap-3">
     <section className="space-y-3">
       <div className="rounded border bg-white p-4">
-        <input className="w-full border-0 p-0 text-xl font-bold text-slate-900 outline-none" defaultValue="Notes to the Accounts" aria-label="Notes title" readOnly={readOnly} />
-        <p className="mt-1 text-sm text-slate-500">Ledgers are the only amounts typed in. Each note total flows to its referenced subgroup or line on the statements.</p>
+        <p className="text-sm text-slate-500">Optional. For wording or figures that are not in the books. A typed note with the same number as a linked note renames it and is compared with the ledgers.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <label className="text-xs font-medium text-slate-600">Show <select className="fld ml-1 h-8 w-auto" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}><option value="referenced">Notes with a reference</option><option value="all">All notes</option><option value="unused">Not linked to a statement</option></select></label>
           <button type="button" className="btn btn-primary" disabled={readOnly} onClick={addNote}><Plus size={14} />Note</button>
@@ -102,6 +101,5 @@ export function StatementNotesEditor({ definition, readOnly, onChange, onGoToLin
         </section>;
       }) : <div className="rounded border border-dashed bg-white p-10 text-center text-sm text-slate-500">No notes match this filter.</div>}
     </section>
-    <aside className="h-fit rounded border bg-slate-50 p-4 xl:sticky xl:top-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">How the flow works</h3><ul className="mt-2 list-disc space-y-2 pl-4 text-xs leading-5 text-slate-600"><li>Ledgers sit inside a note. The note total is the value shown by its reference.</li><li>Link a statement line by entering the same reference in its Note no. field.</li><li>Each referenced line can show its note usage chip here for quick navigation.</li><li>Notes can be used by P&amp;L, Balance Sheet, Cash Flow, and Changes in Equity.</li><li>Amounts accept plain numbers, commas, and brackets for negatives, such as <code>(1,250.00)</code>.</li><li>A linked note cannot be deleted until its statement lines are unlinked.</li></ul></aside>
   </div>;
 }

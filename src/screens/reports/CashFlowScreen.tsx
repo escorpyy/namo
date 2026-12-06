@@ -9,6 +9,8 @@ import type { StatusInfo } from "../../types";
 
 // Statement of Cash Flows (indirect). Section lines are your own account group names; see src/lib/cashFlow.ts for how groups map to sections.
 export default function CashFlowScreen(p: {
+  /** Shown inside the Statement Designer: no page heading of its own. */
+  embedded?: boolean;
   companyName?: string; companyId: number; branchId: number; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   previousFy?: { code: string; startDate: string; endDate: string }; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
@@ -45,9 +47,10 @@ export default function CashFlowScreen(p: {
   const Total = ({ label, v, prior, strong }: { label: string; v: number; prior?: number; strong?: boolean }) => <tr className={`border-t ${strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"}`}><td className="px-4 py-1.5">{label}</td><Amounts v={v} prior={prior} /></tr>;
   const differs = (v: number | undefined) => Math.abs(v ?? 0) >= 0.005;
 
-  return <main className="flex-1 min-w-0 flex flex-col bg-slate-50">
+  const Root = p.embedded ? "div" : "main";
+  return <Root className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
-      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">NFRS for SMEs</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups and cash flow classes</p></div>
+      {!p.embedded && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">NFRS for SMEs</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups and cash flow classes</p></div>}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
@@ -84,5 +87,5 @@ export default function CashFlowScreen(p: {
       {loading && <div className="p-3 text-center text-xs text-slate-500">Loading…</div>}
       {cf && <div className="border-t px-4 py-4 text-xs text-slate-600"><div className="font-medium uppercase">The accompanying notes are an integral part of these financial statements.</div><div className="mt-8 grid grid-cols-3 gap-6 text-center">{["Accounts Head", "Director", "Chairperson"].map((t) => <div key={t}><div className="border-t border-slate-400 pt-1">{t}</div></div>)}</div><div className="mt-6 text-center"><div className="mx-auto w-64 border-t border-slate-400 pt-1">Auditor (Chartered Accountants / Registered Auditor)</div></div></div>}
     </div></div>
-  </main>;
+  </Root>;
 }

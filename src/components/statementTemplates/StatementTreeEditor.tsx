@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, EyeOff, Folder, GripVertical, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Folder, GripVertical, List, Plus, RotateCw, Search, Sigma, Sparkles, Trash2, X } from "lucide-react";
 import type { StatementTemplateDefinition as Def, StatementTemplateStatement as St } from "../../api";
 import {
   SPECIALS, STATEMENT_TYPES, addAccountRow, addHeading, addSpecial, addTargets, autoBuild, availableTerms, canIndent, evaluateTerms, flatten, formulaText, indentRow, insertTotal,
@@ -18,6 +18,9 @@ type Props = {
   valuesBusy: boolean;
   onRefreshValues: () => void;
   onChange: (next: Def) => void;
+  /** A line to jump to, e.g. from its note. */
+  focus: { code: string } | null;
+  onOpenNote: (reference: string) => void;
 };
 
 const title: Record<string, string> = { PL: "Profit & Loss", BS: "Balance Sheet" };
@@ -142,7 +145,7 @@ function AccountPicker({ definition, statement, chart, addTo, afterCode, onApply
   </Overlay>;
 }
 
-export function StatementTreeEditor({ definition, statement, readOnly, chart, values, valuesNote, valuesBusy, onRefreshValues, onChange }: Props) {
+export function StatementTreeEditor({ definition, statement, readOnly, chart, values, valuesNote, valuesBusy, onRefreshValues, onChange, focus, onOpenNote }: Props) {
   const rows = useMemo(() => flatten(definition, statement), [definition, statement]);
   const kindByCode = useMemo(() => new Map(rows.map((r) => [r.line.code, r.kind])), [rows]);
   const [pickedRow, setPickedRow] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   const [buildDlg, setBuildDlg] = useState(false);
   const [buildGroups, setBuildGroups] = useState<number[]>([]);
   const [dragCode, setDragCode] = useState<string | null>(null);
+  const [showUnplaced, setShowUnplaced] = useState(false);
   const selected = pickedRow && kindByCode.has(pickedRow) ? pickedRow : null;
   const visibleRows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -162,8 +166,12 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
     });
   }, [chart, definition.mappings, query, rows, statement]);
   const unplaced = useMemo(() => unplacedAccounts(definition, statement, chart), [definition, statement, chart]);
-  const lastKind = selected ? kindByCode.get(selected) : undefined;
   const apply = (next: Def) => onChange(next);
+  useEffect(() => {
+    if (!focus) return;
+    setPickedRow(focus.code); setQuery("");
+    setTimeout(() => document.querySelector(`[data-line-code="${CSS.escape(focus.code)}"]`)?.scrollIntoView({ block: "center" }), 0);
+  }, [focus]);
 
   const buildFromChart = () => {
     if (rows.length && !window.confirm(`Replace the ${title[statement]} rows with a fresh layout built from your chart of accounts? Your current rows for this statement will be removed.`)) return;
@@ -216,36 +224,27 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
   const noteFor = (code: string) => values[code];
   const selectedRow = selected ? rows.find((row) => row.line.code === selected) ?? null : null;
   const selectedMappings = selectedRow?.kind === "account" ? definition.mappings.filter((mapping) => mapping.statement === statement && mapping.lineCode === selectedRow.line.code) : [];
-  const accountRows = rows.filter((row) => row.kind === "account");
-  const mappedAccountRows = accountRows.filter((row) => definition.mappings.some((mapping) => mapping.statement === statement && mapping.lineCode === row.line.code)).length;
-  const showSide = !!selectedRow || (!readOnly && unplaced.length > 0);
-  // Keep the statement as the primary work surface; use the right rail for selected-line properties and account coverage.
-  return <section className={`grid items-start gap-2 ${showSide ? "xl:grid-cols-[minmax(0,1fr)_minmax(210px,20%)]" : ""}`} aria-label={`${title[statement]} layout`}>
+  const selectedBuiltinAccount = selectedMappings.some((m) => m.glSetupRole || m.accountFlag);
+  const selectedParent = selectedRow?.line.parentCode ?? null;
+  const selectedUnderRollup = !!selectedParent && kindByCode.get(selectedParent) === "rollup";
+  const selectedSign = selectedRow && selectedUnderRollup ? signOfChild(definition, statement, selectedRow.line.code) : 1;
+  const unplacedCount = unplaced.reduce((n, u) => n + (u.subs.length || (u.groupFree ? 1 : 0)), 0);
+  const act = "btn h-8 justify-center text-[11px]";
+  // The side panel is always there while editing, so picking a line never moves or re-wraps the statement.
+  return <section className={`grid items-start gap-2 ${readOnly ? "" : "lg:grid-cols-[minmax(0,1fr)_280px]"}`} aria-label={`${title[statement]} layout`}>
     <div className="min-w-0 space-y-2">
     <div className="rounded border bg-white shadow-sm">
-      <div className="rounded-t border-b bg-slate-50 px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="text-sm font-semibold text-slate-900">{title[statement]} layout</h2><p className="text-[10px] text-slate-500">Click a row to inspect it. Use the buttons below to add accounts, sections, and totals.</p></div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn" disabled={readOnly} onClick={buildFromChart}><Sparkles size={14} /> Build from chart</button>
-          <button type="button" className="btn" disabled={readOnly} onClick={() => setAccountDlg({ addTo: null, after: selected })}><Plus size={14} /> Accounts</button>
-          <button type="button" className="btn" disabled={readOnly} onClick={newSection}><Folder size={14} /> Section</button>
-          <button type="button" className="btn btn-primary" disabled={readOnly} onClick={() => setTotalDlg({ edit: null, after: selected })}><Sigma size={14} /> Insert total</button>
-          {specials.length > 0 && !readOnly && <select className="fld h-8 w-40" value="" aria-label="Add a built-in row" onChange={(e) => { if (e.target.value) newSpecial(e.target.value as SpecialKey); }}><option value="">+ Built-in row…</option>{specials.map((s) => <option key={s.key} value={s.key} title={s.hint}>{s.label}</option>)}</select>}
-        </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-t border-b bg-slate-50 px-3 py-2">
+        {!readOnly && <>
+          <button type="button" className="btn" title="Add accounts (Alt+A)" onClick={() => setAccountDlg({ addTo: null, after: selected })}><Plus size={14} /> Accounts</button>
+          <button type="button" className="btn" title="Add a section (Alt+G)" onClick={newSection}><Folder size={14} /> Section</button>
+          <button type="button" className="btn" title="Add a total (Alt+T)" onClick={() => setTotalDlg({ edit: null, after: selected })}><Sigma size={14} /> Total</button>
+        </>}
+        <label className="relative flex min-w-[160px] flex-1 items-center"><Search size={13} className="pointer-events-none absolute left-2 text-slate-400" /><input id="statement-line-search" data-statement-search className="fld h-8 pl-7" aria-label={`Search ${title[statement]} lines`} placeholder="Find a line ( / )" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <button type="button" className={iconBtn} title={valuesNote || "Refresh amounts (Alt+R)"} aria-label="Refresh amounts" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={14} className={`${valuesBusy ? "animate-spin" : ""} ${valuesNote ? "text-amber-700" : ""}`} /></button>
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-        <span>{selected ? <>New rows go below <strong className="text-slate-700">{rows.find((r) => r.line.code === selected)?.line.label}</strong> ({lastKind ? kindHelp[lastKind].toLowerCase() : ""})</> : "New rows go at the end — click a row to place them below it."}</span>
-        <span className="ml-auto flex items-center gap-2">{valuesNote && <span className="text-amber-700">{valuesNote}</span>}<button type="button" className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50" disabled={valuesBusy} onClick={onRefreshValues}><RotateCw size={11} className={valuesBusy ? "animate-spin" : ""} />Refresh amounts</button></span>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-[220px] flex-1 items-center"><Search size={13} className="pointer-events-none absolute left-2 text-slate-400" /><input id="statement-line-search" data-statement-search className="fld h-7 pl-7" aria-label={`Search ${title[statement]} lines`} placeholder="Search lines, codes, or mappings ( / )" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <span className="text-[10px] text-slate-500">{query ? `${visibleRows.length} of ${rows.length} lines` : `${rows.length} lines`} · Shortcuts: Alt+A accounts, Alt+G section, Alt+T total</span>
-        {query && <button type="button" className="text-[11px] text-cyan-800 hover:underline" onClick={() => setQuery("")}>Clear search</button>}
-      </div>
-      </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(160px,24%)] border-b bg-white px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-        <span>Statement line · mapping</span><span className="text-right">Saved-period amount</span>
+      <div className="flex justify-between gap-2 bg-white px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <span>{title[statement]}</span><span className="truncate text-right normal-case tracking-normal">{valuesNote ? <span className="font-normal text-amber-700">{valuesNote}</span> : "Amount"}</span>
       </div>
     </div>
 
@@ -254,66 +253,73 @@ export function StatementTreeEditor({ definition, statement, readOnly, chart, va
       {!readOnly && <button type="button" className="btn btn-primary mt-3" onClick={buildFromChart}><Sparkles size={14} /> Build it from my chart of accounts</button>}
     </div> : <div className="overflow-hidden rounded border bg-white" role="tree" aria-label={`${title[statement]} rows`}>
       {visibleRows.length ? visibleRows.map(({ line, depth, kind }) => {
-        const sel = selected === line.code;
+        const sel = !readOnly && selected === line.code;
         const parentCode = line.parentCode ?? null;
-        const underRollup = !!parentCode && kindByCode.get(parentCode) === "rollup";
-        const sign = underRollup ? signOfChild(definition, statement, line.code) : 1;
+        const less = !!parentCode && kindByCode.get(parentCode) === "rollup" && signOfChild(definition, statement, line.code) < 0;
         const maps = kind === "account" ? definition.mappings.filter((m) => m.statement === statement && m.lineCode === line.code) : [];
-        const builtinAccount = maps.some((m) => m.glSetupRole || m.accountFlag);
+        const names = maps.map((m) => mappingLabel(chart, m));
+        const detail = kind === "account" ? (names.length > 1 ? `${names.length} accounts` : names[0] ?? "No accounts yet") : kind === "total" ? `= ${formulaText(definition, statement, line.code) || "nothing chosen yet"}` : "";
         const amount = noteFor(line.code);
-        const roleClass = line.role === "MASTER_GROUP" ? "bg-slate-100 font-semibold uppercase tracking-wide text-slate-700" : line.role === "ACCOUNT_GROUP" ? "border-t font-semibold text-slate-700" : line.role === "ACCOUNT_GROUP_TOTAL" ? "border-t-2 bg-slate-50 font-bold" : line.role === "MASTER_GROUP_TOTAL" ? "border-t-2 bg-blue-100 font-bold [border-bottom:3px_double_#94a3b8]" : kind === "rollup" || kind === "total" ? "bg-slate-50" : "";
-        return <div key={line.code} role="treeitem" aria-selected={sel} draggable={!readOnly} onDragStart={() => setDragCode(line.code)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragCode) apply(moveRowTo(definition, statement, dragCode, line.code)); setDragCode(null); }} className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-300" : roleClass}`} onClick={() => setPickedRow(line.code)}>
-          <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-1.5" style={{ paddingLeft: depth * 22 }}>
-            {!readOnly && <GripVertical size={14} className="shrink-0 cursor-grab text-slate-400" aria-label="Drag to reorder" />}
-            {underRollup && <button type="button" disabled={readOnly} title={sign < 0 ? "Subtracted from the section total — click to add instead" : "Added to the section total — click to subtract instead"} className={`h-5 w-5 shrink-0 rounded border text-xs font-bold leading-none ${sign < 0 ? "border-rose-300 bg-rose-50 text-rose-700" : "border-slate-300 bg-white text-slate-500"}`} onClick={(e) => { e.stopPropagation(); apply(setChildSign(definition, statement, line.code, sign < 0 ? 1 : -1)); }}>{sign < 0 ? "−" : "+"}</button>}
-            <span title={kindHelp[kind]}><KindIcon kind={kind} /></span>
-            <input className={`fld h-7 min-w-[120px] flex-1 ${kind === "heading" || kind === "rollup" ? "font-semibold" : ""}`} aria-label="Row name" disabled={readOnly} maxLength={160} value={line.label} onChange={(e) => apply(updateRow(definition, statement, line.code, { label: e.target.value }))} />
-            {maps.map((m, i) => <span key={i} className="inline-flex max-w-[260px] items-center gap-1 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-900"><span className="truncate">{mappingLabel(chart, m)}</span>{!readOnly && <button type="button" aria-label="Remove" className="shrink-0 hover:text-rose-700" onClick={(e) => { e.stopPropagation(); apply(removeTarget(definition, statement, chart, line.code, m)); }}><X size={10} /></button>}</span>)}
-            {kind === "account" && !readOnly && !builtinAccount && <button type="button" className="rounded border border-dashed px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-slate-100" onClick={(e) => { e.stopPropagation(); setAccountDlg({ addTo: line.code, after: line.code }); }}>+ accounts</button>}
-            {kind === "total" && <button type="button" className="max-w-[320px] truncate rounded px-1 text-left text-[11px] text-blue-800 hover:underline" disabled={readOnly} title="Edit this total" onClick={(e) => { e.stopPropagation(); setTotalDlg({ edit: line.code, after: null }); }}>= {formulaText(definition, statement, line.code) || "no rows yet — click to choose"}</button>}
-            {kind === "builtin" && <span className="text-[10px] text-slate-500">built-in</span>}
+        const strong = kind === "heading" || kind === "rollup" || kind === "total";
+        const roleClass = line.role === "MASTER_GROUP" ? "bg-slate-100 uppercase tracking-wide" : line.role === "ACCOUNT_GROUP_TOTAL" ? "border-t-2 bg-slate-50" : line.role === "MASTER_GROUP_TOTAL" ? "border-t-2 bg-blue-100 [border-bottom:3px_double_#94a3b8]" : strong ? "bg-slate-50" : "";
+        return <div key={line.code} data-line-code={line.code} role="treeitem" aria-selected={sel} tabIndex={readOnly ? undefined : 0} draggable={!readOnly && !sel} onDragStart={() => setDragCode(line.code)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragCode) apply(moveRowTo(definition, statement, dragCode, line.code)); setDragCode(null); }} onKeyDown={(event) => { if (!readOnly && event.key === "Enter" && event.target === event.currentTarget) setPickedRow(line.code); }} className={`flex h-9 items-center gap-2 border-b px-2 last:border-b-0 ${sel ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : selected === line.code ? "bg-amber-100" : `${roleClass} ${readOnly ? "" : "cursor-pointer hover:bg-blue-50/60"}`}`} onClick={() => { if (!readOnly) setPickedRow(line.code); }}>
+          <div className="flex min-w-0 flex-[3] items-center gap-1.5" style={{ paddingLeft: depth * 20 }}>
+            {!readOnly && <GripVertical size={14} className="shrink-0 cursor-grab text-slate-300" aria-label="Drag to reorder" />}
+            {sel ? <input className={`fld h-7 min-w-0 flex-1 ${strong ? "font-semibold" : ""}`} aria-label="Row name" maxLength={160} value={line.label} onChange={(e) => apply(updateRow(definition, statement, line.code, { label: e.target.value }))} />
+              : <span className={`truncate text-[13px] text-slate-800 ${strong ? "font-semibold" : ""}`} title={line.label}>{less && <span className="mr-1 font-semibold text-rose-700" title="Subtracted from the section total">(−)</span>}{line.label}</span>}
           </div>
+          <span className={`hidden min-w-0 flex-[2] truncate text-[11px] sm:block ${kind === "account" && !names.length ? "text-amber-700" : "text-slate-400"}`} title={kind === "account" ? names.join("\n") : detail}>{readOnly && kind === "account" ? "" : detail}</span>
+          <div className="w-16 shrink-0 text-right">{line.noteNo && <button type="button" className="text-[11px] text-cyan-800 underline" title="Open this note" onClick={(e) => { e.stopPropagation(); onOpenNote(line.noteNo!.trim()); }}>Note {line.noteNo}</button>}</div>
           <div className="w-28 shrink-0 text-right text-xs tabular-nums text-slate-800" aria-label="Amount">{kind === "heading" ? "" : amount == null ? <span className="text-slate-300">—</span> : money(amount)}</div>
-          {!readOnly && <div className="flex shrink-0 items-center">
-            <button type="button" className={iconBtn} title="Move up" onClick={(e) => { e.stopPropagation(); apply(moveRow(definition, statement, line.code, -1)); }}><ArrowUp size={13} /></button>
-            <button type="button" className={iconBtn} title="Move down" onClick={(e) => { e.stopPropagation(); apply(moveRow(definition, statement, line.code, 1)); }}><ArrowDown size={13} /></button>
-            <button type="button" className={iconBtn} title="Move out one level" disabled={!parentCode} onClick={(e) => { e.stopPropagation(); apply(outdentRow(definition, statement, line.code)); }}><ChevronLeft size={13} /></button>
-            <button type="button" className={iconBtn} title="Nest under the row above" disabled={!canIndent(definition, statement, line.code)} onClick={(e) => { e.stopPropagation(); apply(indentRow(definition, statement, line.code)); }}><ChevronRight size={13} /></button>
-            <button type="button" className={iconBtn} title="Insert a total below this row" onClick={(e) => { e.stopPropagation(); setPickedRow(line.code); setTotalDlg({ edit: null, after: line.code }); }}><Sigma size={13} /></button>
-            {(kind === "heading" || kind === "rollup") && <button type="button" className={`${iconBtn} ${kind === "rollup" ? "text-blue-700" : ""}`} title={kind === "rollup" ? "Showing a total for this section — click to show only the title" : "Show a total for this section"} onClick={(e) => { e.stopPropagation(); apply(toggleShowTotal(definition, statement, line.code)); }}><Sigma size={13} className={kind === "rollup" ? "fill-blue-100" : ""} /></button>}
-            {kind !== "heading" && <button type="button" className={iconBtn} title={line.showWhenZero ? "Shown even when zero — click to hide when zero" : "Hidden when zero — click to always show"} onClick={(e) => { e.stopPropagation(); apply(updateRow(definition, statement, line.code, { showWhenZero: !line.showWhenZero })); }}>{line.showWhenZero ? <Eye size={13} /> : <EyeOff size={13} />}</button>}
-            <button type="button" className={`${iconBtn} hover:!text-rose-700`} title="Delete this row (rows under it move up)" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete “${line.label}”?`)) apply(removeRow(definition, statement, line.code)); }}><Trash2 size={13} /></button>
-          </div>}
         </div>;
       }) : <div className="p-8 text-center text-sm text-slate-500">No statement lines match “{query}”. <button type="button" className="text-cyan-800 underline" onClick={() => setQuery("")}>Clear search</button></div>}
     </div>}
 
     </div>
-    {showSide && <aside className="min-w-0 space-y-2 xl:sticky xl:top-0" aria-label="Statement inspector">
+    {!readOnly && <aside className="min-w-0 space-y-2 lg:sticky lg:top-0 lg:max-h-[calc(100vh-14rem)] lg:overflow-auto" aria-label="Statement inspector">
+      {!selectedRow && <section className="rounded border border-dashed bg-white p-4 text-center text-xs text-slate-500">Click a line to rename, move or change it.<button type="button" className="mx-auto mt-3 flex items-center gap-1 text-[11px] text-cyan-800 hover:underline" onClick={buildFromChart}><Sparkles size={12} /> Rebuild from chart of accounts</button></section>}
       {selectedRow && <section className="overflow-hidden rounded border bg-white shadow-sm" aria-label="Selected line details">
-        <div className="border-b bg-slate-50 px-3 py-2"><div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-slate-800">Line inspector</h3><span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] text-blue-800">{selectedRow.line.code}</span></div><p className="mt-0.5 truncate text-[11px] text-slate-500" title={selectedRow.line.label}>{selectedRow.line.label}</p></div>
-        <div className="space-y-2 p-3">
-          <div className="flex items-center justify-between gap-2 text-[11px]"><span className="text-slate-500">Line type</span><span className="font-medium text-slate-700">{selectedRow.kind === "builtin" ? "Built-in" : selectedRow.kind[0].toUpperCase() + selectedRow.kind.slice(1)}</span></div>
+        <div className="flex items-center justify-between gap-2 border-b bg-slate-50 px-3 py-2"><h3 className="truncate text-xs font-semibold text-slate-800" title={selectedRow.line.label}>{selectedRow.line.label}</h3><button type="button" className={iconBtn} aria-label="Close line details" onClick={() => setPickedRow(null)}><X size={14} /></button></div>
+        <div className="space-y-3 p-3">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button type="button" className={act} onClick={() => apply(moveRow(definition, statement, selectedRow.line.code, -1))}><ArrowUp size={13} />Move up</button>
+            <button type="button" className={act} onClick={() => apply(moveRow(definition, statement, selectedRow.line.code, 1))}><ArrowDown size={13} />Move down</button>
+            <button type="button" className={act} disabled={!selectedParent} onClick={() => apply(outdentRow(definition, statement, selectedRow.line.code))}><ChevronLeft size={13} />Move out</button>
+            <button type="button" className={act} disabled={!canIndent(definition, statement, selectedRow.line.code)} title="Nest under the line above" onClick={() => apply(indentRow(definition, statement, selectedRow.line.code))}><ChevronRight size={13} />Move in</button>
+          </div>
+          {selectedRow.kind === "account" && <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-600">Accounts in this line</div>
+            {selectedMappings.map((m, i) => <div key={i} className="mb-1 flex items-center gap-1 rounded bg-blue-50 px-2 py-1 text-[11px] text-blue-900"><span className="min-w-0 flex-1 truncate" title={mappingLabel(chart, m)}>{mappingLabel(chart, m)}</span><button type="button" aria-label={`Remove ${mappingLabel(chart, m)}`} className="shrink-0 hover:text-rose-700" onClick={() => apply(removeTarget(definition, statement, chart, selectedRow.line.code, m))}><X size={12} /></button></div>)}
+            {!selectedMappings.length && <p className="mb-1 text-[11px] text-amber-700">No accounts yet.</p>}
+            {!selectedBuiltinAccount && <button type="button" className={`${act} w-full`} onClick={() => setAccountDlg({ addTo: selectedRow.line.code, after: selectedRow.line.code })}><Plus size={13} />Add accounts</button>}
+          </div>}
+          {selectedRow.kind === "total" && <div className="text-[11px] text-slate-600"><p className="mb-1 break-words">= {formulaText(definition, statement, selectedRow.line.code) || "nothing chosen yet"}</p><button type="button" className={`${act} w-full`} onClick={() => setTotalDlg({ edit: selectedRow.line.code, after: null })}><Sigma size={13} />Change what it adds up</button></div>}
+          {selectedUnderRollup && <label className="flex items-center gap-2 text-[11px] text-slate-700"><input type="checkbox" checked={selectedSign < 0} onChange={(e) => apply(setChildSign(definition, statement, selectedRow.line.code, e.target.checked ? -1 : 1))} />Subtract from the section total</label>}
+          {(selectedRow.kind === "heading" || selectedRow.kind === "rollup") && <label className="flex items-center gap-2 text-[11px] text-slate-700"><input type="checkbox" checked={selectedRow.kind === "rollup"} onChange={() => apply(toggleShowTotal(definition, statement, selectedRow.line.code))} />Show a total for this section</label>}
+          <label className="block text-[11px] text-slate-700">Note number<input className="fld mt-1 h-7" maxLength={16} value={selectedRow.line.noteNo ?? ""} placeholder="None" onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { noteNo: event.target.value || null }))} /></label>
           {selectedRow.kind !== "heading" && <>
-            <label className="block text-[10px] font-medium text-slate-600">Note reference<input className="fld mt-1 h-7" maxLength={30} value={selectedRow.line.noteNo ?? ""} disabled={readOnly} placeholder="Optional" onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { noteNo: event.target.value || null }))} /></label>
-            <label className="block text-[10px] font-medium text-slate-600">Drill-down detail<select className="fld mt-1 h-7" value={selectedRow.line.drillDepth ?? "NONE"} disabled={readOnly} onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { drillDepth: event.target.value as Def["lines"][number]["drillDepth"] }))}><option value="NONE">No detail</option><option value="GROUP">Account groups</option><option value="SUBGROUP">Subgroups</option><option value="LEDGER">Ledgers</option></select></label>
-            <label className="flex items-center gap-2 text-[10px] text-slate-600"><input type="checkbox" checked={selectedRow.line.showWhenZero ?? false} disabled={readOnly} onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { showWhenZero: event.target.checked }))} />Show this line when zero</label>
+            <label className="flex items-center gap-2 text-[11px] text-slate-700"><input type="checkbox" checked={selectedRow.line.showWhenZero ?? false} onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { showWhenZero: event.target.checked }))} />Show this line even when zero</label>
+            <details className="text-[11px] text-slate-600"><summary className="cursor-pointer font-medium">More options</summary>
+              <div className="mt-2 space-y-2">
+                <label className="block">Detail shown under this line<select className="fld mt-1 h-7" value={selectedRow.line.drillDepth ?? "NONE"} onChange={(event) => apply(updateRow(definition, statement, selectedRow.line.code, { drillDepth: event.target.value as Def["lines"][number]["drillDepth"] }))}><option value="NONE">No detail</option><option value="GROUP">Account groups</option><option value="SUBGROUP">Subgroups</option><option value="LEDGER">Ledgers</option></select></label>
+              </div>
+            </details>
           </>}
-          {selectedRow.kind !== "heading" && <div className="rounded bg-slate-50 px-2.5 py-2"><div className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">Saved preview amount</div><div className="mt-0.5 text-right font-mono text-sm tabular-nums text-slate-900">{money(values[selectedRow.line.code]) || "—"}</div><p className="mt-1 text-[9px] leading-4 text-slate-500">Amounts reflect the last saved layout. Save changes, then refresh to recalculate.</p></div>}
-          {selectedRow.kind === "account" && <div className="border-t pt-2"><div className="mb-1 text-[10px] font-medium text-slate-600">Account mapping</div>{selectedMappings.length ? selectedMappings.map((mapping, index) => <div key={`${mapping.lineCode}:${index}`} className="mb-1 truncate rounded bg-blue-50 px-2 py-1 text-[10px] text-blue-900" title={mappingLabel(chart, mapping)}>{mappingLabel(chart, mapping)}</div>) : <p className="text-[10px] text-amber-700">No accounts mapped to this line yet.</p>}</div>}
-          {selectedRow.kind === "total" && <div className="border-t pt-2 text-[10px] text-slate-500">Formula <span className="font-mono text-blue-800">{formulaText(definition, statement, selectedRow.line.code) || "Choose rows to calculate this total"}</span></div>}
+          <button type="button" className={`${act} btn-danger w-full`} title="Lines under it move up" onClick={() => { if (window.confirm(`Delete “${selectedRow.line.label}”?`)) { apply(removeRow(definition, statement, selectedRow.line.code)); setPickedRow(null); } }}><Trash2 size={13} />Delete line</button>
         </div>
       </section>}
 
-      {!readOnly && unplaced.length > 0 && <section className="overflow-hidden rounded border bg-white shadow-sm" aria-label="Accounts not on this statement">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-slate-50 px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-700">Not placed yet</h3><p className="text-[10px] text-slate-500">Unmapped account groups and subgroups</p></div><button type="button" className="btn h-7" onClick={addAllUnplaced}><Plus size={13} /> Add all</button></div>
-        <div className="border-b px-3 py-1.5 text-[10px] text-slate-600">Coverage <strong className="font-mono text-slate-900">{mappedAccountRows}/{accountRows.length}</strong> account rows mapped</div>
-        <div className="max-h-[calc(100vh-18rem)] overflow-auto p-2 text-xs">
+      {specials.length > 0 && <select className="fld h-8 w-full" value="" aria-label="Add a built-in row" onChange={(e) => { if (e.target.value) newSpecial(e.target.value as SpecialKey); }}><option value="">+ Add a built-in line…</option>{specials.map((s) => <option key={s.key} value={s.key} title={s.hint}>{s.label}</option>)}</select>}
+
+      {unplacedCount > 0 && <section className="overflow-hidden rounded border border-amber-300 bg-white" aria-label="Accounts not on this statement">
+        <button type="button" className="flex w-full items-center justify-between gap-2 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-900" aria-expanded={showUnplaced} onClick={() => setShowUnplaced((v) => !v)}><span>{unplacedCount} account group{unplacedCount === 1 ? "" : "s"} not on this statement</span><span className="underline">{showUnplaced ? "Hide" : "Show"}</span></button>
+        {showUnplaced && <div className="p-2 text-xs">
+          <button type="button" className={`${act} mb-2 w-full`} onClick={addAllUnplaced}><Plus size={13} /> Add all</button>
           {unplaced.map(({ group, subs, groupFree }) => <div key={group.id} className="mb-1.5 flex flex-wrap items-center gap-1.5">
-            <button type="button" className="rounded border bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:bg-blue-50" disabled={!groupFree} title="Add the whole group as one row" onClick={() => addOneGroup({ kind: "group", id: group.id })}>+ {group.name}</button>
+            <button type="button" className="rounded border bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:bg-blue-50" disabled={!groupFree} title="Add the whole group as one line" onClick={() => addOneGroup({ kind: "group", id: group.id })}>+ {group.name}</button>
             {subs.map((s) => <button key={s.id} type="button" className="rounded border border-dashed px-2 py-0.5 text-slate-600 hover:bg-blue-50" onClick={() => addOneGroup({ kind: "subgroup", id: s.id })}>+ {s.name}</button>)}
           </div>)}
-        </div>
+        </div>}
       </section>}
     </aside>}
 

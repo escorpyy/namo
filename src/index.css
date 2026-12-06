@@ -60,6 +60,7 @@
   .statement-designer .btn { @apply rounded-md; border-color: var(--sd-line); background: var(--sd-panel); color: var(--sd-ink); }
   .statement-designer .btn:hover { border-color: var(--sd-accent); background: #fff; }
   .statement-designer .btn-primary { background: var(--sd-accent); border-color: var(--sd-accent); color: #fff; }
+  .statement-designer .btn-primary:hover { background: var(--sd-accent); color: #fff; filter: brightness(1.1); }
   .statement-designer-tabs { background: transparent; border-color: var(--sd-line); }
   .statement-designer-tab { margin-bottom: -1px; color: var(--sd-muted); }
   .statement-designer-subtab.is-active { background: var(--sd-accent); color: #fff; }
