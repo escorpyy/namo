@@ -150,8 +150,8 @@ export function BillHeaderTable(p: BillHeaderProps) {
   // the sub ledger only takes room when the vendor uses sub ledgers (needs one, or has some to pick from)
   const h7 = !(vendor?.requiresSubLedger || subs.length > 0 || f.subLedgerId) ? null : field("h7", vendor?.requiresSubLedger ? "Sub Ledger" : "Sub Ledger (optional)", <SubLedgerPicker subs={subs} requiresSubLedger={!!vendor?.requiresSubLedger} vendorGLId={f.vendorGLId} subLedgerId={f.subLedgerId} readOnly={ro} error={err("subLedgerId")} contextKey={ctx} onChange={(c) => patch(c)} />, { required: !!vendor?.requiresSubLedger, error: err("subLedgerId"), span: p.wide ? 2 : 1, tableSpan: stacked ? 1 : 5 });
   const h8 = !ec("agent").show ? null : field("h8", "Agent", <AgentPicker agents={agents} agentId={f.agentId} readOnly={ro} error={err("agentId")} contextKey={ctx} onChange={(c) => patch(c)} />, { required: ec("agent").mandatory, error: err("agentId") });
-  const h9 = field("h9", "Invoice Type", <SelectInput name="invoiceType" label="Invoice Type" disabled={ro} value={f.invoiceType} onChange={(v) => { patch({ invoiceType: v as BForm["invoiceType"] }); p.onInvoiceType(v as BForm["invoiceType"]); }}><option value="LOCAL">Local</option><option value="IMPORT">Import</option></SelectInput>, { span: 2 });
-  const h10 = field("h10", "Purchase Type", <SelectInput name="purchaseType" label="Purchase Type" disabled={ro} value={f.purchaseType} onChange={(purchaseType) => { patch({ purchaseType, importCostForBillId: purchaseType.startsWith("SERVICE_PURCHASE_") ? f.importCostForBillId : "" }); clearError("importCostForBillId"); }}>{PURCHASE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</SelectInput>);
+  const h9 = field("h9", "Invoice Type", <SelectInput name="invoiceType" label="Invoice Type" disabled={ro} value={f.invoiceType} onChange={(v) => { patch({ invoiceType: v as BForm["invoiceType"] }); p.onInvoiceType(v as BForm["invoiceType"]); }}><option value="LOCAL">Local</option><option value="IMPORT">Import</option></SelectInput>);
+  const h10 = field("h10", "Purchase Type", <SelectInput name="purchaseType" label="Purchase Type" disabled={ro} value={f.purchaseType} onChange={(purchaseType) => { if (purchaseType.startsWith("SERVICE_PURCHASE_") && f.purchaseChallanId) p.onPickChallan(""); patch({ purchaseType, importCostForBillId: purchaseType.startsWith("SERVICE_PURCHASE_") ? f.importCostForBillId : "" }); clearError("importCostForBillId"); }}>{PURCHASE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</SelectInput>, { span: 2 });
   const h11 = field("h11", "Due Days", <TextInput name="dueDays" label="Due Days" value={f.dueDays} readOnly={ro} error={err("dueDays")} max={4} onChange={(v) => {
     if (!/^\d{0,4}$/.test(v)) return;
     const due = v ? addDaysIso(f.invoiceDate, Number(v)) : "";
@@ -179,7 +179,8 @@ export function BillHeaderTable(p: BillHeaderProps) {
           <FCell><SelectInput name="importCostTreatment" label="Cost treatment" disabled={noCost} value={f.importCostTreatment} onChange={(v) => patch({ importCostTreatment: v as BForm["importCostTreatment"] })}><option value="CIF">CIF input (pre-customs)</option><option value="LANDED_ONLY">Landed only (post-CIF)</option></SelectInput></FCell>
   </Fragment>);
   const h13 = field("h13", "TDS", <label className="flex h-8 items-center gap-2 text-[12px] text-slate-700"><input type="checkbox" data-field="tdsApplicable" disabled={ro} checked={f.tdsApplicable} onChange={(e) => patch({ tdsApplicable: e.target.checked })} /> Deduct at payment</label>, { title: "Tax is to be deducted at source when this bill is paid (the rate and deduction are handled at payment)" });
-  const fields = [h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13];
+  // challan first, then what kind of purchase it is, then the invoice details
+  const fields = [h1,h10,h9,h2,h3,h4,h5,h6,h7,h8,h11,h12,h13];
   const serviceFields = service && (
     <>
       <div data-bill-header-field className="min-w-0" style={{ gridColumn: "span 4 / span 4" }}>
@@ -206,7 +207,7 @@ export function BillHeaderTable(p: BillHeaderProps) {
   );
   return (
     <FormTable label="Bill header" pairs={stacked ? 1 : 5}>
-      {[[h1,h2,h3,h4,h5],[h6,h7],[h8,h9,h10,h11,h12]].map((r, i) => (stacked ? r.map((x, j) => <tr key={`${i}.${j}`}>{x}</tr>) : <tr key={i}>{r}</tr>))}
+      {[[h1,h10,h9,h2,h3],[h6,h7],[h4,h5,h8,h11,h12]].map((r, i) => (stacked ? r.map((x, j) => <tr key={`${i}.${j}`}>{x}</tr>) : <tr key={i}>{r}</tr>))}
       {p.duplicate && (
         <tr>
           <td colSpan={stacked ? 2 : 10} role="alert" className="bg-amber-50 text-left text-[12px] text-amber-900">

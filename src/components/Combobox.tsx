@@ -181,7 +181,7 @@ export function Combobox({ value, options, onChange, onCommit, onBlurField, fiel
         <ul
           role="listbox"
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute z-30 left-0 right-0 top-full mt-px bg-white border border-slate-400 shadow-sm max-h-48 overflow-auto"
+          className="absolute z-30 left-0 right-0 top-full mt-px bg-white border border-slate-400 shadow-sm max-h-[min(65dvh,32rem)] overflow-auto"
         >
           {filtered.length === 0 && <li className="px-2 py-1.5 text-slate-500">No match</li>}
           {filtered.map((o, i) => (

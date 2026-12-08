@@ -138,7 +138,7 @@ export function validateLines(lines: LineRow[], products: Map<string, Product>, 
     const set = (col: string, msg: string) => { if (!e[`L.${i}.${col}`]) e[`L.${i}.${col}`] = `Line ${i + 1}: ${msg}`; };
     if (!p) { set("p", "pick a product."); continue; }
     if (l.altQty && !l.altUnitId) set("au", "an alternate quantity needs its unit.");
-    if (l.altUnitId && !l.altQty) set("aq", "an alternate unit needs its quantity.");
+    if (l.altUnitId && !l.altQty && !l.qty) set("aq", "an alternate unit needs its quantity.");
     const q = effectiveQty(l, p);
     if (!q || !(Number(q) > 0)) set(l.altQty ? "aq" : "q", "quantity must be greater than zero.");
     else if (!parseDec(q)) set("q", "quantity is not a valid number.");

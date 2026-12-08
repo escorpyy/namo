@@ -370,7 +370,7 @@ export function MasterReferencePicker({ fieldName, label, value, selectedSubtext
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-0 sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-0 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
           <section
             ref={dialogRef}
             id={dialogId}
@@ -378,7 +378,7 @@ export function MasterReferencePicker({ fieldName, label, value, selectedSubtext
             aria-modal="true"
             aria-labelledby={titleId}
             onKeyDown={onDialogKeyDown}
-            className="flex h-full max-h-full w-full max-w-none flex-col overflow-hidden border border-slate-500 bg-white shadow-2xl sm:h-auto sm:max-h-[min(88vh,760px)] sm:max-w-3xl"
+            className="flex h-full max-h-full w-full max-w-none flex-col overflow-hidden border border-slate-500 bg-white shadow-2xl sm:h-[min(92dvh,900px)] sm:w-[min(96vw,1100px)]"
           >
             <header className="flex items-center justify-between gap-3 border-b border-slate-300 bg-slate-100 px-4 py-3">
               <div className="min-w-0">

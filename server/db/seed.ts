@@ -205,7 +205,7 @@ async function main() {
 
       const p1 = await mk("P001", "Basmati Rice", "STOCK", rice, "8901000000011");
       const sd1 = (await db.insert(S.stockDetail).values({
-        productId: p1.id, baseUnitId: kg.id, stockCategoryId: trd?.id, defaultLocationId: gd1?.id, valuationMethod: "WEIGHTED_AVERAGE",
+        productId: p1.id, baseUnitId: kg.id, stockCategoryId: trd?.id, defaultLocationId: gd1?.id, valuationMethod: "WEIGHTED_AVERAGE", useAlternateUnits: true,
         purchaseRate: "110.00", salesRate: "125.00", mrp: "140.00", minStock: "50", maxStock: "1000", reorderLevel: "100", reorderQty: "200",
         openingGLId: openStock.id, closingPLGLId: closePL.id, closingBSGLId: closeBS.id, purchaseGLId: purchases.id, purchaseReturnGLId: purchRet.id,
         salesGLId: sales.id, salesReturnGLId: salesRet.id, defaultVendorId: vend?.id,

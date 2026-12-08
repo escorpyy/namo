@@ -28,7 +28,7 @@ export function productRouter(def: MasterDef) {
         // Jo naam kai type me common hain, unhe coalesce se ek field banaya (ek product me ek hi detail row hoti hai)
         unitId: co(SD.baseUnitId, NS.unitId), serviceUnitId: SV.unitId, locationId: co(SD.defaultLocationId, FA.locationId),
         salesGLId: co(SD.salesGLId, NS.salesGLId, SV.salesGLId, BD.salesGLId), purchaseGLId: co(SD.purchaseGLId, NS.purchaseGLId, SV.purchaseGLId),
-        stockCategoryId: SD.stockCategoryId, valuationMethod: SD.valuationMethod, tracksBatch: SD.tracksBatch, tracksExpiry: SD.tracksExpiry,
+        stockCategoryId: SD.stockCategoryId, valuationMethod: SD.valuationMethod, tracksBatch: SD.tracksBatch, tracksExpiry: SD.tracksExpiry, useAlternateUnits: SD.useAlternateUnits,
         purchaseRate: SD.purchaseRate, salesRate: SD.salesRate, mrp: SD.mrp, tradePrice: SD.tradePrice,
         minStock: SD.minStock, maxStock: SD.maxStock, reorderLevel: SD.reorderLevel, reorderQty: SD.reorderQty,
         openingGLId: SD.openingGLId, closingPLGLId: SD.closingPLGLId, closingBSGLId: SD.closingBSGLId,
@@ -57,12 +57,17 @@ export function productRouter(def: MasterDef) {
   };
 
   const parse = (raw: unknown) => {
-    const p = schema.safeParse(raw);
+    // a caller that does not send the checkbox but does send units means "use them"
+    const body = raw as Record<string, any> | undefined;
+    const p = schema.safeParse(body && body.useAlternateUnits === undefined ? { ...body, useAlternateUnits: !!body.alternateUnits?.length } : raw);
     if (!p.success) {
       const issue = p.error.issues[0];
       throw new HttpError(400, issue.message, String(issue.path[0] ?? ""));
     }
-    return applyConditions(def, p.data as Record<string, any>);
+    const d = applyConditions(def, p.data as Record<string, any>);
+    if (!d.useAlternateUnits) d.alternateUnits = [];
+    else if (!d.alternateUnits.length) throw new HttpError(400, "Add at least one alternate unit, or untick Use Alternate Units.", "alternateUnits");
+    return d;
   };
 
   // Linked rows usi company ke hone chahiye (denormalized companyId trigger db:push se nahi banta)
@@ -152,7 +157,7 @@ export function productRouter(def: MasterDef) {
       case "STOCK": {
         const sdId = await upsert(SD, {
           baseUnitId: d.unitId, stockCategoryId: d.stockCategoryId, defaultLocationId: d.locationId,
-          valuationMethod: d.valuationMethod, tracksBatch: d.tracksBatch, tracksExpiry: d.tracksExpiry,
+          valuationMethod: d.valuationMethod, tracksBatch: d.tracksBatch, tracksExpiry: d.tracksExpiry, useAlternateUnits: d.useAlternateUnits,
           purchaseRate: str(d.purchaseRate), salesRate: str(d.salesRate), mrp: str(d.mrp), tradePrice: str(d.tradePrice),
           minStock: str(d.minStock), maxStock: str(d.maxStock), reorderLevel: str(d.reorderLevel), reorderQty: str(d.reorderQty),
           openingGLId: d.openingGLId, closingPLGLId: d.closingPLGLId, closingBSGLId: d.closingBSGLId,

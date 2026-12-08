@@ -23,8 +23,17 @@ describe("purchase bill lines grid", () => {
     expect(h.indexOf("Alt Qty")).toBe(h.indexOf("More") + 1);
     for (const gone of ["Linked to", "Batch", "Mfg Date", "Expiry", "Location"]) expect(h).not.toContain(gone);
     expect(h[h.length - 1]).toBe("Basic Amount");
-    expect(render("")).toContain("Add location");
+    expect(render("")).toContain("Add…");
+    expect(render("")).not.toContain("Add location"); // no location in the product master, so none is asked
     expect(render("B-17")).toContain("B-17");
+  });
+  it("shows no More column for a product with no location, batch or expiry, and asks the location when the master has one", () => {
+    const of = (over: Partial<Product>) => { const p = { ...product, tracksBatch: false, tracksExpiry: false, ...over }; return renderToStaticMarkup(createElement(LinesGrid, {
+      kind: "bill", lines: [{ ...blankLine(), productId: "1" }], onChange: () => {}, lookups, products: new Map([["1", p]]), readOnly: false, errors: {}, calendar: "AD", clearError: () => {}, contextKey: "c",
+    })); };
+    expect(heads(of({}))).not.toContain("More");
+    expect(of({ defaultLocationId: 3 })).toContain("Add location");
+    expect(of({})).toContain("Litre"); // the unit column shows the unit name
   });
   it("a challan keeps its own batch / expiry columns", () => {
     const h = heads(render("", "challan"));

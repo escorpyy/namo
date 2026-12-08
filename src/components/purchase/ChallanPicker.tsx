@@ -77,8 +77,8 @@ function ChallanDialog({ rows, current, calendar, onPick, onClose, onSkip }: { r
   }, []);
   const date = (v: unknown) => { const s = String(v ?? "").slice(0, 10); return dotDate(calendar === "BS" ? adToBs(s) ?? s : s); };
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-start justify-center bg-slate-900/45 p-4 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="challan-pick-title" className="flex max-h-[70vh] w-[min(760px,96vw)] flex-col border border-slate-500 bg-white shadow-xl">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-2 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="challan-pick-title" className="flex max-h-[calc(100dvh-1rem)] w-[min(1100px,calc(100vw-1rem))] flex-col border border-slate-500 bg-white shadow-xl sm:max-h-[calc(100dvh-2rem)] sm:w-[min(1100px,calc(100vw-2rem))]">
         <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
           <h2 id="challan-pick-title" className="flex-1 text-[14px] font-semibold text-ink">Challans to bill</h2>
           <button type="button" className="btn h-7" onClick={onSkip} title="Bill without a challan">No challan</button>
@@ -88,19 +88,19 @@ function ChallanDialog({ rows, current, calendar, onPick, onClose, onSkip }: { r
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search number, vendor, vendor challan no or order…" aria-label="Search challans" className="fld h-8" />
         </div>
         <div ref={listRef} role="listbox" aria-label="Pending challans" className="lg-scroll min-h-0 flex-1 overflow-auto">
-          <div className="xl-head lg-th grid grid-cols-[110px_96px_minmax(140px,1fr)_110px_90px_110px] text-[12px]">
-            <span>Challan</span><span className="text-right">Date ({calendar})</span><span>Vendor</span><span>Order</span><span className="text-right">Left qty</span><span className="text-right">Amount</span>
+          <div className="xl-head lg-th grid grid-cols-[90px_minmax(0,1fr)_72px] text-[12px] sm:grid-cols-[100px_78px_minmax(140px,1fr)_78px_92px] lg:grid-cols-[110px_96px_minmax(140px,1fr)_110px_90px_110px]">
+            <span>Challan</span><span className="hidden text-right sm:block">Date ({calendar})</span><span>Vendor</span><span className="hidden lg:block">Order</span><span className="text-right">Left qty</span><span className="hidden text-right sm:block">Amount</span>
           </div>
           {shown.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-slate-500">{rows.length ? "No challan matches." : "No confirmed challan is waiting to be billed."}</p>}
           {shown.map((c, i) => (
             <div key={c.id} role="option" aria-selected={i === active} data-active={i === active} onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); onPick(String(c.id)); }}
-              className={`grid cursor-pointer grid-cols-[110px_96px_minmax(140px,1fr)_110px_90px_110px] items-center border-b border-slate-100 px-2 py-1.5 text-[12.5px] ${i === active ? "bg-cobalt-50 ring-2 ring-inset ring-cobalt-700" : "hover:bg-slate-50"}`}>
+              className={`grid cursor-pointer grid-cols-[90px_minmax(0,1fr)_72px] items-center border-b border-slate-100 px-2 py-1.5 text-[12.5px] sm:grid-cols-[100px_78px_minmax(140px,1fr)_78px_92px] lg:grid-cols-[110px_96px_minmax(140px,1fr)_110px_90px_110px] ${i === active ? "bg-cobalt-50 ring-2 ring-inset ring-cobalt-700" : "hover:bg-slate-50"}`}>
               <span className="truncate font-mono font-semibold text-cobalt-800">{c.challanNumber}{String(c.id) === current && <span className="ml-1 font-sans text-[10.5px] font-normal text-slate-500">(on bill)</span>}</span>
-              <span className="text-right tabular-nums text-slate-600">{date(c.challanDate)}</span>
+              <span className="hidden text-right tabular-nums text-slate-600 sm:block">{date(c.challanDate)}</span>
               <span className="truncate px-2 text-ink">{c.vendorName}{c.vendorChallanNo ? <span className="text-slate-500"> · {c.vendorChallanNo}</span> : null}</span>
-              <span className="truncate text-slate-600">{c.orderNumber ?? "—"}</span>
+              <span className="hidden truncate text-slate-600 lg:block">{c.orderNumber ?? "—"}</span>
               <span className="text-right tabular-nums">{String(+Math.max(0, left(c)).toFixed(6))}</span>
-              <span className="text-right tabular-nums">{money(String(c.totalAmount ?? "0"))}</span>
+              <span className="hidden text-right tabular-nums sm:block">{money(String(c.totalAmount ?? "0"))}</span>
             </div>
           ))}
         </div>

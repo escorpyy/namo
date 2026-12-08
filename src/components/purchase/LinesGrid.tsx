@@ -16,7 +16,7 @@ const QTY = /^\d{0,12}(\.\d{0,6})?$/, RATE = /^\d{0,12}(\.\d{0,6})?$/;
 
 export type ColKey = "n" | "p" | "aq" | "au" | "q" | "u" | "r" | "amt" | "terms" | "net" | "more" | "xd" | "lc" | "b" | "mf" | "ex" | "link" | "rm";
 const COL_SIZE: Record<ColKey, string> = {
-  n: "24px", p: "minmax(150px,1.6fr)", aq: "64px", au: "84px", q: "78px", u: "44px", r: "84px", amt: "100px",
+  n: "24px", p: "minmax(150px,1.6fr)", aq: "64px", au: "104px", q: "78px", u: "88px", r: "84px", amt: "100px",
   terms: "92px", net: "104px", more: "190px",
   xd: "132px", lc: "120px", b: "112px", mf: "128px", ex: "128px", link: "minmax(130px,1fr)", rm: "30px",
 };
@@ -90,7 +90,7 @@ interface Props {
 }
 
 export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, errors, calendar, clearError, contextKey, lockProducts, minimumExpectedDate, onOpenTerms, termSummary, fill, currency, defaultMoreOpen, hideCols }: Props) {
-  const unitCode = useMemo(() => new Map(lookups.units.map((u) => [u.id, u.code])), [lookups.units]);
+  const unitCode = useMemo(() => new Map(lookups.units.map((u) => [u.id, kind === "bill" ? u.name : u.code])), [lookups.units, kind]); // the bill shows unit names
   const productOpts = useMemo<ReferenceOption[]>(() => lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} — ${p.description}`, code: p.code, name: p.description, detail: p.type.replaceAll("_", " "), searchText: `${p.type} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive, badge: p.type === "STOCK" ? undefined : p.type.replace("_", " ").toLowerCase() })), [lookups.products]);
   const locOpts = useMemo<ReferenceOption[]>(() => lookups.locations.map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, isActive: l.isActive })), [lookups.locations]);
   const hasTerms = (kind === "bill" || kind === "sales") && !!onOpenTerms && !hideCols?.includes("terms"); // a per-line "Term Amount" cell that opens the terms dialog
@@ -99,11 +99,12 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
   // bill lines: the "Linked to" column is folded away until the arrow at the right edge opens it (remembered in this browser)
   const [moreOpen, setMoreOpen] = useState(() => { try { const saved = localStorage.getItem("namo.bill.lines.more"); return saved === null ? !!defaultMoreOpen : saved === "1"; } catch { return !!defaultMoreOpen; } });
   const toggleMore = () => setMoreOpen((open) => { try { localStorage.setItem("namo.bill.lines.more", open ? "0" : "1"); } catch { /* storage is optional */ } return !open; });
-  // bill lines: "More" appears only when a line has something to enter there (batch or expiry, or a location other than the product's
-  // default one), or when saving found a problem in it
+  // bill lines: "More" appears only when a line's product has a location, batch or expiry in its master, or when saving found a problem in it
+  // a location is asked only for a product that has one in its master (or a line that already carries one, e.g. from a challan)
+  const asksLocation = (row: LineRow) => { const p = products.get(row.productId); return p?.type === "STOCK" && (!!p.defaultLocationId || !!row.locationId); };
   const needsMore = (row: LineRow) => {
     const p = products.get(row.productId);
-    return !!p && (p.tracksBatch || p.tracksExpiry || (p.type === "STOCK" && (!p.defaultLocationId || row.locationId !== String(p.defaultLocationId))));
+    return !!p && (p.tracksBatch || p.tracksExpiry || asksLocation(row));
   };
   const showMore = kind === "bill" && (lines.some(needsMore) || Object.keys(errors).some((k) => errors[k] && k.endsWith(".more")));
   const hasLink = lines.some((row) => !!row.link);
@@ -127,7 +128,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
   const pick = (i: number, id: string) => {
     const p = products.get(id), l = lines[i];
     patch(i, {
-      productId: id, altUnitId: "", altQty: "", unitId: "", batchNo: p?.tracksBatch ? l.batchNo : "", expiryDate: p?.tracksExpiry ? l.expiryDate : "", manufactureDate: p?.tracksExpiry ? l.manufactureDate : "",
+      productId: id, altUnitId: kind === "bill" && p?.alternateUnits[0] ? String(p.alternateUnits[0].unitId) : "", altQty: "", unitId: "", batchNo: p?.tracksBatch ? l.batchNo : "", expiryDate: p?.tracksExpiry ? l.expiryDate : "", manufactureDate: p?.tracksExpiry ? l.manufactureDate : "",
       rate: l.rate || (kind === "sales" ? (currency ? "" : p?.salesRate && Number(p.salesRate) > 0 ? String(Number(p.salesRate)) : "") : kind !== "challan" && p?.purchaseRate && Number(p.purchaseRate) > 0 ? String(Number(p.purchaseRate)) : ""),
       locationId: p?.type === "STOCK" ? l.locationId || (p.defaultLocationId ? String(p.defaultLocationId) : "") : "",
     });
@@ -232,13 +233,13 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
             const cls = (c: string, extra = "") => `fld h-8 ${extra} ${bad(c) ? "fld-err" : ""} ${off ? "bg-slate-100 text-slate-600" : ""}`;
             const altOpts: ReferenceOption[] = p ? p.alternateUnits.map((a) => ({ value: String(a.unitId), label: unitCode.get(a.unitId) ?? String(a.unitId), code: unitCode.get(a.unitId) ?? String(a.unitId), detail: `Alternate unit · factor ${a.conversionFactor}`, isActive: true })) : [];
             const altUnavailable = !p || altOpts.length === 0;
-            const unitOpts: ReferenceOption[] = lookups.units.map((u) => ({ value: String(u.id), label: `${u.code} — ${u.name}`, display: u.code, code: u.code, name: u.name, detail: `${u.decimalPlaces} decimal place${u.decimalPlaces === 1 ? "" : "s"}`, isActive: true }));
+            const unitOpts: ReferenceOption[] = lookups.units.map((u) => ({ value: String(u.id), label: `${u.code} — ${u.name}`, display: unitCode.get(u.id), code: u.code, name: u.name, detail: `${u.decimalPlaces} decimal place${u.decimalPlaces === 1 ? "" : "s"}`, isActive: true }));
             const errMsgs = Object.entries(errors).filter(([k, v]) => k.startsWith(`L.${i}.`) && v).map(([, v]) => v!);
             if (quantityPrecisionError && !errMsgs.includes(quantityPrecisionError)) errMsgs.push(quantityPrecisionError);
             const qtyShown = useAlt ? derivedQty(l, p) : l.qty;
             const moreCell = hasMore && layout.cols.includes("more") && (() => {
               // "More": location, batch and expiry of the line in one cell; Enter or a click opens the dialog (like the line's terms)
-              const isStock = p?.type === "STOCK", tracked = !!p && (isStock || p.tracksBatch || p.tracksExpiry);
+              const isStock = p?.type === "STOCK", tracked = !!p && (kind === "bill" ? needsMore(l) : isStock || p.tracksBatch || p.tracksExpiry);
               const locCode = l.locationId ? lookups.locations.find((x) => String(x.id) === l.locationId)?.code ?? "" : "";
               const parts = [locCode, l.batchNo.trim(), l.expiryDate].filter(Boolean);
               const badMore = ["more", "lc", "b", "mf", "ex"].some(bad);
@@ -246,7 +247,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
               return (
                 <button type="button" data-field={`L.${i}.more`} disabled={!tracked || (off && !hasBatch(l))} onClick={() => setBatchFor(i)} aria-label={`More details: ${text || "none"}`} title={tracked ? `${text || "Location, batch and expiry"} (Enter)` : "Nothing more for this product"}
                   className={`${cls("more", "")} truncate text-left ${!tracked ? "" : badMore ? "text-rose-700" : text ? "font-medium text-slate-800" : "text-cobalt-700"}`}>
-                  {tracked ? (text || (isStock ? "Add location…" : "Add…")) : ""}
+                  {tracked ? (text || (isStock && (kind !== "bill" || asksLocation(l)) ? "Add location…" : "Add…")) : ""}
                 </button>
               );
             })();
@@ -302,7 +303,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
       </div>
       {batchFor !== null && lines[batchFor] && (() => {
         const l = lines[batchFor], p = products.get(l.productId);
-        return <BatchDialog title={`Line ${batchFor + 1} — more details`} product={p ? `${p.code} — ${p.description}` : ""} isStock={p?.type === "STOCK"} locations={lookups.locations} tracksBatch={!!p?.tracksBatch} tracksExpiry={!!p?.tracksExpiry} value={{ locationId: l.locationId, batchNo: l.batchNo, manufactureDate: l.manufactureDate, expiryDate: l.expiryDate }}
+        return <BatchDialog title={`Line ${batchFor + 1} — more details`} product={p ? `${p.code} — ${p.description}` : ""} isStock={kind === "bill" ? asksLocation(l) : p?.type === "STOCK"} locations={lookups.locations} tracksBatch={!!p?.tracksBatch} tracksExpiry={!!p?.tracksExpiry} value={{ locationId: l.locationId, batchNo: l.batchNo, manufactureDate: l.manufactureDate, expiryDate: l.expiryDate }}
           calendar={calendar} readOnly={readOnly}
           onClose={() => { const i = batchFor; setBatchFor(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-field="L.${i}.more"]`)?.focus()); }}
           onApply={(v) => { const i = batchFor; patch(i, v); setBatchFor(null); requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`[data-field="L.${i}.more"]`); if (el) gridRows.stepFrom(el, 1); }); }} />;

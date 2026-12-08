@@ -121,7 +121,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       if (f.importCostForBillId && !f.purchaseType.startsWith("SERVICE_PURCHASE_")) e.importCostForBillId = "Only a service purchase bill can be linked to a goods bill as a cost.";
       for (const k of IMPORT_FIELDS) if (f.invoiceType === "IMPORT" && k.kind === "date") { const m = dateErr(k.label, f.imp[k.key] ?? ""); if (m) e[`imp.${k.key}`] = m; }
       const live = f.lines.filter((l) => !isBlankLine(l)).length;
-      f.lines.forEach((l, i) => { if (!isBlankLine(l) && !l.locationId && lk.products.find((x) => String(x.id) === l.productId)?.type === "STOCK") e[`L.${i}.more`] = `Line ${i + 1}: choose the location (More).`; });
+      f.lines.forEach((l, i) => { const p = lk.products.find((x) => String(x.id) === l.productId); if (!isBlankLine(l) && !l.locationId && p?.type === "STOCK" && p.defaultLocationId) e[`L.${i}.more`] = `Line ${i + 1}: choose the location (More).`; });
       // location, batch and dates are one "More" cell on a bill line
       for (const [key, message] of Object.entries(validateLines(f.lines, new Map(lk.products.map((x) => [String(x.id), x])), { rate: "required", tracking: true, units: new Map(lk.units.map((unit) => [unit.id, unit])) }))) {
         const more = key.replace(/^(L\.\d+)\.(lc|b|mf|ex)$/, "$1.more");
@@ -155,7 +155,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     const pricedLines = liveLines.flatMap((line, index) => {
       const product = products.get(line.productId);
       const qty = effectiveQty(line, product);
-      const invalidAltUnit = (!!line.altQty && !line.altUnitId) || (!!line.altUnitId && !line.altQty);
+      const invalidAltUnit = !!line.altQty && !line.altUnitId; // a pre-filled unit with no alternate quantity is fine
       const validQty = !!qty && !!parseDec(qty) && parseDec(qty)!.n > 0n;
       const validRate = !!line.rate && !!parseDec(line.rate);
       if (!product || invalidAltUnit || !validQty || !validRate) {
@@ -222,6 +222,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     const prods = new Map(lk!.products.map((x) => [String(x.id), x]));
     const lines: LineRow[] = (b.lines as any[]).map((l) => ({
       ...blankLine({ productId: str(l.productId), qty: trimDec(l.qty), rate: trimDec(l.rate), locationId: str(l.locationId), batchNo: str(l.batchNo), manufactureDate: iso10(l.manufactureDate), expiryDate: iso10(l.expiryDate), purchaseOrderLineId: str(l.purchaseOrderLineId), challanLineId: str(l.challanLineId), link: "From challan" }),
+      altUnitId: str(prods.get(str(l.productId))?.alternateUnits[0]?.unitId),
       unitId: prods.get(str(l.productId))?.baseUnitId ? "" : str(l.unitId),
     }));
     return {
@@ -264,7 +265,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       s.patch(r.fields);
       s.clearError("vendorGLId", "subLedgerId", "lines");
       s.flash(`Filled from challan ${r.number}: check the rates`, "info");
-      window.setTimeout(() => document.querySelector<HTMLElement>('[data-field="docNumber"]:not(:disabled), [data-field="invoiceDate"]')?.focus(), 60);
+      window.setTimeout(() => document.querySelector<HTMLElement>('[data-field="purchaseType"]:not(:disabled)')?.focus(), 60);
     } catch (e) { s.flash((e as Error).message, "err"); }
   };
 

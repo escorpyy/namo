@@ -96,6 +96,7 @@ export const productUnit = pgTable(
 
     code: varchar({ length: 10 }).notNull(), // "PCS", "KG", "BOX"
     name: varchar({ length: 50 }).notNull(),
+    description: varchar({ length: 200 }),
     decimalPlaces: integer().notNull().default(0),
     isActive: boolean().notNull().default(true),
     createdAt: createdAt(),
@@ -229,6 +230,7 @@ export const stockDetail = pgTable(
     valuationMethod: valuationMethodEnum().notNull().default("WEIGHTED_AVERAGE"),
     tracksBatch: boolean().notNull().default(false),
     tracksExpiry: boolean().notNull().default(false),
+    useAlternateUnits: boolean().notNull().default(false),
 
     purchaseRate: money(),
     salesRate: money(),

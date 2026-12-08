@@ -470,8 +470,9 @@ const list: MasterDef[] = [
       { ...num("maxStock", "Max Stock", 3), tab: "Units & Levels", showIf: T("STOCK") },
       { ...num("reorderLevel", "Reorder Level", 3), tab: "Units & Levels", showIf: T("STOCK") },
       { ...num("reorderQty", "Reorder Qty", 3), tab: "Units & Levels", showIf: T("STOCK") },
+      { ...flag("useAlternateUnits", "Use Alternate Units"), tab: "Units & Levels", showIf: T("STOCK"), span: 2 },
       {
-        name: "alternateUnits", label: "Alternate Units", type: "lines", tab: "Units & Levels", showIf: T("STOCK"), span: 2,
+        name: "alternateUnits", hideIf: { field: "useAlternateUnits", in: ["false"] }, label: "Alternate Units", type: "lines", tab: "Units & Levels", showIf: T("STOCK"), span: 2,
         lines: {
           columns: [
             { name: "unitId", label: "Unit", type: "lookup", lookup: "product-units", required: true, width: "1fr", placeholder: "e.g. Box" },
@@ -565,8 +566,8 @@ const list: MasterDef[] = [
   },
   {
     key: "product-units", title: "Unit", singular: "Unit", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 50), { name: "decimalPlaces", label: "Decimal Places", type: "number", required: true, decimals: 0, min: 0, maxValue: 6, default: "0", placeholder: "0 for PCS, 2-3 for KG/LTR" }, active()],
-    columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "decimalPlaces", label: "Dec", width: "40px", kind: "number" }, ON_COL],
+    fields: [code(), text("name", "Unit Name", 50), text("description", "Description", 200, false), { name: "decimalPlaces", label: "Decimal Places", type: "number", required: true, decimals: 0, min: 0, maxValue: 6, default: "0", placeholder: "0 for PCS, 2-3 for KG/LTR" }, active()],
+    columns: [CODE_COL, { name: "name", label: "Unit Name", width: "1fr", kind: "text" }, { name: "description", label: "Description", width: "2fr", kind: "text" }, { name: "decimalPlaces", label: "Dec", width: "40px", kind: "number" }, ON_COL],
     unique: [["code"], ["name"]],
   },
   {
