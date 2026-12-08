@@ -8,13 +8,15 @@ import { nextNumber, type Tx } from "./purchase/common";
 // The settings (create / edit / list) live in numberSeriesAdmin.ts; documents call assignNumber().
 
 /** where each kind of document keeps its number */
-export const DOC_TABLE: Record<DocumentType, { table: "PurchaseOrder" | "PurchaseChallan" | "SalesChallan" | "PurchaseBill" | "SalesInvoice" | "JournalVoucher"; col: "orderNumber" | "challanNumber" | "invoiceNumber" | "voucherNumber" }> = {
+export const DOC_TABLE: Record<DocumentType, { table: "PurchaseOrder" | "PurchaseChallan" | "SalesChallan" | "PurchaseBill" | "SalesInvoice" | "JournalVoucher" | "StockEntry"; col: "orderNumber" | "challanNumber" | "invoiceNumber" | "voucherNumber" | "entryNumber" }> = {
   PURCHASE_ORDER: { table: "PurchaseOrder", col: "orderNumber" },
   PURCHASE_CHALLAN: { table: "PurchaseChallan", col: "challanNumber" },
   SALES_CHALLAN: { table: "SalesChallan", col: "challanNumber" },
   PURCHASE_BILL: { table: "PurchaseBill", col: "invoiceNumber" },
   SALES_INVOICE: { table: "SalesInvoice", col: "invoiceNumber" },
   JOURNAL_VOUCHER: { table: "JournalVoucher", col: "voucherNumber" },
+  STOCK_TRANSFER: { table: "StockEntry", col: "entryNumber" },
+  STOCK_ADJUSTMENT: { table: "StockEntry", col: "entryNumber" },
 };
 
 export type SeriesRecord = typeof S.numberSeries.$inferSelect;

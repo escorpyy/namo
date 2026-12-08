@@ -6,7 +6,7 @@ import type { Tx } from "./purchase/common";
 import type { db } from "../db";
 
 // The stock ledger (see StockMovement). Only STOCK products move stock; services and non-stock items never do.
-export type StockSource = "PURCHASE_CHALLAN" | "PURCHASE_BILL" | "SALES_CHALLAN" | "SALES_INVOICE" | "SALES_RETURN" | "PURCHASE_RETURN";
+export type StockSource = "PURCHASE_CHALLAN" | "PURCHASE_BILL" | "SALES_CHALLAN" | "SALES_INVOICE" | "SALES_RETURN" | "PURCHASE_RETURN" | "STOCK_ENTRY";
 export type StockLine = {
   id: number; productId: number; qty: string | number;
   locationId?: number | null; batchNo?: string | null; expiryDate?: Date | string | null;

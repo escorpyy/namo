@@ -1,0 +1,250 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { DB_READY, uniq } from "./helpers";
+
+describe.skipIf(!DB_READY)("stock entries: transfer and adjustment", () => {
+  let db: any;
+  let svc: typeof import("../server/services/stockEntry");
+  let ledger: typeof import("../server/services/stockLedger");
+  class Rollback extends Error {}
+  const NOW = sql`now()`;
+  const ACTOR = { userId: null };
+  const DATE = "2025-10-14";
+
+  beforeAll(async () => {
+    ({ db } = await import("../server/db"));
+    svc = await import("../server/services/stockEntry");
+    ledger = await import("../server/services/stockLedger");
+  });
+
+  const ins = async (tx: any, table: string, vals: Record<string, unknown>) => {
+    const keys = Object.keys(vals);
+    const q = sql`insert into ${sql.identifier(table)} (${sql.join(keys.map((k) => sql.identifier(k)), sql`, `)}) values (${sql.join(keys.map((k) => sql`${vals[k]}`), sql`, `)}) returning id`;
+    return (await tx.execute(q))[0].id as number;
+  };
+
+  async function world(tx: any) {
+    const tag = uniq();
+    const c = (s: string) => `${s}${tag}`.slice(0, 10);
+    const companyId = await ins(tx, "Company", { code: c("CO"), name: `Stock entry test ${tag}`, updatedAt: NOW });
+    const branchId = await ins(tx, "Branch", { companyId, code: c("BR"), name: `Branch ${tag}`, updatedAt: NOW });
+    await ins(tx, "FiscalYear", { companyId, code: "2082/83", startDate: "2025-07-17", endDate: "2026-07-16", isCurrent: true, updatedAt: NOW });
+    const unitId = await ins(tx, "ProductUnit", { companyId, code: c("PCS"), name: "Pcs", updatedAt: NOW });
+    const pg = await ins(tx, "ProductGroup", { companyId, code: c("PG"), name: "PG", updatedAt: NOW });
+    const psg = await ins(tx, "ProductSubGroup", { code: c("PSG"), name: "PSG", productGroupId: pg, updatedAt: NOW });
+    const stock = async (code: string, extra: Record<string, unknown> = {}) => {
+      const id = await ins(tx, "Product", { companyId, code: c(code), description: code, type: "STOCK", productSubGroupId: psg, updatedAt: NOW });
+      await ins(tx, "StockDetail", { productId: id, baseUnitId: unitId, updatedAt: NOW, ...extra });
+      return id;
+    };
+    const rice = await stock("RICE"), medicine = await stock("MED", { tracksBatch: true, tracksExpiry: true });
+    const accountGroupId = await ins(tx, "AccountGroup", { companyId, code: c("GEXP"), description: "Expense", type: "EXPENSE", updatedAt: NOW });
+    const accountSubGroupId = await ins(tx, "AccountSubGroup", { code: c("SEXP"), description: "Expense sub", accountGroupId, updatedAt: NOW });
+    const glId = await ins(tx, "GeneralLedger", { companyId, code: c("PURCH"), name: "Purchases", accountGroupId, accountSubGroupId, normalBalance: "DEBIT", glType: "OTHER", updatedAt: NOW });
+    const serviceId = await ins(tx, "Product", { companyId, code: c("SERV"), description: "Service", type: "NON_STOCK", productSubGroupId: psg, updatedAt: NOW });
+    await ins(tx, "NonStockDetail", { productId: serviceId, unitId, salesGLId: glId, purchaseGLId: glId, updatedAt: NOW });
+    const store = await ins(tx, "Location", { companyId, code: c("STORE"), name: "Store", updatedAt: NOW });
+    const shop = await ins(tx, "Location", { companyId, code: c("SHOP"), name: "Shop", updatedAt: NOW });
+    const idle = await ins(tx, "Location", { companyId, code: c("IDLE"), name: "Idle", isActive: false, updatedAt: NOW });
+    // 100 rice in the store, 20 of batch B1 of the medicine in the store
+    const open = (productId: number, qty: number, batchNo: string | null, expiry: string | null, line: number) => ins(tx, "StockMovement", {
+      companyId, branchId, productId, locationId: store, batchNo, expiryDate: expiry, movementDate: "2025-07-17", qty, sourceType: "OPENING_STOCK", sourceId: 1, sourceLineId: line,
+    });
+    await open(rice, 100, null, null, 1);
+    await open(medicine, 20, "B1", "2027-01-01", 2);
+    // another company's location, to prove it cannot be used
+    const otherCo = await ins(tx, "Company", { code: c("OC"), name: `Other ${tag}`, updatedAt: NOW });
+    const foreignLocation = await ins(tx, "Location", { companyId: otherCo, code: c("FOR"), name: "Foreign", updatedAt: NOW });
+    return { companyId, branchId, unitId, rice, medicine, serviceId, store, shop, idle, foreignLocation };
+  }
+  type W = Awaited<ReturnType<typeof world>>;
+
+  const run = async (body: (tx: any, w: W) => Promise<void>) => {
+    try {
+      await db.transaction(async (tx: any) => { await body(tx, await world(tx)); throw new Rollback(); });
+    } catch (e) {
+      if (!(e instanceof Rollback)) throw e;
+    }
+  };
+  const on = (tx: any, w: W, productId: number, locationId: number | null, batchNo: string | null = null) =>
+    ledger.stockBalance(tx, { companyId: w.companyId, branchId: w.branchId, productId, locationId: locationId ?? undefined }).then((r) =>
+      Number(r.filter((x) => x.locationId === locationId && x.batchNo === batchNo).reduce((a, x) => a + Number(x.qty), 0)));
+  const transfer = (w: W, over: Record<string, unknown> = {}, qty = 30) => ({
+    companyId: w.companyId, branchId: w.branchId, entryType: "TRANSFER" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store, toLocationId: w.shop,
+    lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
+  });
+  const adjustment = (w: W, over: Record<string, unknown> = {}, qty = 5) => ({
+    companyId: w.companyId, branchId: w.branchId, entryType: "ADJUSTMENT" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store, direction: "DECREASE" as const, reason: "DAMAGED" as const,
+    lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
+  });
+  const fails = async (p: Promise<unknown>, status: number, text: RegExp) => {
+    const e: any = await p.then(() => null, (x) => x);
+    expect(e, "expected the call to be refused").not.toBeNull();
+    expect(e.status ?? e.statusCode).toBe(status);
+    expect(String(e.message)).toMatch(text);
+  };
+
+  it("a draft moves nothing; confirming a transfer takes stock out of one location and puts it in the other; reversing restores both", async () => {
+    await run(async (tx, w) => {
+      const saved = await svc.saveStockEntry(transfer(w), ACTOR, { tx });
+      expect(saved.entryNumber).toBeTruthy();
+      expect(await on(tx, w, w.rice, w.store)).toBe(100);
+      expect(await on(tx, w, w.rice, w.shop)).toBe(0);
+
+      await svc.confirmStockEntry(saved.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(70);
+      expect(await on(tx, w, w.rice, w.shop)).toBe(30);
+      const moves = (await tx.execute(sql`select qty::float as q from "StockMovement" where "sourceType" = 'STOCK_ENTRY' and "sourceId" = ${saved.id} order by q`)) as any[];
+      expect(moves.map((m) => m.q)).toEqual([-30, 30]);
+
+      await svc.reverseStockEntry(saved.id, ACTOR, { reason: "Entered by mistake" }, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(100);
+      expect(await on(tx, w, w.rice, w.shop)).toBe(0);
+      const got = await svc.getStockEntry(saved.id, w.companyId, { tx });
+      expect(got).toMatchObject({ state: "REVERSED", reversalReason: "Entered by mistake" });
+      await fails(svc.reverseStockEntry(saved.id, ACTOR, { reason: "again" }, { tx }), 409, /already reversed/);
+    });
+  });
+
+  it("refuses a transfer the source cannot cover, and a reversal the destination cannot cover", async () => {
+    await run(async (tx, w) => {
+      const big = await svc.saveStockEntry(transfer(w, {}, 150), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(big.id, ACTOR, { tx }), 409, /not enough stock/);
+      expect(await on(tx, w, w.rice, w.store)).toBe(100);
+
+      const ok = await svc.saveStockEntry(transfer(w), ACTOR, { tx });
+      await svc.confirmStockEntry(ok.id, ACTOR, { tx });
+      // the 30 now in the shop are sold on (a plain OUT row), so the transfer can no longer be undone
+      await ins(tx, "StockMovement", { companyId: w.companyId, branchId: w.branchId, productId: w.rice, locationId: w.shop, movementDate: DATE, qty: -20, sourceType: "SALES_INVOICE", sourceId: 1, sourceLineId: 1 });
+      await fails(svc.reverseStockEntry(ok.id, ACTOR, { reason: "wrong" }, { tx }), 409, /Cannot reverse: .*not enough stock/);
+      expect(await svc.getStockEntry(ok.id, w.companyId, { tx })).toMatchObject({ state: "CONFIRMED" });
+    });
+  });
+
+  it("checks the locations of a transfer", async () => {
+    await run(async (tx, w) => {
+      await fails(svc.saveStockEntry(transfer(w, { toLocationId: null }), ACTOR, { tx }), 400, /goods go to/);
+      await fails(svc.saveStockEntry(transfer(w, { toLocationId: w.store }), ACTOR, { tx }), 400, /already in/);
+      await fails(svc.saveStockEntry(transfer(w, { toLocationId: w.idle }), ACTOR, { tx }), 409, /not active/);
+      await fails(svc.saveStockEntry(transfer(w, { toLocationId: w.foreignLocation }), ACTOR, { tx }), 404, /not found in this company/);
+      await fails(svc.saveStockEntry(transfer(w, { direction: "DECREASE" }), ACTOR, { tx }), 400, /no direction or reason/);
+    });
+  });
+
+  it("a transfer may start from stock that has no location", async () => {
+    await run(async (tx, w) => {
+      await ins(tx, "StockMovement", { companyId: w.companyId, branchId: w.branchId, productId: w.rice, locationId: null, movementDate: "2025-07-17", qty: 10, sourceType: "OPENING_STOCK", sourceId: 1, sourceLineId: 9 });
+      const e = await svc.saveStockEntry(transfer(w, { locationId: null, toLocationId: w.shop }, 10), ACTOR, { tx });
+      await svc.confirmStockEntry(e.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, null)).toBe(0);
+      expect(await on(tx, w, w.rice, w.shop)).toBe(10);
+    });
+  });
+
+  it("a decrease takes stock out, an increase puts it in, and each needs a direction and a reason", async () => {
+    await run(async (tx, w) => {
+      const dec = await svc.saveStockEntry(adjustment(w), ACTOR, { tx });
+      await svc.confirmStockEntry(dec.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(95);
+      const inc = await svc.saveStockEntry(adjustment(w, { direction: "INCREASE", reason: "FOUND" }, 3), ACTOR, { tx });
+      await svc.confirmStockEntry(inc.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(98);
+      await svc.reverseStockEntry(dec.id, ACTOR, { reason: "counted again" }, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(103);
+
+      await fails(svc.saveStockEntry(adjustment(w, { direction: null }), ACTOR, { tx }), 400, /increases or decreases/);
+      await fails(svc.saveStockEntry(adjustment(w, { reason: null }), ACTOR, { tx }), 400, /reason/);
+      await fails(svc.saveStockEntry(adjustment(w, { toLocationId: w.shop }), ACTOR, { tx }), 400, /no destination/);
+    });
+  });
+
+  it("refuses a decrease the stock cannot cover, but Entry Control set to Ignore lets it through", async () => {
+    await run(async (tx, w) => {
+      const e = await svc.saveStockEntry(adjustment(w, {}, 130), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(e.id, ACTOR, { tx }), 409, /not enough stock/);
+      await ins(tx, "EntryControl", { companyId: w.companyId, module: "STOCK_ADJUSTMENT", feature: "zeroStock", ruleLevel: "IGNORE", updatedAt: NOW });
+      await svc.confirmStockEntry(e.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(-30);
+    });
+  });
+
+  it("batch and expiry follow the batch: a tracked product asks for them, and the batch moves with the transfer", async () => {
+    await run(async (tx, w) => {
+      const line = (extra: Record<string, unknown>) => [{ productId: w.medicine, qty: 5, unitId: w.unitId, ...extra }];
+      const noBatch = await svc.saveStockEntry(transfer(w, { lines: line({}) }), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(noBatch.id, ACTOR, { tx }), 409, /batch-tracked/);
+      const noExpiry = await svc.saveStockEntry(transfer(w, { lines: line({ batchNo: "B1" }) }), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(noExpiry.id, ACTOR, { tx }), 409, /expires/);
+      const good = await svc.saveStockEntry(transfer(w, { lines: line({ batchNo: "B1", expiryDate: "2027-01-01" }) }), ACTOR, { tx });
+      await svc.confirmStockEntry(good.id, ACTOR, { tx });
+      expect(await on(tx, w, w.medicine, w.store, "B1")).toBe(15);
+      expect(await on(tx, w, w.medicine, w.shop, "B1")).toBe(5);
+      // a batch that is not in the store is not there to move
+      const wrong = await svc.saveStockEntry(transfer(w, { lines: line({ batchNo: "NOPE", expiryDate: "2027-01-01" }) }), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(wrong.id, ACTOR, { tx }), 409, /batch NOPE/);
+    });
+  });
+
+  it("a confirmed entry cannot be edited or deleted; a draft can be edited (type fixed) and deleted", async () => {
+    await run(async (tx, w) => {
+      const e = await svc.saveStockEntry(transfer(w), ACTOR, { tx });
+      const edited = await svc.saveStockEntry({ ...transfer(w, {}, 40), id: e.id }, ACTOR, { tx });
+      expect(edited.entryNumber).toBe(e.entryNumber);
+      expect((await svc.getStockEntry(e.id, w.companyId, { tx })).lines.map((l) => Number(l.qty))).toEqual([40]);
+      await fails(svc.saveStockEntry({ ...adjustment(w), id: e.id }, ACTOR, { tx }), 400, /type of a stock entry cannot be changed/);
+      await svc.confirmStockEntry(e.id, ACTOR, { tx });
+      await fails(svc.saveStockEntry({ ...transfer(w), id: e.id }, ACTOR, { tx }), 409, /cannot be edited/);
+      await fails(svc.deleteStockEntry(e.id, ACTOR, { tx }), 409, /reverse it instead/);
+      await fails(svc.confirmStockEntry(e.id, ACTOR, { tx }), 409, /already confirmed/);
+      const draft = await svc.saveStockEntry(transfer(w), ACTOR, { tx });
+      await svc.deleteStockEntry(draft.id, ACTOR, { tx });
+      await fails(svc.getStockEntry(draft.id, w.companyId, { tx }), 404, /not found/);
+    });
+  });
+
+  it("carries stock items only, and needs lines", async () => {
+    await run(async (tx, w) => {
+      await fails(svc.saveStockEntry(transfer(w, { lines: [{ productId: w.serviceId, qty: 1, unitId: w.unitId }] }), ACTOR, { tx }), 400, /stock items only/);
+      await fails(svc.saveStockEntry(transfer(w, { lines: [] }), ACTOR, { tx }), 400, /at least one line/);
+    });
+  });
+
+  it("a reversal needs a reason and cannot be dated before the entry; only confirmed entries reverse", async () => {
+    await run(async (tx, w) => {
+      const e = await svc.saveStockEntry(adjustment(w), ACTOR, { tx });
+      await fails(svc.reverseStockEntry(e.id, ACTOR, { reason: "x" }, { tx }), 409, /Only a confirmed/);
+      await svc.confirmStockEntry(e.id, ACTOR, { tx });
+      await fails(svc.reverseStockEntry(e.id, ACTOR, { reason: "  " }, { tx }), 400, /reason/);
+      await fails(svc.reverseStockEntry(e.id, ACTOR, { reason: "x", date: "2025-10-01" }, { tx }), 400, /before the entry/);
+      await svc.reverseStockEntry(e.id, ACTOR, { reason: "x", date: "2025-10-20" }, { tx });
+      const last = (await tx.execute(sql`select "movementDate"::text as d from "StockMovement" where "sourceType" = 'STOCK_ENTRY' and "sourceId" = ${e.id} order by id desc limit 1`)) as any[];
+      expect(last[0].d).toBe("2025-10-20");
+    });
+  });
+
+  it("numbers entries per branch and year, and lists by type and state", async () => {
+    await run(async (tx, w) => {
+      const a = await svc.saveStockEntry(transfer(w), ACTOR, { tx });
+      const b = await svc.saveStockEntry(adjustment(w), ACTOR, { tx });
+      expect(a.entryNumber).not.toBe(b.entryNumber);
+      await svc.confirmStockEntry(b.id, ACTOR, { tx });
+      await svc.reverseStockEntry(b.id, ACTOR, { reason: "undo" }, { tx });
+      const list = (f: Record<string, unknown>) => svc.listStockEntries({ companyId: w.companyId, ...f }, { tx });
+      expect((await list({})).map((r) => r.id).sort()).toEqual([a.id, b.id].sort());
+      expect((await list({ entryType: "TRANSFER" })).map((r) => r.id)).toEqual([a.id]);
+      expect((await list({ entryType: "ADJUSTMENT", status: "REVERSED" })).map((r) => r.id)).toEqual([b.id]);
+      expect(await list({ status: "CONFIRMED" })).toEqual([]);
+      expect((await list({ status: "DRAFT" })).map((r) => r.id)).toEqual([a.id]);
+      expect((await list({ search: a.entryNumber }))[0]).toMatchObject({ id: a.id, entryType: "TRANSFER", locationName: "Store", toLocationName: "Shop", lineCount: 1, totalQty: "30.000000" });
+    });
+  });
+
+  it("the database refuses a malformed entry (a transfer to its own location, an adjustment without a reason)", async () => {
+    await run(async (tx, w) => {
+      const head = { companyId: w.companyId, branchId: w.branchId, entryNumber: "X1", entryDate: DATE, fiscalYear: "2082/83", updatedAt: NOW };
+      await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "TRANSFER", locationId: w.store, toLocationId: w.store }))).rejects.toThrow();
+      await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "ADJUSTMENT", locationId: w.store, direction: "DECREASE" }))).rejects.toThrow();
+      await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "TRANSFER", locationId: w.store, toLocationId: w.foreignLocation }))).rejects.toThrow();
+    });
+  });
+});

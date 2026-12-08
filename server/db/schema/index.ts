@@ -16,6 +16,7 @@ export * from "./billSettlement";
 export * from "./advanceApplication";
 export * from "./ledgerReassignJob";
 export * from "./stockMovement";
+export * from "./stockEntry";
 export * from "./importAssessment";
 export * from "./periodLock";
 export * from "./codeRule";

@@ -1,0 +1,98 @@
+import { sql } from "drizzle-orm";
+import { boolean, check, date, index, integer, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { createdAt, money, updatedAt } from "./_helpers";
+import { stockAdjustmentDirectionEnum, stockAdjustmentReasonEnum, stockEntryTypeEnum } from "./enums";
+import { branch, company, user } from "./core";
+import { numberSeries } from "./numberSeries";
+import { location, product, productUnit } from "./products";
+
+// ============================================================
+// STOCK ENTRY
+//
+// One document family for the entries that only change quantities. The books are periodic, so nothing is posted to the ledger;
+// confirming writes StockMovement rows (source STOCK_ENTRY) and the closing value follows from the stock valuation.
+//
+//   TRANSFER    moves goods from one location to another inside the branch: OUT at `locationId`, IN at `toLocationId`.
+//               `locationId` may be empty (stock that was received with no location), `toLocationId` may not.
+//   ADJUSTMENT  corrects the quantity at `locationId`: `direction` DECREASE takes stock out (damage, expiry, wastage, loss, count shortage),
+//               INCREASE puts it in (found goods, count surplus). `reason` says why.
+//
+// draft ──confirm──▶ confirmed (stock has moved; the entry is now immutable) ──reverse──▶ reversed (the opposite rows were written).
+// Not here on purpose: receipts with a cost, issues to a department, consumption and production. They need costing / bills of materials.
+// ============================================================
+
+export const stockEntry = pgTable(
+  "StockEntry",
+  {
+    id: serial().primaryKey(),
+    companyId: integer().notNull().references(() => company.id, { onDelete: "restrict" }),
+    branchId: integer().notNull().references(() => branch.id, { onDelete: "restrict" }),
+
+    entryType: stockEntryTypeEnum().notNull(),
+    entryNumber: varchar({ length: 30 }).notNull(),
+    numberSeriesId: integer().references(() => numberSeries.id, { onDelete: "set null" }),
+    entryDate: date({ mode: "date" }).notNull(),
+    fiscalYear: varchar({ length: 15 }).notNull(),
+
+    locationId: integer().references(() => location.id, { onDelete: "restrict" }),
+    toLocationId: integer().references(() => location.id, { onDelete: "restrict" }),
+    direction: stockAdjustmentDirectionEnum(),
+    reason: stockAdjustmentReasonEnum(),
+
+    remarks: varchar({ length: 1024 }),
+
+    isConfirmed: boolean().notNull().default(false),
+    confirmedAt: timestamp({ precision: 3 }),
+    confirmedBy: integer().references(() => user.id, { onDelete: "set null" }),
+    reversedAt: timestamp({ precision: 3 }),
+    reversedBy: integer().references(() => user.id, { onDelete: "set null" }),
+    reversalReason: varchar({ length: 255 }),
+
+    createdBy: integer().references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("StockEntry_branchId_fiscalYear_entryNumber_key").on(t.branchId, t.fiscalYear, t.entryNumber),
+    index("StockEntry_companyId_idx").on(t.companyId),
+    index("StockEntry_branchId_idx").on(t.branchId),
+    index("StockEntry_fiscalYear_idx").on(t.fiscalYear),
+    index("StockEntry_entryDate_idx").on(t.entryDate),
+    index("StockEntry_locationId_idx").on(t.locationId),
+    index("StockEntry_toLocationId_idx").on(t.toLocationId),
+    check("StockEntry_confirmed_check", sql`NOT ${t.isConfirmed} OR ${t.confirmedAt} IS NOT NULL`),
+    check("StockEntry_reversed_check", sql`${t.reversedAt} IS NULL OR ${t.isConfirmed}`),
+    check("StockEntry_type_check", sql`(${t.entryType} = 'TRANSFER' AND ${t.toLocationId} IS NOT NULL AND ${t.locationId} IS DISTINCT FROM ${t.toLocationId} AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
+      OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)`),
+  ],
+);
+
+export const stockEntryLine = pgTable(
+  "StockEntryLine",
+  {
+    id: serial().primaryKey(),
+    stockEntryId: integer().notNull().references(() => stockEntry.id, { onDelete: "cascade" }),
+
+    lineNumber: integer().notNull(),
+    productId: integer().notNull().references(() => product.id, { onDelete: "restrict" }),
+
+    altQty: money(),
+    altUnitId: integer().references(() => productUnit.id, { onDelete: "restrict" }),
+    qty: money().notNull(),
+    unitId: integer().notNull().references(() => productUnit.id, { onDelete: "restrict" }),
+
+    batchNo: varchar({ length: 50 }),
+    expiryDate: date({ mode: "date" }),
+
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("StockEntryLine_stockEntryId_lineNumber_key").on(t.stockEntryId, t.lineNumber),
+    index("StockEntryLine_productId_idx").on(t.productId),
+    index("StockEntryLine_altUnitId_idx").on(t.altUnitId),
+    index("StockEntryLine_unitId_idx").on(t.unitId),
+    check("StockEntryLine_lineNumber_check", sql`${t.lineNumber} > 0`),
+    check("StockEntryLine_qty_check", sql`${t.qty} > 0`),
+    check("StockEntryLine_alt_pair_check", sql`(${t.altQty} IS NULL) = (${t.altUnitId} IS NULL)`),
+  ],
+);

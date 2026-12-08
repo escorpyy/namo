@@ -21,6 +21,8 @@ export const DOCUMENT_TYPES = [
   { key: "SALES_CHALLAN", label: "Sales Challan", module: "Sales" },
   { key: "SALES_INVOICE", label: "Sales Invoice", module: "Sales" },
   { key: "JOURNAL_VOUCHER", label: "Journal Voucher", module: "Accounting" },
+  { key: "STOCK_TRANSFER", label: "Stock Transfer", module: "Inventory" },
+  { key: "STOCK_ADJUSTMENT", label: "Stock Adjustment", module: "Inventory" },
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number]["key"];
 export const documentType = (key: string) => DOCUMENT_TYPES.find((d) => d.key === key);

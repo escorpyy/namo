@@ -1,0 +1,199 @@
+import { useEffect, useMemo, useRef } from "react";
+import { CheckCheck, RotateCcw } from "lucide-react";
+import { stockEntryApi, type PDoc, type PLookups, type StockEntryType } from "../../api";
+import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
+import { COMMON_HELP, HINTS } from "../../components/purchase/Bits";
+import { DateCell, RemarksTable, SelectInput } from "../../components/purchase/BillTables";
+import { CountStrip, EMPTY_LOOKUPS, EntryButtons, EntryFrame, HField, HeaderSummary, WideHeader, useEntryShell } from "../../components/purchase/EntryShell";
+import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
+import { Dialog, useDialog } from "../../components/Dialog";
+import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
+import { adToBs } from "../../lib/nepaliDate";
+import { LinesGrid, type ColKey } from "../../components/purchase/LinesGrid";
+import { useEntryControl } from "../../lib/useEntryControl";
+import { NumberField } from "../../components/purchase/NumberField";
+import { blankLine, dateErr, defaultDate, isBlankLine, lineFromDoc, lineToPayload, str, validateLines, type LineRow } from "../../lib/purchaseForm";
+import { useDocScreen, type DocApi, type DocConfig, type Errors } from "../purchase/useDocScreen";
+import { toPLookups, type SalesScreenProps } from "../sales/SalesInvoiceScreen";
+
+// Stock Transfer and Stock Adjustment: one screen on the shared entry layout, switched by `type`. Nothing is posted to the ledger;
+// confirming moves the stock, reversing writes the opposite movements.
+export interface StockForm {
+  numberSeriesId: string; docNumber: string; entryDate: string; locationId: string; toLocationId: string; direction: string; reason: string; remarks: string; lines: LineRow[];
+}
+export const STOCK_ENTRY_OPTIONS = [{ value: "DRAFT", label: "Draft" }, { value: "CONFIRMED", label: "Confirmed" }, { value: "REVERSED", label: "Reversed" }];
+export const REASONS: [string, string][] = [
+  ["PHYSICAL_COUNT", "Physical count"], ["DAMAGED", "Damaged"], ["EXPIRED", "Expired"], ["WASTAGE", "Wastage"], ["LOST_OR_STOLEN", "Lost or stolen"], ["FOUND", "Found"], ["OTHER", "Other"],
+];
+export const reasonLabel = (v: string | null | undefined) => REASONS.find(([k]) => k === v)?.[1] ?? "";
+export const TYPE_TEXT: Record<StockEntryType, { title: string; singular: string; docType: "STOCK_TRANSFER" | "STOCK_ADJUSTMENT"; storage: string }> = {
+  TRANSFER: { title: "Stock Transfer", singular: "transfer", docType: "STOCK_TRANSFER", storage: "stock-transfer" },
+  ADJUSTMENT: { title: "Stock Adjustment", singular: "adjustment", docType: "STOCK_ADJUSTMENT", storage: "stock-adjustment" },
+};
+const HELP: [string, string][] = [
+  ...COMMON_HELP.filter(([k]) => k !== "Alt+4"),
+  ["Confirm (button)", "The stock moves now. A confirmed entry is final; correct it by reversing."],
+  ["Reverse (button)", "Writes the opposite stock movements, with a reason and a date in an open period. The entry stays on record."],
+];
+
+export const stockEntryDocApi = (type: StockEntryType, companyId: number, branchId: number, userId: number): DocApi => ({
+  lookups: async () => toPLookups(await stockEntryApi.lookups({ companyId, branchId, entryType: type, userId })),
+  list: (p) => stockEntryApi.list({ ...p, entryType: type }) as any,
+  get: (id, c) => stockEntryApi.get(id, c) as unknown as Promise<PDoc>,
+  create: (b) => stockEntryApi.create({ ...b, entryType: type }) as any,
+  update: (id, c, b) => stockEntryApi.update(id, c, { ...b, entryType: type }) as any,
+  remove: (id, c, u) => stockEntryApi.remove(id, c, u ?? userId),
+  action: (id, c, action, b) => (action === "reverse"
+    ? stockEntryApi.reverse(id, c, userId, String(b.reason ?? ""), b.date ? String(b.date) : undefined)
+    : stockEntryApi.confirm(id, c, userId)) as any,
+});
+
+export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocApi, lookupsOf: () => PLookups | null): DocConfig<StockForm> {
+  const T = TYPE_TEXT[type], isTransfer = type === "TRANSFER";
+  return {
+    kind: "stock-entry", api, title: T.title, singular: T.singular, statusOptions: STOCK_ENTRY_OPTIONS,
+    emptyForm: (lk) => ({
+      numberSeriesId: "", docNumber: "", entryDate: defaultDate(lk.fiscalYears.find((y) => y.code === fyCode)), locationId: "", toLocationId: "",
+      direction: isTransfer ? "" : "DECREASE", reason: isTransfer ? "" : "PHYSICAL_COUNT", remarks: "", lines: [blankLine()],
+    }),
+    toForm: (d: PDoc, lk) => {
+      const prods = new Map(lk.products.map((x) => [String(x.id), x]));
+      return {
+        numberSeriesId: str(d.numberSeriesId), docNumber: str(d.entryNumber), entryDate: str(d.entryDate), locationId: str(d.locationId), toLocationId: str(d.toLocationId),
+        direction: str(d.direction), reason: str(d.reason), remarks: str(d.remarks),
+        lines: d.lines.length ? d.lines.map((l) => lineFromDoc(l, prods.get(str(l.productId)))) : [blankLine()],
+      };
+    },
+    toPayload: (f, doc) => {
+      const prods = new Map(lookupsOf()!.products.map((x) => [String(x.id), x]));
+      return {
+        entryDate: f.entryDate, fiscalYear: fyCode, remarks: f.remarks.trim() || null,
+        locationId: f.locationId ? Number(f.locationId) : null,
+        ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : { direction: f.direction, reason: f.reason }),
+        ...(doc ? { entryNumber: doc.entryNumber, numberSeriesId: doc.numberSeriesId ?? null } : { entryNumber: f.docNumber.trim() || null, numberSeriesId: f.numberSeriesId ? Number(f.numberSeriesId) : null }),
+        // quantity, unit and tracking only: the rate, amount and per-line location of the other documents do not exist here
+        lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
+          const row = lineToPayload(l, prods.get(l.productId), "sales") as Record<string, unknown>;
+          return { productId: row.productId, altQty: row.altQty, altUnitId: row.altUnitId, qty: row.qty, unitId: row.unitId, batchNo: row.batchNo ?? null, expiryDate: row.expiryDate ?? null };
+        }),
+      };
+    },
+    validate: (f, lk) => {
+      const e: Errors = {};
+      e.entryDate = dateErr(`${T.title} date`, f.entryDate, true);
+      if (isTransfer) {
+        if (!f.toLocationId) e.toLocationId = "Choose where the goods go.";
+        else if (f.toLocationId === f.locationId) e.toLocationId = "From and To must be different locations.";
+      } else {
+        if (!f.direction) e.direction = "Choose increase or decrease.";
+        if (!f.reason) e.reason = "Choose the reason.";
+      }
+      const prods = new Map(lk.products.map((x) => [String(x.id), x]));
+      Object.assign(e, validateLines(f.lines, prods, { rate: "optional", tracking: true, units: new Map(lk.units.map((unit) => [unit.id, unit])) }));
+      if (!e.lines && f.lines.some((l) => l.productId && prods.get(l.productId)?.type !== "STOCK")) e.lines = "Only stock items can be moved or adjusted.";
+      return e;
+    },
+    editable: (d) => !d.isConfirmed, deletable: (d) => !d.isConfirmed, label: (d) => d.entryNumber,
+  };
+}
+
+export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<StockForm, PLookups> & { type: StockEntryType }) {
+  const T = TYPE_TEXT[p.type], isTransfer = p.type === "TRANSFER";
+  const dlg = useDialog();
+  const api = useMemo(() => stockEntryDocApi(p.type, p.companyId, p.branchId, p.userId), [p.type, p.companyId, p.branchId, p.userId]);
+  const lkRef = useMemo(() => ({ current: null as ReturnType<typeof useDocScreen>["lookups"] }), []);
+  const cfg = useMemo(() => stockEntryConfig(p.type, p.fyCode, api, () => lkRef.current), [p.type, p.fyCode, api, lkRef]);
+  const restored = useRef(p.hookSnapRef.current);
+  const localDirty = useRef(false);
+  const ec = useEntryControl(p.companyId, T.docType);
+  const s = useDocScreen<StockForm>(cfg, { companyId: p.companyId, branchId: p.branchId, fyCode: p.fyCode, userId: p.userId, calendar: p.calendar }, {
+    setStatus: p.setStatus, dirtyRef: localDirty, externalMessage: p.externalMessage, hints: HINTS,
+    sharedLookups: p.lookups, skipList: true, initialDocId: p.docId, initialForm: p.initialForm, restore: restored.current, snapshotRef: p.hookSnapRef,
+    onNew: () => p.onNew(), onDeleted: () => p.onClose(p.tabId), onListChanged: p.onListChanged,
+  });
+  lkRef.current = s.lookups;
+  useEffect(() => { p.onMeta(p.tabId, { title: s.doc ? String(s.doc.entryNumber) : `New ${T.singular}`, dirty: s.dirty, docId: s.doc?.id ?? p.docId ?? null }); }, [s.doc?.entryNumber, s.doc?.id, s.dirty, p.tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const f = s.form, lk = s.lookups, doc = s.doc, ro = s.readOnly;
+  const products = useMemo(() => new Map((lk?.products ?? []).map((x) => [String(x.id), x])), [lk]);
+  const stockLookups = useMemo(() => (lk ? { ...lk, products: lk.products.filter((x) => x.type === "STOCK") } : lk), [lk]);
+
+  const state: string = doc?.state ?? "DRAFT";
+  const reverse = async () => {
+    if (!doc) return;
+    const reason = await dlg.prompt(<>Reason for reversing <b className="font-mono">{doc.entryNumber}</b>. The stock goes back to where it was; the entry stays on record.</>, { title: `Reverse ${T.singular}`, label: "Reason", required: true, confirmLabel: "Continue" });
+    if (!reason) return;
+    const date = await dlg.prompt("Date of the reversal (AD, YYYY-MM-DD). It must fall in an open period.", { title: "Reversal date", label: "Date", required: true, confirmLabel: "Continue", defaultValue: defaultDate(lk?.fiscalYears.find((y) => y.code === doc.fiscalYear)) });
+    if (!date) return;
+    const bad = dateErr("Reversal date", date, true);
+    if (bad) { void dlg.warning(bad, { title: "Reversal date" }); return; }
+    s.run({ action: "reverse", payload: { reason, date }, title: `Reverse ${T.singular}?`, body: <>Reverse <b className="font-mono">{doc.entryNumber}</b> on {date}? The opposite stock movements are written.</>, button: "Reverse", danger: true, done: (d) => `Reversed ${d.entryNumber}` });
+  };
+  const actions = doc && (
+    <>
+      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={() => s.run({ action: "confirm", title: `Confirm ${T.singular}?`, body: <>Confirm <b className="font-mono">{doc.entryNumber}</b>? The stock moves now and the entry can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.entryNumber}` })}><CheckCheck size={14} /> Confirm</button>}
+      {state === "CONFIRMED" && <button data-nav className="btn" onClick={() => void reverse()}><RotateCcw size={14} /> Reverse</button>}
+    </>
+  );
+
+  const shell = useEntryShell({ storageKey: T.storage, docId: doc?.id, errors: s.errors, partyField: "locationId" });
+  const productInfo = useProductInfo(p.companyId, p.branchId, f?.lines[shell.focusLine]?.productId ?? "");
+  if (!f || !lk || !stockLookups) return <section data-purchase-document className="grid min-h-0 flex-1 place-items-center text-slate-500">Loading…</section>;
+  const headerDone = Object.entries(cfg.validate(f, lk)).every(([key, message]) => !message || /^L\./.test(key) || key === "lines");
+  const fmtDate = (v: string) => (v ? (p.calendar === "BS" ? adToBs(v) ?? v : v) : "—");
+  const qtyTotal = f.lines.filter((l) => !isBlankLine(l)).reduce((a, l) => a + (Number(l.qty) || 0), 0);
+  const locs = lk.locations.filter((l) => l.isActive || String(l.id) === f.locationId || String(l.id) === f.toLocationId);
+  const locName = (id: string) => lk.locations.find((l) => String(l.id) === id)?.name;
+  const locSelect = (name: string, label: string, value: string, key: "locationId" | "toLocationId", none: string) => (
+    <SelectInput name={name} label={label} value={value} disabled={ro} onChange={(v) => { s.patch({ [key]: v } as Partial<StockForm>); s.clearError("locationId", "toLocationId"); }}>
+      <option value="">{none}</option>
+      {locs.map((l) => <option key={l.id} value={String(l.id)}>{l.code} · {l.name}</option>)}
+    </SelectInput>
+  );
+  const summaryItems = isTransfer
+    ? [`${locName(f.locationId) ?? "No location"} → ${locName(f.toLocationId) ?? "…"}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)]
+    : [`${f.direction === "INCREASE" ? "Increase" : "Decrease"} · ${reasonLabel(f.reason)}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)];
+  return (
+    <>
+      <EntryFrame shell={shell} partyLabel="Location" partyName={locName(f.locationId)}
+        notice={state !== "DRAFT" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+          {state === "REVERSED" ? `This ${T.singular} was reversed${doc?.reversalReason ? `: ${doc.reversalReason}` : ""}.` : `A confirmed ${T.singular} is final: the stock has moved. To correct it, reverse it and enter a new one.`}</p>}
+        onFormKeyDown={(e) => shell.formKeyDown(e, { headerDone, ro })}
+        summary={<HeaderSummary shell={shell} items={summaryItems} />}
+        header={<WideHeader>
+          <HField label={`${T.title} No`} span={2}><NumberField bare label={`${T.title} No`} documentType={T.docType} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.entryNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></HField>
+          <HField label="Date" span={2} required error={s.err("entryDate")}><DateCell name="entryDate" label="Date" value={f.entryDate} onChange={(v) => { s.patch({ entryDate: v }); s.clearError("entryDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("entryDate")} /></HField>
+          {isTransfer ? <>
+            <HField label="From location" span={3}>{locSelect("locationId", "From location", f.locationId, "locationId", "No location (stock without one)")}</HField>
+            <HField label="To location" span={3} required error={s.err("toLocationId")}>{locSelect("toLocationId", "To location", f.toLocationId, "toLocationId", "Choose location")}</HField>
+          </> : <>
+            <HField label="Location" span={3}>{locSelect("locationId", "Location", f.locationId, "locationId", "No location (stock without one)")}</HField>
+            <HField label="Adjustment" span={2} required error={s.err("direction")}>
+              <SelectInput name="direction" label="Adjustment" value={f.direction} disabled={ro} onChange={(v) => { s.patch({ direction: v }); s.clearError("direction"); }}>
+                <option value="DECREASE">Decrease (stock goes out)</option><option value="INCREASE">Increase (stock comes in)</option>
+              </SelectInput>
+            </HField>
+            <HField label="Reason" span={2} required error={s.err("reason")}>
+              <SelectInput name="reason" label="Reason" value={f.reason} disabled={ro} onChange={(v) => { s.patch({ reason: v }); s.clearError("reason"); }}>
+                {REASONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </SelectInput>
+            </HField>
+          </>}
+        </WideHeader>}
+        lines={<LinesGrid fill kind="challan" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={["r", "amt", "lc", "more", "terms", "net", "link"] as ColKey[]} />}
+        below={<div className="shrink-0">
+          {ec("remarks").show && <RemarksTable required={ec("remarks").mandatory} value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} />}
+        </div>}
+        partyPanel={<div className="space-y-0.5 px-2 py-1.5 text-[12px] text-slate-600">
+          {isTransfer
+            ? <><div className="flex justify-between"><span>From</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div><div className="flex justify-between"><span>To</span><span className="font-semibold text-ink">{locName(f.toLocationId) ?? "—"}</span></div></>
+            : <><div className="flex justify-between"><span>Location</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div><div className="flex justify-between"><span>Reason</span><span>{reasonLabel(f.reason)}</span></div></>}
+        </div>}
+        stockPanel={<ProductInfoPanel lookups={lk} productId={f.lines[shell.focusLine]?.productId ?? ""} info={productInfo} calendar={p.calendar} currentRate="" />}
+        ledger={<p className="px-3 py-2 text-[12px] text-slate-500">Stock entries do not touch the ledger.</p>}
+        footerMain={<CountStrip items={[["Lines", f.lines.filter((l) => !isBlankLine(l)).length], ["Total qty", qtyTotal], ["Status", state === "DRAFT" ? "Draft" : state === "REVERSED" ? "Reversed" : "Confirmed"]]} />}
+        footerButtons={<EntryButtons s={s} doc={doc} ro={ro} canEdit={!!doc && cfg.editable(doc)} canDelete={!!doc && cfg.deletable(doc)} onNew={() => p.onNew()} onClose={p.onClose} tabId={p.tabId} actions={actions} />} />
+      {s.dialog && <Dialog spec={s.dialog} onClose={() => s.setDialog(null)} />}
+      {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}
+    </>
+  );
+}

@@ -568,6 +568,24 @@ export const salesChallanApi = {
   invoiceSeed: (companyId: number, challanId: number) => req<SalesChallanInvoiceSeed>(`/api/sales/invoices/from-challan/${challanId}?companyId=${companyId}`),
 };
 
+export type StockEntryType = "TRANSFER" | "ADJUSTMENT";
+export interface StockEntryRow {
+  id: number; entryType: StockEntryType; entryNumber: string; entryDate: string; fiscalYear: string; locationId: number | null; toLocationId: number | null;
+  direction: "INCREASE" | "DECREASE" | null; reason: string | null; isConfirmed: boolean; reversedAt: string | null; locationName: string | null; toLocationName: string | null;
+  lineCount: number; totalQty: string; status: "DRAFT" | "CONFIRMED" | "REVERSED";
+}
+export const stockEntryApi = {
+  lookups: (p: { companyId: number; branchId: number; entryType: StockEntryType; userId?: number }) => req<SalesLookups>(`/api/stock-entries/lookups?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number; entryType: StockEntryType; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
+    req<StockEntryRow[]>(`/api/stock-entries?${qstr(p)}`).then((rows) => ({ total: rows.length, rows })),
+  get: (id: number, companyId: number) => req<Record<string, any>>(`/api/stock-entries/${id}?companyId=${companyId}`),
+  create: (body: Record<string, unknown>) => req<{ result: Record<string, any>; document: Record<string, any> }>("/api/stock-entries", { method: "POST", body: JSON.stringify(body) }),
+  update: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, any>; document: Record<string, any> }>(`/api/stock-entries/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
+  remove: (id: number, companyId: number, userId?: number) => req<{ result: { id: number } }>(`/api/stock-entries/${id}?${qstr({ companyId, userId })}`, { method: "DELETE" }),
+  confirm: (id: number, companyId: number, userId?: number) => req<{ result: Record<string, any>; document: Record<string, any> }>(`/api/stock-entries/${id}/confirm?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId }) }),
+  reverse: (id: number, companyId: number, userId: number | undefined, reason: string, date?: string) => req<{ result: Record<string, any>; document: Record<string, any> }>(`/api/stock-entries/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
+};
+
 export interface StockValuationRow {
   productId: number; code: string; description: string; unit: string; method: "FIFO" | "WEIGHTED_AVERAGE" | "STANDARD_COST";
   qty: string; rate: string; value: string; missingCost: boolean; negative: boolean;

@@ -69,7 +69,12 @@ export const productTypeEnum = pgEnum("ProductType", [
 ]);
 
 // Which document a stock movement comes from. Purchase documents write IN rows, sales documents (later) write OUT rows.
-export const stockSourceTypeEnum = pgEnum("StockSourceType", ["PURCHASE_CHALLAN", "PURCHASE_BILL", "SALES_CHALLAN", "SALES_INVOICE", "OPENING_STOCK", "SALES_RETURN", "PURCHASE_RETURN"]);
+export const stockSourceTypeEnum = pgEnum("StockSourceType", ["PURCHASE_CHALLAN", "PURCHASE_BILL", "SALES_CHALLAN", "SALES_INVOICE", "OPENING_STOCK", "SALES_RETURN", "PURCHASE_RETURN", "STOCK_ENTRY"]);
+
+// Stock entries: documents that only move or correct quantities (no ledger posting, the books are periodic).
+export const stockEntryTypeEnum = pgEnum("StockEntryType", ["TRANSFER", "ADJUSTMENT"]);
+export const stockAdjustmentDirectionEnum = pgEnum("StockAdjustmentDirection", ["INCREASE", "DECREASE"]);
+export const stockAdjustmentReasonEnum = pgEnum("StockAdjustmentReason", ["PHYSICAL_COUNT", "DAMAGED", "EXPIRED", "WASTAGE", "LOST_OR_STOLEN", "FOUND", "OTHER"]);
 
 export const valuationMethodEnum = pgEnum("ValuationMethod", [
   "FIFO",

@@ -35,7 +35,7 @@ const purchaseDocApi = (kind: PurchaseKind): DocApi => ({
 });
 
 export interface DocConfig<F extends object> {
-  kind: PurchaseKind | "journal" | "sales-invoice";
+  kind: PurchaseKind | "journal" | "sales-invoice" | "stock-entry";
   api?: DocApi;
   title: string;
   singular: string;

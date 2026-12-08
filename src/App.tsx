@@ -31,6 +31,7 @@ import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
 import SalesChallanWorkspace from "./screens/sales/SalesChallanWorkspace";
+import StockEntryWorkspace from "./screens/inventory/StockEntryWorkspace";
 import { PurchaseReturnWorkspace, SalesReturnWorkspace } from "./screens/returns/ReturnsScreen";
 import FinancialNoteWorkspace from "./screens/notes/FinancialNoteWorkspace";
 import PurchaseBillWorkspace from "./screens/purchase/PurchaseBillWorkspace";
@@ -355,6 +356,12 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
             onCreateInvoice={(id) => { setSalesFromChallan({ id, n: Date.now() }); dirtyRef.current = false; setScreen("sales-invoices"); }}
+          />
+        ) : screen === "stock-transfer" || screen === "stock-adjustment" ? (
+          <StockEntryWorkspace
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} type={screen === "stock-transfer" ? "TRANSFER" : "ADJUSTMENT"} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
           />
         ) : screen === "sales-invoices" ? (
           <SalesInvoiceWorkspace

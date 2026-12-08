@@ -19,7 +19,7 @@ export type EntryFeature = {
 export type EntryValues = { show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel };
 export const ENTRY_DEFAULTS: EntryValues = { show: true, edit: true, mandatory: false, rule: "WARN" };
 
-export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN";
+export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT";
 export type EntryModule = { key: EntryModuleKey; label: string; features: EntryFeature[] };
 
 export const ENTRY_MODULES: EntryModule[] = [
@@ -109,6 +109,21 @@ ENTRY_MODULES.push({
     { key: "reason", label: "Reason", hint: "A return without an invoice always asks for a reason.", group: "Header", controls: ["show", "mandatory"] },
     { key: "creditNoteNo", label: "Customer's debit note no", group: "Header", controls: ["show", "mandatory"] },
     { key: "returnAfterPayment", label: "Returning goods the invoice's receipts already cover", hint: "The return is more than what is still outstanding on the invoice, so the customer is owed a refund. Checked when the return is made.", group: "Rules", controls: ["rule"], defaults: { rule: "WARN" } },
+  ],
+});
+
+// Stock entries only move or correct quantities. The one rule is what happens when the source does not hold what the entry takes out.
+ENTRY_MODULES.push({
+  key: "STOCK_TRANSFER", label: "Stock Transfer",
+  features: [
+    { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
+    { key: "zeroStock", label: "Transferring stock that is not on hand", hint: "Checked when the transfer is confirmed, and when it is reversed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
+  ],
+}, {
+  key: "STOCK_ADJUSTMENT", label: "Stock Adjustment",
+  features: [
+    { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
+    { key: "zeroStock", label: "Writing off stock that is not on hand", hint: "Checked when a decrease is confirmed, and when an increase is reversed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
   ],
 });
 
