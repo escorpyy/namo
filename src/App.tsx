@@ -154,7 +154,14 @@ export default function App() {
       </div>
     );
   }
-  if (!ctx) return <div className="h-full grid place-items-center text-slate-500">Loading…</div>;
+  if (!ctx) return (
+    <div className="h-full grid place-items-center text-slate-500">
+      <div className="flex flex-col items-center gap-3">
+        <img src="/images/trishul-icon.webp" alt="" className="h-14 w-auto opacity-90" />
+        <span>Loading…</span>
+      </div>
+    </div>
+  );
 
   const co = ctx.companies.find((c) => c.id === companyId)!;
   // Unsaved grid / form data is lost by switching screen, company, branch or year, so each of those asks first.
@@ -220,7 +227,7 @@ export default function App() {
         onToggleSidebar={toggleSidebar} onCompany={changeCompany} onBranch={(id) => guarded(() => setBranchId(id))()} onFy={(id) => guarded(() => setFyId(id))()}
         onCalendar={(c) => { setCalendar(c); localStorage.setItem("cal", c); }}
       />
-      <div className="flex-1 min-h-0 flex">
+      <div className="app-body flex-1 min-h-0 flex">
         <Sidebar collapsed={collapsed} active={screen} onToggle={toggleSidebar} onNavigate={navigate} onNotify={(text) => { setNote({ text, n: Date.now() }); void dlg.info(text, { title: "Not available yet" }); }} />
         {/* key: screen ya company badalne par list reload + form reset */}
         {screen === "set-shortcuts" ? (

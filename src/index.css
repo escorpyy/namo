@@ -50,6 +50,16 @@
   .ledger .font-mono { @apply font-ledger-mono; letter-spacing: 0; }
   .ledger ::selection { background: #cbd9ff; }
 
+  /* Workspace background: the Kailash photo behind every screen, under a light paper veil so tables and forms stay readable.
+     Only the workspace area carries it; the header, sidebar and status bar keep their own solid colours. */
+  .app-body {
+    background:
+      linear-gradient(rgba(250, 248, 243, 0.55), rgba(250, 248, 243, 0.55)),
+      url("/images/shiva-kailash-background.webp") center / cover no-repeat;
+  }
+  /* Ledger screens paint their own canvas colour; make it translucent so the photo shows through between the white cards. */
+  .app-body > .ledger { background-color: rgba(238, 241, 246, 0.72); }
+
   /* Statement Designer — a paper-and-inspector surface inspired by the reference app,
      scoped so the rest of Namo keeps its ERP visual language. */
   .statement-designer { --sd-bg: #eceff3; --sd-panel: #f6f8fa; --sd-paper: #fff; --sd-ink: #18212b; --sd-muted: #647180; --sd-line: #d3dae2; --sd-accent: #0a6c8b; background: var(--sd-bg); color: var(--sd-ink); font-family: "IBM Plex Sans", Inter, system-ui, sans-serif; }

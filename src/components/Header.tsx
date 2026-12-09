@@ -39,7 +39,10 @@ export function Header(p: Props) {
       <button onClick={p.onToggleSidebar} className="p-1.5 hover:bg-navy-light rounded-sm" aria-label="Toggle sidebar (Ctrl+B)" title="Toggle sidebar (Ctrl+B)">
         <Menu size={18} />
       </button>
-      <span className="text-[18px] font-bold tracking-tight">NamoErp</span>
+      <span className="flex items-center gap-2 text-[18px] font-bold tracking-tight">
+        <img src="/images/trishul-icon.webp" alt="" className="h-7 w-auto drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]" />
+        NamoErp
+      </span>
       <div className="flex-1" />
       <Sel label="Company" icon={<Building2 size={14} />} value={p.companyId} onChange={p.onCompany}>
         {p.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
