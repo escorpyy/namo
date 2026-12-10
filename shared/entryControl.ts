@@ -19,7 +19,7 @@ export type EntryFeature = {
 export type EntryValues = { show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel };
 export const ENTRY_DEFAULTS: EntryValues = { show: true, edit: true, mandatory: false, rule: "WARN" };
 
-export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT";
+export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT" | "STOCK_ISSUE" | "STOCK_CONSUMPTION";
 export type EntryModule = { key: EntryModuleKey; label: string; features: EntryFeature[] };
 
 export const ENTRY_MODULES: EntryModule[] = [
@@ -124,6 +124,18 @@ ENTRY_MODULES.push({
   features: [
     { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
     { key: "zeroStock", label: "Writing off stock that is not on hand", hint: "Checked when a decrease is confirmed, and when an increase is reversed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
+  ],
+}, {
+  key: "STOCK_ISSUE", label: "Stock Issue",
+  features: [
+    { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
+    { key: "zeroStock", label: "Issuing stock that is not on hand", hint: "Checked when the issue is confirmed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
+  ],
+}, {
+  key: "STOCK_CONSUMPTION", label: "Stock Consumption",
+  features: [
+    { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
+    { key: "zeroStock", label: "Consuming stock that is not on hand", hint: "Checked when the consumption is confirmed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
   ],
 });
 

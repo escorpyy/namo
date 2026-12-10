@@ -568,10 +568,10 @@ export const salesChallanApi = {
   invoiceSeed: (companyId: number, challanId: number) => req<SalesChallanInvoiceSeed>(`/api/sales/invoices/from-challan/${challanId}?companyId=${companyId}`),
 };
 
-export type StockEntryType = "TRANSFER" | "ADJUSTMENT";
+export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION";
 export interface StockEntryRow {
   id: number; entryType: StockEntryType; entryNumber: string; entryDate: string; fiscalYear: string; locationId: number | null; toLocationId: number | null;
-  direction: "INCREASE" | "DECREASE" | null; reason: string | null; isConfirmed: boolean; reversedAt: string | null; locationName: string | null; toLocationName: string | null;
+  direction: "INCREASE" | "DECREASE" | null; reason: string | null; issuedTo: string | null; isConfirmed: boolean; reversedAt: string | null; locationName: string | null; toLocationName: string | null;
   lineCount: number; totalQty: string; status: "DRAFT" | "CONFIRMED" | "REVERSED";
 }
 export const stockEntryApi = {

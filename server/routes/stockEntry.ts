@@ -12,16 +12,16 @@ import { whole, optWhole, q, companyOf, idOf, lockOverrideOf, acknowledgedOf, ac
 // One family for Transfer and Adjustment; the type is part of the document and cannot be changed once saved.
 export const stockEntryRouter = Router();
 const MAX_LINES = 500;
-const TYPES = ["TRANSFER", "ADJUSTMENT"] as const;
+const TYPES = SE.STOCK_ENTRY_TYPES;
 const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
 const HEAD = {
   entryType: [...TYPES], entryNumber: "str", numberSeriesId: "int", entryDate: "date", fiscalYear: "str", locationId: "int", toLocationId: "int",
-  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], remarks: "str",
+  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", remarks: "str",
 } as const satisfies Record<string, Kind>;
 
 const typeOf = (v: string | undefined): SE.StockEntryType | undefined => {
   if (v === undefined || v === "") return undefined;
-  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER or ADJUSTMENT.", "entryType");
+  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE or CONSUMPTION.", "entryType");
   return v as SE.StockEntryType;
 };
 const input = (body: any, base: { companyId: number; branchId: number; id?: number }) =>

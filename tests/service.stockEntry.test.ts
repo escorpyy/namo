@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { DB_READY, uniq } from "./helpers";
 
-describe.skipIf(!DB_READY)("stock entries: transfer and adjustment", () => {
+describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue and consumption", () => {
   let db: any;
   let svc: typeof import("../server/services/stockEntry");
   let ledger: typeof import("../server/services/stockLedger");
@@ -76,6 +76,10 @@ describe.skipIf(!DB_READY)("stock entries: transfer and adjustment", () => {
   const adjustment = (w: W, over: Record<string, unknown> = {}, qty = 5) => ({
     companyId: w.companyId, branchId: w.branchId, entryType: "ADJUSTMENT" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store, direction: "DECREASE" as const, reason: "DAMAGED" as const,
     lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
+  });
+  const outgoing = (w: W, type: "ISSUE" | "CONSUMPTION", over: Record<string, unknown> = {}, qty = 10) => ({
+    companyId: w.companyId, branchId: w.branchId, entryType: type, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store,
+    ...(type === "ISSUE" ? { issuedTo: "Kitchen" } : {}), lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
   });
   const fails = async (p: Promise<unknown>, status: number, text: RegExp) => {
     const e: any = await p.then(() => null, (x) => x);
@@ -239,12 +243,56 @@ describe.skipIf(!DB_READY)("stock entries: transfer and adjustment", () => {
     });
   });
 
+  it("an issue hands goods to someone and a consumption uses them up: both take stock out at confirm, and reversing puts it back", async () => {
+    await run(async (tx, w) => {
+      const issue = await svc.saveStockEntry(outgoing(w, "ISSUE"), ACTOR, { tx });
+      const use = await svc.saveStockEntry(outgoing(w, "CONSUMPTION", {}, 4), ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(100); // drafts move nothing
+      await svc.confirmStockEntry(issue.id, ACTOR, { tx });
+      await svc.confirmStockEntry(use.id, ACTOR, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(86);
+      const got = await svc.getStockEntry(issue.id, w.companyId, { tx });
+      expect(got).toMatchObject({ entryType: "ISSUE", issuedTo: "Kitchen", state: "CONFIRMED", direction: null, reason: null, toLocationId: null });
+      await svc.reverseStockEntry(issue.id, ACTOR, { reason: "issued by mistake" }, { tx });
+      expect(await on(tx, w, w.rice, w.store)).toBe(96);
+      expect(use.entryNumber).not.toBe(issue.entryNumber);
+    });
+  });
+
+  it("an issue must say who it is for, a consumption need not; neither takes a destination, direction or reason", async () => {
+    await run(async (tx, w) => {
+      await fails(svc.saveStockEntry(outgoing(w, "ISSUE", { issuedTo: "  " }), ACTOR, { tx }), 400, /who the goods are issued to/);
+      await fails(svc.saveStockEntry(outgoing(w, "ISSUE", { toLocationId: w.shop }), ACTOR, { tx }), 400, /no destination/);
+      await fails(svc.saveStockEntry(outgoing(w, "CONSUMPTION", { direction: "DECREASE" }), ACTOR, { tx }), 400, /no direction or reason/);
+      const plain = await svc.saveStockEntry(outgoing(w, "CONSUMPTION"), ACTOR, { tx });
+      expect((await svc.getStockEntry(plain.id, w.companyId, { tx })).issuedTo).toBeNull();
+      // a transfer and an adjustment ignore a recipient that was sent along
+      const t = await svc.saveStockEntry(transfer(w, { issuedTo: "Someone" }), ACTOR, { tx });
+      expect((await svc.getStockEntry(t.id, w.companyId, { tx })).issuedTo).toBeNull();
+    });
+  });
+
+  it("an issue or consumption the stock cannot cover is refused; each type is listed on its own and numbered from its own series", async () => {
+    await run(async (tx, w) => {
+      const big = await svc.saveStockEntry(outgoing(w, "ISSUE", {}, 500), ACTOR, { tx });
+      await fails(svc.confirmStockEntry(big.id, ACTOR, { tx }), 409, /on hand|enough|stock/i);
+      expect(await on(tx, w, w.rice, w.store)).toBe(100);
+      await svc.saveStockEntry(outgoing(w, "CONSUMPTION"), ACTOR, { tx });
+      expect((await svc.listStockEntries({ companyId: w.companyId, entryType: "ISSUE" }, { tx })).map((r) => r.entryType)).toEqual(["ISSUE"]);
+      expect((await svc.listStockEntries({ companyId: w.companyId, entryType: "CONSUMPTION" }, { tx })).map((r) => r.entryType)).toEqual(["CONSUMPTION"]);
+      expect((await svc.listStockEntries({ companyId: w.companyId, search: "kitchen" }, { tx })).map((r) => r.entryType)).toEqual(["ISSUE"]);
+      expect(svc.entryDocType("ISSUE")).toBe("STOCK_ISSUE"); expect(svc.entryDocType("CONSUMPTION")).toBe("STOCK_CONSUMPTION");
+    });
+  });
+
   it("the database refuses a malformed entry (a transfer to its own location, an adjustment without a reason)", async () => {
     await run(async (tx, w) => {
       const head = { companyId: w.companyId, branchId: w.branchId, entryNumber: "X1", entryDate: DATE, fiscalYear: "2082/83", updatedAt: NOW };
       await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "TRANSFER", locationId: w.store, toLocationId: w.store }))).rejects.toThrow();
       await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "ADJUSTMENT", locationId: w.store, direction: "DECREASE" }))).rejects.toThrow();
       await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "TRANSFER", locationId: w.store, toLocationId: w.foreignLocation }))).rejects.toThrow();
+      await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "ISSUE", locationId: w.store, direction: "DECREASE" }))).rejects.toThrow();
+      await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "CONSUMPTION", locationId: w.store, toLocationId: w.shop }))).rejects.toThrow();
     });
   });
 });

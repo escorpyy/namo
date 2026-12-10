@@ -14,11 +14,13 @@ import { location, product, productUnit } from "./products";
 //
 //   TRANSFER    moves goods from one location to another inside the branch: OUT at `locationId`, IN at `toLocationId`.
 //               `locationId` may be empty (stock that was received with no location), `toLocationId` may not.
+//   ISSUE       hands goods out of `locationId` to a person, department or job named in `issuedTo` (required).
+//   CONSUMPTION uses goods up inside the business, out of `locationId`; `issuedTo` says for what (optional).
 //   ADJUSTMENT  corrects the quantity at `locationId`: `direction` DECREASE takes stock out (damage, expiry, wastage, loss, count shortage),
 //               INCREASE puts it in (found goods, count surplus). `reason` says why.
 //
 // draft ──confirm──▶ confirmed (stock has moved; the entry is now immutable) ──reverse──▶ reversed (the opposite rows were written).
-// Not here on purpose: receipts with a cost, issues to a department, consumption and production. They need costing / bills of materials.
+// Not here on purpose: receipts with a cost and production. They need costing / bills of materials.
 // ============================================================
 
 export const stockEntry = pgTable(
@@ -39,6 +41,7 @@ export const stockEntry = pgTable(
     direction: stockAdjustmentDirectionEnum(),
     reason: stockAdjustmentReasonEnum(),
 
+    issuedTo: varchar({ length: 100 }),
     remarks: varchar({ length: 1024 }),
 
     isConfirmed: boolean().notNull().default(false),
@@ -63,7 +66,8 @@ export const stockEntry = pgTable(
     check("StockEntry_confirmed_check", sql`NOT ${t.isConfirmed} OR ${t.confirmedAt} IS NOT NULL`),
     check("StockEntry_reversed_check", sql`${t.reversedAt} IS NULL OR ${t.isConfirmed}`),
     check("StockEntry_type_check", sql`(${t.entryType} = 'TRANSFER' AND ${t.toLocationId} IS NOT NULL AND ${t.locationId} IS DISTINCT FROM ${t.toLocationId} AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
-      OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)`),
+      OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)
+      OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)`),
   ],
 );
 

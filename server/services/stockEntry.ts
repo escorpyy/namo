@@ -9,26 +9,29 @@ import { assertStockCovers, recordMovements } from "./stockLedger";
 import { entryControlsOf, ruleOutcome } from "./entryControl";
 import { guardPeriod, type LockOverride } from "./periodLock";
 
-// STOCK ENTRY: Transfer (location to location) and Adjustment (quantity corrected up or down with a reason). See schema/stockEntry.ts.
+// STOCK ENTRY: Transfer (location to location), Adjustment (quantity corrected up or down with a reason), Issue (goods handed out to someone) and Consumption (goods used up). See schema/stockEntry.ts.
 //   draft ──confirm──▶ confirmed (stock has moved; immutable) ──reverse──▶ reversed (the opposite movements were written)
 // Nothing is posted to the ledger: the books are periodic and the closing stock value comes from the stock valuation.
 
-export type StockEntryType = "TRANSFER" | "ADJUSTMENT";
+export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION";
+export const STOCK_ENTRY_TYPES: readonly StockEntryType[] = ["TRANSFER", "ADJUSTMENT", "ISSUE", "CONSUMPTION"];
 export const ADJUSTMENT_REASONS = ["PHYSICAL_COUNT", "DAMAGED", "EXPIRED", "WASTAGE", "LOST_OR_STOLEN", "FOUND", "OTHER"] as const;
 export type AdjustmentReason = (typeof ADJUSTMENT_REASONS)[number];
 export type StockEntryLineInput = Pick<LineInput, "productId" | "altQty" | "altUnitId" | "qty" | "unitId"> & { batchNo?: string | null; expiryDate?: string | Date | null };
 export type StockEntryInput = {
   id?: number; companyId: number; branchId: number; entryType: StockEntryType; entryNumber?: string | null; numberSeriesId?: number | null;
   entryDate: string | Date; fiscalYear?: string; locationId?: number | null; toLocationId?: number | null;
-  direction?: "INCREASE" | "DECREASE" | null; reason?: AdjustmentReason | null; remarks?: string | null;
+  direction?: "INCREASE" | "DECREASE" | null; reason?: AdjustmentReason | null; issuedTo?: string | null; remarks?: string | null;
   lines: StockEntryLineInput[];
 };
 export type StockEntryOpts = Opts & { lockOverride?: LockOverride };
 
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const like = (s: string) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
-export const entryDocType = (t: StockEntryType) => (t === "TRANSFER" ? "STOCK_TRANSFER" : "STOCK_ADJUSTMENT") as "STOCK_TRANSFER" | "STOCK_ADJUSTMENT";
-const word = (t: StockEntryType) => (t === "TRANSFER" ? "transfer" : "adjustment");
+const DOC_TYPE = { TRANSFER: "STOCK_TRANSFER", ADJUSTMENT: "STOCK_ADJUSTMENT", ISSUE: "STOCK_ISSUE", CONSUMPTION: "STOCK_CONSUMPTION" } as const;
+export const entryDocType = (t: StockEntryType) => DOC_TYPE[t];
+const WORD = { TRANSFER: "transfer", ADJUSTMENT: "adjustment", ISSUE: "issue", CONSUMPTION: "consumption" } as const;
+const word = (t: StockEntryType) => WORD[t];
 const stateOf = (e: { isConfirmed: boolean; reversedAt: Date | null }) => (e.reversedAt ? "REVERSED" : e.isConfirmed ? "CONFIRMED" : "DRAFT");
 
 async function lockEntry(tx: Tx, id: number) {
@@ -48,7 +51,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
   return inActorTx(actor, opts.tx, async (tx) => {
     const entryDate = parseDate(input.entryDate, "entryDate");
     const type = input.entryType;
-    if (type !== "TRANSFER" && type !== "ADJUSTMENT") throw new HttpError(400, "entryType must be TRANSFER or ADJUSTMENT.", "entryType");
+    if (!STOCK_ENTRY_TYPES.includes(type)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE or CONSUMPTION.", "entryType");
     if (!input.lines?.length) throw new HttpError(400, `A stock ${word(type)} needs at least one line.`, "lines");
     let existing: Awaited<ReturnType<typeof lockEntry>> | null = null;
     if (input.id) {
@@ -65,6 +68,10 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       if (!toLocationId) throw new HttpError(400, "Choose the location the goods go to.", "toLocationId");
       if (locationId === toLocationId) throw new HttpError(400, "The goods cannot be moved to the location they are already in.", "toLocationId");
       if (input.direction || input.reason) throw new HttpError(400, "A transfer has no direction or reason.", "direction");
+    } else if (type === "ISSUE" || type === "CONSUMPTION") {
+      if (toLocationId) throw new HttpError(400, `A stock ${word(type)} has no destination location.`, "toLocationId");
+      if (input.direction || input.reason) throw new HttpError(400, `A stock ${word(type)} has no direction or reason.`, "direction");
+      if (type === "ISSUE" && !input.issuedTo?.trim()) throw new HttpError(400, "Say who the goods are issued to (a person, department or job).", "issuedTo");
     } else {
       if (toLocationId) throw new HttpError(400, "An adjustment has no destination location.", "toLocationId");
       if (input.direction !== "INCREASE" && input.direction !== "DECREASE") throw new HttpError(400, "Say whether the adjustment increases or decreases stock.", "direction");
@@ -83,6 +90,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
     const header = {
       companyId: input.companyId, branchId: input.branchId, entryType: type, entryNumber: numbered.number, numberSeriesId: numbered.seriesId, entryDate, fiscalYear: fy.code,
       locationId, toLocationId, direction: type === "ADJUSTMENT" ? input.direction! : null, reason: type === "ADJUSTMENT" ? input.reason! : null,
+      issuedTo: type === "ISSUE" || type === "CONSUMPTION" ? input.issuedTo?.trim() || null : null,
       remarks: input.remarks?.trim() || null, updatedAt: new Date(),
     };
     let id: number;
@@ -111,6 +119,7 @@ type LineRowDb = typeof S.stockEntryLine.$inferSelect;
 function legs(e: EntryRow, lines: LineRowDb[]) {
   const asLine = (l: LineRowDb, locationId: number | null) => ({ id: l.id, lineNumber: l.lineNumber, productId: l.productId, qty: l.qty, locationId, batchNo: l.batchNo, expiryDate: l.expiryDate });
   if (e.entryType === "TRANSFER") return { out: lines.map((l) => asLine(l, e.locationId)), in: lines.map((l) => asLine(l, e.toLocationId)) };
+  if (e.entryType !== "ADJUSTMENT") return { out: lines.map((l) => asLine(l, e.locationId)), in: [] }; // issue and consumption: goods leave the location
   return e.direction === "INCREASE" ? { out: [], in: lines.map((l) => asLine(l, e.locationId)) } : { out: lines.map((l) => asLine(l, e.locationId)), in: [] };
 }
 
@@ -134,7 +143,7 @@ export function confirmStockEntry(id: number, actor: Actor, opts: StockEntryOpts
     await checkTracking(tx, lines);
     const g = legs(e, lines);
     if (g.out.length) {
-      const rule = (await entryControlsOf(tx, e.companyId))[e.entryType === "TRANSFER" ? "STOCK_TRANSFER" : "STOCK_ADJUSTMENT"].zeroStock.rule;
+      const rule = (await entryControlsOf(tx, e.companyId))[entryDocType(e.entryType)].zeroStock.rule;
       await assertStockCovers(tx, { companyId: e.companyId, branchId: e.branchId }, lines.map((l) => ({ ...l, locationId: e.locationId })), (message) => ruleOutcome(rule, opts.acknowledge, message, "lines"));
     }
     await tx.update(S.stockEntry).set({ isConfirmed: true, confirmedAt: new Date(), confirmedBy: actor.userId, updatedAt: new Date() }).where(eq(S.stockEntry.id, id));
@@ -162,7 +171,7 @@ export function reverseStockEntry(id: number, actor: Actor, o: { date?: string |
     const g = legs(e, lines);
     // what the entry put in comes out again, and the other way round
     if (g.in.length) {
-      const rule = (await entryControlsOf(tx, e.companyId))[e.entryType === "TRANSFER" ? "STOCK_TRANSFER" : "STOCK_ADJUSTMENT"].zeroStock.rule;
+      const rule = (await entryControlsOf(tx, e.companyId))[entryDocType(e.entryType)].zeroStock.rule;
       await assertStockCovers(tx, { companyId: e.companyId, branchId: e.branchId }, g.in, (message) => ruleOutcome(rule, opts.acknowledge, `Cannot reverse: ${message}`, "lines"));
     }
     await tx.update(S.stockEntry).set({ reversedAt: new Date(), reversedBy: actor.userId, reversalReason: reason, updatedAt: new Date() }).where(eq(S.stockEntry.id, id));
@@ -193,10 +202,10 @@ export function listStockEntries(f: StockEntryFilter, opts: Opts = {}) {
     if (f.status === "DRAFT") w.push(eq(E.isConfirmed, false));
     if (f.status === "CONFIRMED") w.push(and(eq(E.isConfirmed, true), sql`${E.reversedAt} is null`)!);
     if (f.status === "REVERSED") w.push(sql`${E.reversedAt} is not null`);
-    if (f.search?.trim()) w.push(or(ilike(E.entryNumber, like(f.search.trim())), ilike(E.remarks, like(f.search.trim())))!);
+    if (f.search?.trim()) w.push(or(ilike(E.entryNumber, like(f.search.trim())), ilike(E.remarks, like(f.search.trim())), ilike(E.issuedTo, like(f.search.trim())))!);
     const rows = await tx.select({
       id: E.id, entryType: E.entryType, entryNumber: E.entryNumber, entryDate: E.entryDate, fiscalYear: E.fiscalYear, locationId: E.locationId, toLocationId: E.toLocationId,
-      direction: E.direction, reason: E.reason, isConfirmed: E.isConfirmed, reversedAt: E.reversedAt,
+      direction: E.direction, reason: E.reason, issuedTo: E.issuedTo, isConfirmed: E.isConfirmed, reversedAt: E.reversedAt,
       locationName: sql<string | null>`(select l.name from "Location" l where l.id = ${E.locationId})`,
       toLocationName: sql<string | null>`(select l.name from "Location" l where l.id = ${E.toLocationId})`,
       lineCount: sql<number>`(select count(*)::int from "StockEntryLine" l where l."stockEntryId" = "StockEntry"."id")`,

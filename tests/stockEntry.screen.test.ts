@@ -21,6 +21,7 @@ const lookups = {
 const api = {} as any;
 const cfgOf = (type: "TRANSFER" | "ADJUSTMENT") => stockEntryConfig(type, "2082/83", api, () => lookups);
 const line = (over: Record<string, string>) => ({ ...blankLine(), ...over });
+const cfgAny = (type: "ISSUE" | "CONSUMPTION") => stockEntryConfig(type, "2082/83", api, () => lookups);
 const filled = (over: Partial<StockForm>): StockForm => ({ ...cfgOf("TRANSFER").emptyForm(lookups), entryDate: "2026-01-10", ...over });
 
 describe("stock entry screens", () => {
@@ -87,5 +88,19 @@ describe("stock entry screens", () => {
   it("names every reason the server accepts", () => {
     expect(REASONS.map(([k]) => k).sort()).toEqual(["DAMAGED", "EXPIRED", "FOUND", "LOST_OR_STOLEN", "OTHER", "PHYSICAL_COUNT", "WASTAGE"]);
     expect(reasonLabel("LOST_OR_STOLEN")).toBe("Lost or stolen"); expect(reasonLabel(null)).toBe("");
+  });
+
+  it("an issue asks who it is for; a consumption does not; neither sends a destination, direction or reason", () => {
+    const lines = [line({ productId: "10", qty: "3" })];
+    const issue = cfgAny("ISSUE"), use = cfgAny("CONSUMPTION");
+    expect(issue.emptyForm(lookups)).toMatchObject({ direction: "", reason: "", issuedTo: "" });
+    expect(issue.validate({ ...issue.emptyForm(lookups), entryDate: "2026-01-10", lines }, lookups).issuedTo).toMatch(/who the goods are issued to/);
+    expect(Object.values(issue.validate({ ...issue.emptyForm(lookups), entryDate: "2026-01-10", issuedTo: "Kitchen", lines }, lookups)).filter(Boolean)).toEqual([]);
+    expect(Object.values(use.validate({ ...use.emptyForm(lookups), entryDate: "2026-01-10", lines }, lookups)).filter(Boolean)).toEqual([]);
+    const body = issue.toPayload({ ...issue.emptyForm(lookups), entryDate: "2026-01-10", locationId: "1", issuedTo: " Kitchen ", lines }, undefined) as any;
+    expect(body).toMatchObject({ locationId: 1, issuedTo: "Kitchen" });
+    for (const k of ["toLocationId", "direction", "reason"]) expect(k in body).toBe(false);
+    expect(TYPE_TEXT.ISSUE.docType).toBe("STOCK_ISSUE"); expect(TYPE_TEXT.CONSUMPTION.docType).toBe("STOCK_CONSUMPTION");
+    expect(issue.toForm({ id: 1, entryNumber: "SI-1", entryDate: "2026-01-10", locationId: 1, issuedTo: "Kitchen", lines: [] } as unknown as PDoc, lookups).issuedTo).toBe("Kitchen");
   });
 });

@@ -357,9 +357,9 @@ export default function App() {
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
             onCreateInvoice={(id) => { setSalesFromChallan({ id, n: Date.now() }); dirtyRef.current = false; setScreen("sales-invoices"); }}
           />
-        ) : screen === "stock-transfer" || screen === "stock-adjustment" ? (
+        ) : screen === "stock-transfer" || screen === "stock-adjustment" || screen === "stock-issue" || screen === "stock-consumption" ? (
           <StockEntryWorkspace
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} type={screen === "stock-transfer" ? "TRANSFER" : "ADJUSTMENT"} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} type={screen === "stock-transfer" ? "TRANSFER" : screen === "stock-adjustment" ? "ADJUSTMENT" : screen === "stock-issue" ? "ISSUE" : "CONSUMPTION"} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
           />
