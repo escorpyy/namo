@@ -52,12 +52,13 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
     const open = (productId: number, qty: number, batchNo: string | null, expiry: string | null, line: number) => ins(tx, "StockMovement", {
       companyId, branchId, productId, locationId: store, batchNo, expiryDate: expiry, movementDate: "2025-07-17", qty, sourceType: "OPENING_STOCK", sourceId: 1, sourceLineId: line,
     });
-    await open(rice, 100, null, null, 1);
-    await open(medicine, 20, "B1", "2027-01-01", 2);
+    await open(rice, 100, null, null, 900001); // line ids no real opening balance has, so these carry no cost
+    await open(medicine, 20, "B1", "2027-01-01", 900002);
     // another company's location, to prove it cannot be used
     const otherCo = await ins(tx, "Company", { code: c("OC"), name: `Other ${tag}`, updatedAt: NOW });
     const foreignLocation = await ins(tx, "Location", { companyId: otherCo, code: c("FOR"), name: "Foreign", updatedAt: NOW });
-    return { companyId, branchId, unitId, rice, medicine, serviceId, store, shop, idle, foreignLocation };
+    const otherGl = await ins(tx, "GeneralLedger", { companyId: otherCo, code: c("OGL"), name: "Other ledger", accountGroupId: await ins(tx, "AccountGroup", { companyId: otherCo, code: c("OG"), description: "Expense", type: "EXPENSE", updatedAt: NOW }), normalBalance: "DEBIT", glType: "OTHER", updatedAt: NOW });
+    return { companyId, branchId, unitId, rice, medicine, serviceId, store, shop, idle, foreignLocation, glId, otherGl };
   }
   type W = Awaited<ReturnType<typeof world>>;
 
@@ -87,10 +88,19 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
     companyId: w.companyId, branchId: w.branchId, entryType: "ISSUE_RETURN" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store, issueEntryId: issueId,
     lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
   });
-  const made = (w: W, over: Record<string, unknown> = {}, qty = 10, rate: number | null = 12) => ({
-    companyId: w.companyId, branchId: w.branchId, entryType: "FINISHED_GOODS" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.shop,
-    lines: [{ productId: w.rice, qty, unitId: w.unitId, ...(rate === null ? {} : { rate }) }], ...over,
+  const made = (w: W, issueId: number | null, over: Record<string, unknown> = {}, qty = 5) => ({
+    companyId: w.companyId, branchId: w.branchId, entryType: "FINISHED_GOODS" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.shop, issueEntryId: issueId,
+    lines: [{ productId: w.rice, qty, unitId: w.unitId }], ...over,
   });
+  // 100 rice in the store that cost 5 each (an opening balance with a rate), replacing the cost-less stock the world starts with
+  const rice5 = async (tx: any, w: W) => {
+    await tx.execute(sql`DELETE FROM "StockMovement" WHERE "productId" = ${w.rice}`);
+    const [fy] = await tx.execute(sql`select id from "FiscalYear" where "companyId" = ${w.companyId}`);
+    const [sd] = await tx.execute(sql`select id from "StockDetail" where "productId" = ${w.rice}`);
+    const ob = await ins(tx, "StockOpeningBalance", { branchId: w.branchId, fiscalYearId: fy.id, stockDetailId: sd.id, quantity: 100, rate: 5, value: 500, updatedAt: NOW });
+    await ins(tx, "StockMovement", { companyId: w.companyId, branchId: w.branchId, productId: w.rice, locationId: w.store, movementDate: "2025-07-17", qty: 100, sourceType: "OPENING_STOCK", sourceId: 1, sourceLineId: ob });
+  };
+  const issued = async (tx: any, w: W, qty = 10) => { const i = await svc.saveStockEntry(outgoing(w, "ISSUE", {}, qty), ACTOR, { tx }); await svc.confirmStockEntry(i.id, ACTOR, { tx }); return i; };
   const fails = async (p: Promise<unknown>, status: number, text: RegExp) => {
     const e: any = await p.then(() => null, (x) => x);
     expect(e, "expected the call to be refused").not.toBeNull();
@@ -334,38 +344,108 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
       await svc.confirmStockEntry(use.id, ACTOR, { tx });
       await fails(svc.saveStockEntry(giveBack(w, use.id), ACTOR, { tx }), 404, /Issue not found/); // a consumption cannot be returned
       await fails(svc.saveStockEntry(giveBack(w, issue.id, { lines: [{ productId: w.medicine, qty: 1, unitId: w.unitId, batchNo: "B1", expiryDate: "2027-01-01" }] }), ACTOR, { tx }), 409, /was not on the issue/);
-      await fails(svc.saveStockEntry(made(w, { issueEntryId: issue.id }), ACTOR, { tx }), 400, /not linked to an issue/);
     });
   });
 
-  it("a finished goods receipt brings made goods into stock at their unit cost; the valuation uses that cost", async () => {
+  it("an issue keeps the cost each material was taken at; a material with no cost on record keeps none", async () => {
     await run(async (tx, w) => {
-      // start from a product with no stock history, so the value is only what the receipt brought
-      await tx.execute(sql`DELETE FROM "StockMovement" WHERE "productId" = ${w.rice}`);
-      await fails(svc.saveStockEntry(made(w, {}, 10, null), ACTOR, { tx }), 400, /what one unit cost to make/);
-      await fails(svc.saveStockEntry(made(w, {}, 10, 0), ACTOR, { tx }), 400, /what one unit cost to make/);
-      const fg = await svc.saveStockEntry(made(w), ACTOR, { tx });
+      await rice5(tx, w);
+      const i = await svc.saveStockEntry(outgoing(w, "ISSUE", { lines: [
+        { productId: w.rice, qty: 10, unitId: w.unitId }, { productId: w.medicine, qty: 2, unitId: w.unitId, batchNo: "B1", expiryDate: "2027-01-01" }] }), ACTOR, { tx });
+      expect((await svc.getStockEntry(i.id, w.companyId, { tx })).lines.map((l: any) => l.consumedRate)).toEqual([null, null]); // nothing is costed before confirm
+      await svc.confirmStockEntry(i.id, ACTOR, { tx });
+      const got = await svc.getStockEntry(i.id, w.companyId, { tx });
+      expect(got.lines.map((l: any) => [l.consumedRate, l.unitCost])).toEqual([["5.000000", null], [null, null]]); // the rate is kept, but an issue is never a receipt
+    });
+  });
+
+  it("a finished goods receipt costs the goods: issued materials at their cost plus the factory costs, spread over what was received", async () => {
+    await run(async (tx, w) => {
+      await rice5(tx, w);
+      const iss = await issued(tx, w, 10); // 10 rice at 5 = 50
+      const fg = await svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, amount: 100, remarks: "labour" }, { generalLedgerId: w.glId, amount: 50 }] }, 5), ACTOR, { tx });
+      const draft = await svc.getStockEntry(fg.id, w.companyId, { tx });
+      expect(draft.costing).toMatchObject({ materials: "50.00", factory: "150.00", total: "200.00", unitCost: "40.000000", problem: null });
+      expect(draft.costs.map((c: any) => [c.amount, c.name])).toEqual([["100.00", "Purchases"], ["50.00", "Purchases"]]);
+      expect(draft.lines[0].unitCost).toBeNull(); // the cost is fixed at confirm
       expect(await on(tx, w, w.rice, w.shop)).toBe(0);
       await svc.confirmStockEntry(fg.id, ACTOR, { tx });
-      expect(await on(tx, w, w.rice, w.shop)).toBe(10);
-      const got = await svc.getStockEntry(fg.id, w.companyId, { tx });
-      expect(got.lines[0].unitCost).toBe("12.000000");
-      // 10 made at 12: the stock is worth 120
-      const v = await valuation.stockValuation(tx, { companyId: w.companyId, branchId: w.branchId });
-      expect(v.rows.find((r) => r.productId === w.rice)).toMatchObject({ qty: "10.000000", value: "120.00", missingCost: false });
-      // reversing takes the goods out again and the cost with them
+      expect(await on(tx, w, w.rice, w.shop)).toBe(5);
+      expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).lines[0].unitCost).toBe("40.000000");
+      // 100 bought at 5 plus 5 made at 40: 105 receipts worth 700, 95 on hand
+      const v = (await valuation.stockValuation(tx, { companyId: w.companyId, branchId: w.branchId })).rows.find((r) => r.productId === w.rice)!;
+      expect(v.qty).toBe("95.000000");
+      expect(Number(v.value)).toBeCloseTo((700 / 105) * 95, 1);
+      // reversing takes the goods out again and frees the issue
       await svc.reverseStockEntry(fg.id, ACTOR, { reason: "keyed twice" }, { tx });
       expect(await on(tx, w, w.rice, w.shop)).toBe(0);
-      const v2 = await valuation.stockValuation(tx, { companyId: w.companyId, branchId: w.branchId });
-      expect(v2.rows.find((r) => r.productId === w.rice)).toBeUndefined(); // nothing left on hand, nothing to value
+      const again = await svc.saveStockEntry(made(w, iss.id), ACTOR, { tx });
+      expect(again.id).not.toBe(fg.id);
+    });
+  });
+
+  it("goods already returned are not part of the materials", async () => {
+    await run(async (tx, w) => {
+      await rice5(tx, w);
+      const iss = await issued(tx, w, 10);
+      const back = await svc.saveStockEntry(giveBack(w, iss.id, {}, 4), ACTOR, { tx });
+      await svc.confirmStockEntry(back.id, ACTOR, { tx });
+      const fg = await svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, amount: 20 }] }, 5), ACTOR, { tx });
+      // 6 rice kept at 5 = 30, plus 20 of factory cost, over 5 units
+      expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).costing).toMatchObject({ materials: "30.00", total: "50.00", unitCost: "10.000000" });
+      await svc.confirmStockEntry(fg.id, ACTOR, { tx });
+      expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).lines[0].unitCost).toBe("10.000000");
+    });
+  });
+
+  it("one issue feeds one receipt; the issue and its returns are locked while the receipt stands", async () => {
+    await run(async (tx, w) => {
+      await rice5(tx, w);
+      const iss = await issued(tx, w, 10);
+      await fails(svc.saveStockEntry(made(w, null), ACTOR, { tx }), 400, /Choose the issue/);
+      await fails(svc.saveStockEntry(made(w, 999999), ACTOR, { tx }), 404, /Issue not found/);
+      const draftIssue = await svc.saveStockEntry(outgoing(w, "ISSUE"), ACTOR, { tx });
+      await fails(svc.saveStockEntry(made(w, draftIssue.id), ACTOR, { tx }), 409, /not confirmed yet/);
+      const fg = await svc.saveStockEntry(made(w, iss.id), ACTOR, { tx });
+      await fails(svc.saveStockEntry(made(w, iss.id), ACTOR, { tx }), 409, /one issue feeds one receipt/);
+      expect((await svc.listIssuesForReceipt(w.companyId, w.branchId, null, { tx })).some((i) => i.id === iss.id)).toBe(false);
+      expect((await svc.listIssuesForReceipt(w.companyId, w.branchId, fg.id, { tx })).find((i) => i.id === iss.id)).toMatchObject({ materials: "50.00", unknownCost: false });
+      await svc.confirmStockEntry(fg.id, ACTOR, { tx });
+      expect((await svc.listOpenIssues(w.companyId, w.branchId, { tx })).some((i) => i.id === iss.id)).toBe(false); // nothing left to return
+      await fails(svc.saveStockEntry(giveBack(w, iss.id), ACTOR, { tx }), 409, /used up by finished goods receipt/);
+      await fails(svc.reverseStockEntry(iss.id, ACTOR, { reason: "wrong" }, { tx }), 409, /reverse the receipt first/);
+      await svc.reverseStockEntry(fg.id, ACTOR, { reason: "wrong" }, { tx });
+      await svc.reverseStockEntry(iss.id, ACTOR, { reason: "wrong" }, { tx }); // free again
+    });
+  });
+
+  it("refuses a receipt whose cost cannot be worked out, and bad factory costs", async () => {
+    await run(async (tx, w) => {
+      // the medicine has no cost on record: its issue carries no cost, so with no factory cost either there is nothing to put on the goods
+      const med = await svc.saveStockEntry(outgoing(w, "ISSUE", { lines: [{ productId: w.medicine, qty: 2, unitId: w.unitId, batchNo: "B1", expiryDate: "2027-01-01" }] }), ACTOR, { tx });
+      await svc.confirmStockEntry(med.id, ACTOR, { tx });
+      const fg = await svc.saveStockEntry(made(w, med.id), ACTOR, { tx });
+      expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).costing?.problem).toMatch(/no cost on record/);
+      await fails(svc.confirmStockEntry(fg.id, ACTOR, { tx }), 409, /no cost on record/);
+      await rice5(tx, w);
+      const iss = await issued(tx, w, 10);
+      await fails(svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.otherGl, amount: 5 }] }), ACTOR, { tx }), 404, /ledger not found/);
+      await fails(svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, amount: 0 }] }), ACTOR, { tx }), 400, /more than zero/);
+      await fails(svc.saveStockEntry(outgoing(w, "ISSUE", { costs: [{ generalLedgerId: w.glId, amount: 5 }] }), ACTOR, { tx }), 400, /Only a finished goods receipt/);
+      // editing a draft replaces its costs
+      const ok = await svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, amount: 5 }] }), ACTOR, { tx });
+      await svc.saveStockEntry(made(w, iss.id, { id: ok.id, costs: [{ generalLedgerId: w.glId, amount: 7 }, { generalLedgerId: w.glId, amount: 8 }] }), ACTOR, { tx });
+      expect((await svc.getStockEntry(ok.id, w.companyId, { tx })).costs.map((c: any) => c.amount)).toEqual(["7.00", "8.00"]);
     });
   });
 
   it("a finished goods receipt that was moved on cannot be reversed when the stock is gone", async () => {
     await run(async (tx, w) => {
-      const fg = await svc.saveStockEntry(made(w), ACTOR, { tx });
+      await rice5(tx, w);
+      const iss = await issued(tx, w, 10);
+      const fg = await svc.saveStockEntry(made(w, iss.id), ACTOR, { tx });
       await svc.confirmStockEntry(fg.id, ACTOR, { tx });
-      const use = await svc.saveStockEntry(outgoing(w, "CONSUMPTION", { locationId: w.shop }, 8), ACTOR, { tx });
+      const use = await svc.saveStockEntry(outgoing(w, "CONSUMPTION", { locationId: w.shop }, 5), ACTOR, { tx });
       await svc.confirmStockEntry(use.id, ACTOR, { tx });
       await fails(svc.reverseStockEntry(fg.id, ACTOR, { reason: "wrong" }, { tx }), 409, /Cannot reverse/);
     });

@@ -5,6 +5,7 @@ import { stockAdjustmentDirectionEnum, stockAdjustmentReasonEnum, stockEntryType
 import { branch, company, user } from "./core";
 import { numberSeries } from "./numberSeries";
 import { location, product, productUnit } from "./products";
+import { generalLedger } from "./accounting";
 
 // ============================================================
 // STOCK ENTRY
@@ -17,12 +18,14 @@ import { location, product, productUnit } from "./products";
 //   ISSUE       hands goods out of `locationId` to a person, department or job named in `issuedTo` (required).
 //   CONSUMPTION uses goods up inside the business, out of `locationId`; `issuedTo` says for what (optional).
 //   ISSUE_RETURN puts back into `locationId` goods an earlier confirmed ISSUE (`issueEntryId`) handed out; never more than was issued and not yet returned.
-//   FINISHED_GOODS receives made goods into `locationId`; each line carries its `unitCost`, which becomes the receipt cost in the valuation.
+//   FINISHED_GOODS receives made goods into `locationId` out of one confirmed ISSUE (`issueEntryId`, one receipt per issue). Its cost is worked out at confirm:
+//               materials (issued less returned, at the rate each ISSUE line was taken at: `consumedRate`) + the factory costs (StockEntryCost: ledger + amount),
+//               spread over the received quantity; the result is written to each line's `unitCost`, which is the receipt cost the valuation uses.
 //   ADJUSTMENT  corrects the quantity at `locationId`: `direction` DECREASE takes stock out (damage, expiry, wastage, loss, count shortage),
 //               INCREASE puts it in (found goods, count surplus). `reason` says why.
 //
 // draft ──confirm──▶ confirmed (stock has moved; the entry is now immutable) ──reverse──▶ reversed (the opposite rows were written).
-// Not here on purpose: receipts with a cost and production. They need costing / bills of materials.
+// Not here on purpose: bills of materials, by-products.
 // ============================================================
 
 export const stockEntry = pgTable(
@@ -71,9 +74,10 @@ export const stockEntry = pgTable(
     check("StockEntry_reversed_check", sql`${t.reversedAt} IS NULL OR ${t.isConfirmed}`),
     check("StockEntry_type_check", sql`(${t.entryType} = 'TRANSFER' AND ${t.toLocationId} IS NOT NULL AND ${t.locationId} IS DISTINCT FROM ${t.toLocationId} AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
       OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)
-      OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
-      OR (${t.entryType} = 'ISSUE_RETURN' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)`),
-    check("StockEntry_issue_link_check", sql`${t.issueEntryId} IS NULL OR ${t.entryType} = 'ISSUE_RETURN'`),
+      OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
+      OR (${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)`),
+    check("StockEntry_issue_link_check", sql`${t.issueEntryId} IS NULL OR ${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS')`),
+    uniqueIndex("StockEntry_one_receipt_per_issue_key").on(t.issueEntryId).where(sql`${t.entryType} = 'FINISHED_GOODS' AND ${t.reversedAt} IS NULL`),
   ],
 );
 
@@ -93,8 +97,10 @@ export const stockEntryLine = pgTable(
 
     batchNo: varchar({ length: 50 }),
     expiryDate: date({ mode: "date" }),
-    // Finished goods only: what one unit of the stock unit cost to make. It is the receipt cost the valuation uses.
+    // Finished goods only, written at confirm: what one unit of the stock unit cost to make. It is the receipt cost the valuation uses.
     unitCost: money(),
+    // Issue only, written at confirm: the cost of one unit of the stock unit the goods were taken at (null when no cost was on record). Not `unitCost`: that marks a receipt.
+    consumedRate: money(),
 
     createdAt: createdAt(),
   },
@@ -106,6 +112,27 @@ export const stockEntryLine = pgTable(
     check("StockEntryLine_lineNumber_check", sql`${t.lineNumber} > 0`),
     check("StockEntryLine_qty_check", sql`${t.qty} > 0`),
     check("StockEntryLine_unitCost_check", sql`${t.unitCost} IS NULL OR ${t.unitCost} >= 0`),
+    check("StockEntryLine_consumedRate_check", sql`${t.consumedRate} IS NULL OR ${t.consumedRate} >= 0`),
     check("StockEntryLine_alt_pair_check", sql`(${t.altQty} IS NULL) = (${t.altUnitId} IS NULL)`),
+  ],
+);
+
+// Finished goods receipt only: what it cost to make besides the materials (labour, power, rent of the plant...). One row per charge, against the ledger it belongs to.
+export const stockEntryCost = pgTable(
+  "StockEntryCost",
+  {
+    id: serial().primaryKey(),
+    stockEntryId: integer().notNull().references(() => stockEntry.id, { onDelete: "cascade" }),
+    lineNumber: integer().notNull(),
+    generalLedgerId: integer().notNull().references(() => generalLedger.id, { onDelete: "restrict" }),
+    amount: money().notNull(),
+    remarks: varchar({ length: 255 }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("StockEntryCost_stockEntryId_lineNumber_key").on(t.stockEntryId, t.lineNumber),
+    index("StockEntryCost_generalLedgerId_idx").on(t.generalLedgerId),
+    check("StockEntryCost_lineNumber_check", sql`${t.lineNumber} > 0`),
+    check("StockEntryCost_amount_check", sql`${t.amount} > 0`),
   ],
 );

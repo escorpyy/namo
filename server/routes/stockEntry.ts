@@ -13,7 +13,8 @@ import { whole, optWhole, q, companyOf, idOf, lockOverrideOf, acknowledgedOf, ac
 export const stockEntryRouter = Router();
 const MAX_LINES = 500;
 const TYPES = SE.STOCK_ENTRY_TYPES;
-const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", rate: "num", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
+const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
+const COST = { generalLedgerId: "int", amount: "num", remarks: "str" } as const satisfies Record<string, Kind>;
 const HEAD = {
   entryType: [...TYPES], entryNumber: "str", numberSeriesId: "int", entryDate: "date", fiscalYear: "str", locationId: "int", toLocationId: "int",
   direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", issueEntryId: "int", remarks: "str",
@@ -25,7 +26,7 @@ const typeOf = (v: string | undefined): SE.StockEntryType | undefined => {
   return v as SE.StockEntryType;
 };
 const input = (body: any, base: { companyId: number; branchId: number; id?: number }) =>
-  ({ ...(pick(body, HEAD, "Stock entry") as any), lines: rows(body?.lines, LINE, "lines", MAX_LINES, "Line") as any, ...base }) as SE.StockEntryInput;
+  ({ ...(pick(body, HEAD, "Stock entry") as any), lines: rows(body?.lines, LINE, "lines", MAX_LINES, "Line") as any, costs: rows(body?.costs, COST, "costs", 50, "Factory cost") as any, ...base }) as SE.StockEntryInput;
 async function owned(id: number, companyId: number) {
   const [e] = await db.select({ id: S.stockEntry.id, branchId: S.stockEntry.branchId }).from(S.stockEntry).where(and(eq(S.stockEntry.id, id), eq(S.stockEntry.companyId, companyId)));
   if (!e) throw new HttpError(404, "Stock entry not found in this company.");
@@ -41,8 +42,10 @@ stockEntryRouter.get("/lookups", wrap(async (req, res) => {
   res.json({ ...look, customers: [], subLedgers: [], agents: [], terms: [], series: series.map((s) => ({ id: s.id, name: s.name, mode: s.mode, isDefault: s.isDefault })) });
 }));
 stockEntryRouter.get("/open-issues", wrap(async (req, res) => {
-  res.json(await SE.listOpenIssues(companyOf(req), whole(q(req, "branchId"), "branchId")));
+  const companyId = companyOf(req), branchId = whole(q(req, "branchId"), "branchId");
+  res.json(q(req, "for") === "receipt" ? await SE.listIssuesForReceipt(companyId, branchId, optWhole(q(req, "exceptId"), "exceptId") ?? null) : await SE.listOpenIssues(companyId, branchId));
 }));
+stockEntryRouter.get("/cost-ledgers", wrap(async (req, res) => { res.json(await SE.listCostLedgers(companyOf(req))); }));
 stockEntryRouter.get("/", wrap(async (req, res) => {
   res.json(await SE.listStockEntries({
     companyId: companyOf(req), entryType: typeOf(q(req, "entryType")), branchId: optWhole(q(req, "branchId"), "branchId"), fiscalYear: q(req, "fiscalYear")?.slice(0, 15),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, RotateCcw } from "lucide-react";
-import { stockEntryApi, type OpenIssue, type PDoc, type PLookups, type StockEntryType } from "../../api";
+import { stockEntryApi, type OpenIssue, type ReceiptIssue, type PDoc, type PLookups, type StockEntryType } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS } from "../../components/purchase/Bits";
 import { DateCell, RemarksTable, SelectInput, TextInput } from "../../components/purchase/BillTables";
@@ -8,18 +8,20 @@ import { CountStrip, EMPTY_LOOKUPS, EntryButtons, EntryFrame, HField, HeaderSumm
 import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
 import { Dialog, useDialog } from "../../components/Dialog";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
+import { DateInput } from "../../components/DateInput";
 import { adToBs } from "../../lib/nepaliDate";
 import { LinesGrid, type ColKey } from "../../components/purchase/LinesGrid";
 import { useEntryControl } from "../../lib/useEntryControl";
 import { NumberField } from "../../components/purchase/NumberField";
 import { blankLine, dateErr, defaultDate, isBlankLine, lineFromDoc, lineToPayload, str, validateLines, type LineRow } from "../../lib/purchaseForm";
 import { useDocScreen, type DocApi, type DocConfig, type Errors } from "../purchase/useDocScreen";
+import { FactoryCosts, blankCost, costError, isBlankCost, type CostRow } from "./FactoryCosts";
 import { toPLookups, type SalesScreenProps } from "../sales/SalesInvoiceScreen";
 
 // Stock Transfer and Stock Adjustment: one screen on the shared entry layout, switched by `type`. Nothing is posted to the ledger;
 // confirming moves the stock, reversing writes the opposite movements.
 export interface StockForm {
-  numberSeriesId: string; docNumber: string; entryDate: string; locationId: string; toLocationId: string; direction: string; reason: string; issuedTo: string; issueEntryId: string; remarks: string; lines: LineRow[];
+  numberSeriesId: string; docNumber: string; entryDate: string; locationId: string; toLocationId: string; direction: string; reason: string; issuedTo: string; issueEntryId: string; remarks: string; lines: LineRow[]; costs: CostRow[];
 }
 export const STOCK_ENTRY_OPTIONS = [{ value: "DRAFT", label: "Draft" }, { value: "CONFIRMED", label: "Confirmed" }, { value: "REVERSED", label: "Reversed" }];
 export const REASONS: [string, string][] = [
@@ -58,7 +60,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
     kind: "stock-entry", api, title: T.title, singular: T.singular, statusOptions: STOCK_ENTRY_OPTIONS,
     emptyForm: (lk) => ({
       numberSeriesId: "", docNumber: "", entryDate: defaultDate(lk.fiscalYears.find((y) => y.code === fyCode)), locationId: "", toLocationId: "",
-      direction: isAdjust ? "DECREASE" : "", reason: isAdjust ? "PHYSICAL_COUNT" : "", issuedTo: "", issueEntryId: "", remarks: "", lines: [blankLine()],
+      direction: isAdjust ? "DECREASE" : "", reason: isAdjust ? "PHYSICAL_COUNT" : "", issuedTo: "", issueEntryId: "", remarks: "", lines: [blankLine()], costs: [],
     }),
     toForm: (d: PDoc, lk) => {
       const prods = new Map(lk.products.map((x) => [String(x.id), x]));
@@ -66,6 +68,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
         numberSeriesId: str(d.numberSeriesId), docNumber: str(d.entryNumber), entryDate: str(d.entryDate), locationId: str(d.locationId), toLocationId: str(d.toLocationId),
         direction: str(d.direction), reason: str(d.reason), issuedTo: str(d.issuedTo), issueEntryId: str(d.issueEntryId), remarks: str(d.remarks),
         lines: d.lines.length ? d.lines.map((l) => lineFromDoc(l, prods.get(str(l.productId)))) : [blankLine()],
+        costs: ((d as any).costs ?? []).map((c: any) => ({ generalLedgerId: str(c.generalLedgerId), amount: str(Number(c.amount)), remarks: str(c.remarks) })),
       };
     },
     toPayload: (f, doc) => {
@@ -73,12 +76,12 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
       return {
         entryDate: f.entryDate, fiscalYear: fyCode, remarks: f.remarks.trim() || null,
         locationId: f.locationId ? Number(f.locationId) : null,
-        ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : isAdjust ? { direction: f.direction, reason: f.reason } : isReturn ? { issuedTo: f.issuedTo.trim() || null, issueEntryId: Number(f.issueEntryId) } : isMade ? {} : { issuedTo: f.issuedTo.trim() || null }),
+        ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : isAdjust ? { direction: f.direction, reason: f.reason } : isReturn ? { issuedTo: f.issuedTo.trim() || null, issueEntryId: Number(f.issueEntryId) } : isMade ? { issueEntryId: Number(f.issueEntryId), costs: f.costs.filter((c) => !isBlankCost(c)).map((c) => ({ generalLedgerId: Number(c.generalLedgerId), amount: Number(c.amount), remarks: c.remarks.trim() || null })) } : { issuedTo: f.issuedTo.trim() || null }),
         ...(doc ? { entryNumber: doc.entryNumber, numberSeriesId: doc.numberSeriesId ?? null } : { entryNumber: f.docNumber.trim() || null, numberSeriesId: f.numberSeriesId ? Number(f.numberSeriesId) : null }),
-        // quantity, unit and tracking, plus what a unit cost to make on a finished goods receipt; no per-line location or other price columns
+        // quantity, unit and tracking only: a finished goods receipt is costed on the server from its issue and its factory costs
         lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
           const row = lineToPayload(l, prods.get(l.productId), "sales") as Record<string, unknown>;
-          return { productId: row.productId, altQty: row.altQty, altUnitId: row.altUnitId, qty: row.qty, unitId: row.unitId, batchNo: row.batchNo ?? null, expiryDate: row.expiryDate ?? null, ...(isMade ? { rate: row.rate } : {}) };
+          return { productId: row.productId, altQty: row.altQty, altUnitId: row.altUnitId, qty: row.qty, unitId: row.unitId, batchNo: row.batchNo ?? null, expiryDate: row.expiryDate ?? null };
         }),
       };
     },
@@ -91,7 +94,8 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
       } else if (isReturn) {
         if (!f.issueEntryId) e.issueEntryId = "Choose the issue the goods come back from.";
       } else if (isMade) {
-        // the location is optional; what matters is the cost on each line
+        if (!f.issueEntryId) e.issueEntryId = "Choose the issue the materials came from.";
+        const ce = costError(f.costs); if (ce) e.costs = ce;
       } else if (!isAdjust) {
         if (type === "ISSUE" && !f.issuedTo.trim()) e.issuedTo = "Say who the goods are issued to.";
       } else {
@@ -99,7 +103,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
         if (!f.reason) e.reason = "Choose the reason.";
       }
       const prods = new Map(lk.products.map((x) => [String(x.id), x]));
-      Object.assign(e, validateLines(f.lines, prods, { rate: isMade ? "required" : "optional", tracking: true, units: new Map(lk.units.map((unit) => [unit.id, unit])) }));
+      Object.assign(e, validateLines(f.lines, prods, { rate: "optional", tracking: true, units: new Map(lk.units.map((unit) => [unit.id, unit])) }));
       if (!e.lines && f.lines.some((l) => l.productId && prods.get(l.productId)?.type !== "STOCK")) e.lines = "Only stock items can be moved, adjusted, issued, returned or received.";
       return e;
     },
@@ -135,6 +139,21 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
     stockEntryApi.openIssues(p.companyId, p.branchId).then((r) => { if (live) setOpenIssues(r); }, () => {});
     return () => { live = false; };
   }, [isReturn, p.companyId, p.branchId, doc?.id, doc?.state]);
+  // a finished goods receipt is made out of one issue that has not been used yet
+  const [receiptIssues, setReceiptIssues] = useState<ReceiptIssue[]>([]);
+  const [ledgers, setLedgers] = useState<{ id: number; code: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!isMade) return;
+    let live = true;
+    stockEntryApi.issuesForReceipt(p.companyId, p.branchId, doc?.id).then((r) => { if (live) setReceiptIssues(r); }, () => {});
+    stockEntryApi.costLedgers(p.companyId).then((r) => { if (live) setLedgers(r); }, () => {});
+    return () => { live = false; };
+  }, [isMade, p.companyId, p.branchId, doc?.id, doc?.state]);
+  const pickReceiptIssue = (id: string) => {
+    const iss = receiptIssues.find((o) => String(o.id) === id);
+    s.patch(iss?.locationId && !f?.locationId ? { issueEntryId: id, locationId: String(iss.locationId) } : { issueEntryId: id });
+    s.clearError("issueEntryId");
+  };
   const pickIssue = (id: string) => {
     const iss = openIssues.find((o) => String(o.id) === id);
     if (!iss || !lk) { s.patch({ issueEntryId: id }); return; }
@@ -178,9 +197,12 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
       {locs.map((l) => <option key={l.id} value={String(l.id)}>{l.code} · {l.name}</option>)}
     </SelectInput>
   );
-  const issueNo = doc?.issueEntryNumber ?? openIssues.find((o) => String(o.id) === f.issueEntryId)?.entryNumber ?? "";
+  const issueNo = doc?.issueEntryNumber ?? openIssues.find((o) => String(o.id) === f.issueEntryId)?.entryNumber ?? receiptIssues.find((o) => String(o.id) === f.issueEntryId)?.entryNumber ?? "";
+  const costing = (doc as any)?.costing as null | { materials: string; unitCost: string | null; problem: string | null } | undefined;
+  const pickedIssue = receiptIssues.find((o) => String(o.id) === f.issueEntryId);
+  const materialsNow = costing ? Number(costing.materials) : pickedIssue ? Number(pickedIssue.materials) : null;
   const summaryItems = isReturn ? [`Return of ${issueNo || "…"} → ${locName(f.locationId) ?? "No location"}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)]
-    : isMade ? [`Into ${locName(f.locationId) ?? "No location"}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)]
+    : isMade ? [`From ${issueNo || "…"} → ${locName(f.locationId) ?? "No location"}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)]
     : isTransfer
     ? [`${locName(f.locationId) ?? "No location"} → ${locName(f.toLocationId) ?? "…"}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)]
     : [isAdjust ? `${f.direction === "INCREASE" ? "Increase" : "Decrease"} · ${reasonLabel(f.reason)}` : `${locName(f.locationId) ?? "No location"}${f.issuedTo.trim() ? ` · ${f.issuedTo.trim()}` : ""}`, `${T.title} ${doc ? String(doc.entryNumber) : f.docNumber || "—"}`, fmtDate(f.entryDate)];
@@ -193,7 +215,7 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
         summary={<HeaderSummary shell={shell} items={summaryItems} />}
         header={<WideHeader>
           <HField label={`${T.title} No`} span={2}><NumberField bare label={`${T.title} No`} documentType={T.docType} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} userId={p.userId} existingNumber={doc ? String(doc.entryNumber) : undefined} readOnly={ro} seriesId={f.numberSeriesId} number={f.docNumber} onChange={(c) => s.patch(c)} /></HField>
-          <HField label="Date" span={2} required error={s.err("entryDate")}><DateCell name="entryDate" label="Date" value={f.entryDate} onChange={(v) => { s.patch({ entryDate: v }); s.clearError("entryDate"); }} calendar={p.calendar} readOnly={ro} error={s.err("entryDate")} /></HField>
+          <HField label="Date" span={2} required error={s.err("entryDate")}><DateInput fieldName="entryDate" value={f.entryDate} onChange={(v) => { s.patch({ entryDate: v }); s.clearError("entryDate"); }} calendar={p.calendar} hasError={!!s.err("entryDate")} onBlurField={() => {}} disabled={ro} /></HField>
           {isTransfer ? <>
             <HField label="From location" span={3}>{locSelect("locationId", "From location", f.locationId, "locationId", "No location (stock without one)")}</HField>
             <HField label="To location" span={3} required error={s.err("toLocationId")}>{locSelect("toLocationId", "To location", f.toLocationId, "toLocationId", "Choose location")}</HField>
@@ -208,6 +230,13 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
             <HField label="Return to location" span={3}>{locSelect("locationId", "Return to location", f.locationId, "locationId", "No location (stock without one)")}</HField>
             <HField label={T.takenBy} span={2}><TextInput name="issuedTo" label={T.takenBy} value={f.issuedTo} onChange={(v) => s.patch({ issuedTo: v })} readOnly={ro} max={100} /></HField>
           </> : isMade ? <>
+            <HField label="Issue used" span={3} required error={s.err("issueEntryId")}>
+              <SelectInput name="issueEntryId" label="Issue used" value={f.issueEntryId} disabled={ro || !!doc} onChange={pickReceiptIssue}>
+                <option value="">Choose issue</option>
+                {doc?.issueEntryId && !receiptIssues.some((o) => String(o.id) === f.issueEntryId) && <option value={f.issueEntryId}>{doc.issueEntryNumber}</option>}
+                {receiptIssues.map((o) => <option key={o.id} value={String(o.id)}>{o.entryNumber}{o.issuedTo ? ` · ${o.issuedTo}` : ""}{o.entryDate ? ` · ${fmtDate(o.entryDate)}` : ""}</option>)}
+              </SelectInput>
+            </HField>
             <HField label="Receive into location" span={3}>{locSelect("locationId", "Receive into location", f.locationId, "locationId", "No location (stock without one)")}</HField>
           </> : !isAdjust ? <>
             <HField label="From location" span={3}>{locSelect("locationId", "From location", f.locationId, "locationId", "No location (stock without one)")}</HField>
@@ -226,15 +255,18 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
             </HField>
           </>}
         </WideHeader>}
-        lines={<LinesGrid fill kind="challan" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={(isMade ? ["lc", "more", "terms", "net", "link"] : ["r", "amt", "lc", "more", "terms", "net", "link"]) as ColKey[]} />}
-        below={<div className="shrink-0">
+        lines={<LinesGrid fill kind="challan" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={["r", "amt", "lc", "more", "terms", "net", "link"] as ColKey[]} />}
+        below={<div className="shrink-0 space-y-2">
+          {isMade && <FactoryCosts rows={f.costs} ledgers={ledgers} onChange={(costs) => { s.patch({ costs }); s.clearError("costs"); }} readOnly={ro} error={s.err("costs")}
+            materials={materialsNow} qty={qtyTotal} unitCost={state !== "DRAFT" && costing?.unitCost ? Number(costing.unitCost) : null} />}
+          {isMade && pickedIssue?.unknownCost && state === "DRAFT" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">Some materials on this issue had no cost on record when they were issued, so the receipt cannot be confirmed with it.</p>}
           {ec("remarks").show && <RemarksTable required={ec("remarks").mandatory} value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} />}
         </div>}
         partyPanel={<div className="space-y-0.5 px-2 py-1.5 text-[12px] text-slate-600">
           {isReturn
             ? <><div className="flex justify-between"><span>Issue</span><span className="font-semibold text-ink">{issueNo || "—"}</span></div><div className="flex justify-between"><span>Return to</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div></>
             : isMade
-            ? <div className="flex justify-between"><span>Receive into</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div>
+            ? <><div className="flex justify-between"><span>Issue</span><span className="font-semibold text-ink">{issueNo || "—"}</span></div><div className="flex justify-between"><span>Receive into</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div></>
             : isTransfer
             ? <><div className="flex justify-between"><span>From</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div><div className="flex justify-between"><span>To</span><span className="font-semibold text-ink">{locName(f.toLocationId) ?? "—"}</span></div></>
             : <><div className="flex justify-between"><span>Location</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div>
@@ -242,7 +274,7 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
         </div>}
         stockPanel={<ProductInfoPanel lookups={lk} productId={f.lines[shell.focusLine]?.productId ?? ""} info={productInfo} calendar={p.calendar} currentRate="" />}
         ledger={<p className="px-3 py-2 text-[12px] text-slate-500">Stock entries do not touch the ledger.</p>}
-        footerMain={<CountStrip items={[["Lines", f.lines.filter((l) => !isBlankLine(l)).length], ["Total qty", qtyTotal], ...(isMade ? [["Value", f.lines.filter((l) => !isBlankLine(l)).reduce((a, l) => a + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0).toFixed(2)] as [string, string]] : []), ["Status", state === "DRAFT" ? "Draft" : state === "REVERSED" ? "Reversed" : "Confirmed"]]} />}
+        footerMain={<CountStrip items={[["Lines", f.lines.filter((l) => !isBlankLine(l)).length], ["Total qty", qtyTotal], ...(isMade && materialsNow !== null ? [["Total cost", (materialsNow + f.costs.reduce((a, c) => a + (Number(c.amount) || 0), 0)).toFixed(2)] as [string, string]] : []), ["Status", state === "DRAFT" ? "Draft" : state === "REVERSED" ? "Reversed" : "Confirmed"]]} />}
         footerButtons={<EntryButtons s={s} doc={doc} ro={ro} canEdit={!!doc && cfg.editable(doc)} canDelete={!!doc && cfg.deletable(doc)} onNew={() => p.onNew()} onClose={p.onClose} tabId={p.tabId} actions={actions} />} />
       {s.dialog && <Dialog spec={s.dialog} onClose={() => s.setDialog(null)} />}
       {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}

@@ -117,17 +117,27 @@ describe("stock entry screens", () => {
     expect(cfg.toForm({ id: 2, entryNumber: "SR-1", entryDate: "2026-01-10", locationId: 1, issueEntryId: 7, lines: [] } as unknown as PDoc, lookups).issueEntryId).toBe("7");
   });
 
-  it("a finished goods receipt needs a cost on every line and sends it; no issue, direction or reason", () => {
+  it("a finished goods receipt needs its issue; the factory costs are sent, no rate, direction or reason", () => {
     const cfg = cfgAny("FINISHED_GOODS");
-    const head = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", locationId: "2" };
-    const noCost = cfg.validate({ ...head, lines: [line({ productId: "10", qty: "5" })] }, lookups);
-    expect(Object.keys(noCost).some((k) => /^L\./.test(k))).toBe(true);
-    const ok = { ...head, lines: [line({ productId: "10", qty: "5", rate: "12.5" })] };
+    const head = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", locationId: "2", lines: [line({ productId: "10", qty: "5" })] };
+    expect(cfg.validate(head, lookups).issueEntryId).toMatch(/Choose the issue/);
+    const ok = { ...head, issueEntryId: "7", costs: [{ generalLedgerId: "4", amount: "150.50", remarks: " labour " }, { generalLedgerId: "", amount: "", remarks: "" }] };
     expect(Object.values(cfg.validate(ok, lookups)).filter(Boolean)).toEqual([]);
     const body = cfg.toPayload(ok, undefined) as any;
-    expect(body).toMatchObject({ locationId: 2 });
-    expect(body.lines[0]).toMatchObject({ productId: 10, qty: "5", rate: "12.5" });
-    for (const k of ["issueEntryId", "direction", "reason", "toLocationId"]) expect(k in body).toBe(false);
+    expect(body).toMatchObject({ locationId: 2, issueEntryId: 7, costs: [{ generalLedgerId: 4, amount: 150.5, remarks: "labour" }] });
+    expect(body.costs).toHaveLength(1); // the empty row is dropped
+    expect(body.lines[0].rate).toBeUndefined();
+    for (const k of ["direction", "reason", "toLocationId"]) expect(k in body).toBe(false);
     expect(TYPE_TEXT.FINISHED_GOODS.docType).toBe("STOCK_FINISHED_GOODS");
+  });
+
+  it("a half-filled factory cost is an error; a saved receipt shows its costs again", () => {
+    const cfg = cfgAny("FINISHED_GOODS");
+    const base = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", issueEntryId: "7", lines: [line({ productId: "10", qty: "5" })] };
+    expect(cfg.validate({ ...base, costs: [{ generalLedgerId: "4", amount: "", remarks: "" }] }, lookups).costs).toMatch(/Factory cost 1: enter an amount/);
+    expect(cfg.validate({ ...base, costs: [{ generalLedgerId: "", amount: "10", remarks: "" }] }, lookups).costs).toMatch(/Factory cost 1: choose the ledger/);
+    expect(cfg.validate({ ...base, costs: [{ generalLedgerId: "4", amount: "0", remarks: "" }] }, lookups).costs).toMatch(/more than zero/);
+    const form = cfg.toForm({ id: 3, entryNumber: "FG-1", entryDate: "2026-01-10", issueEntryId: 7, lines: [], costs: [{ generalLedgerId: 4, amount: "150.50", remarks: null }] } as unknown as PDoc, lookups);
+    expect(form.costs).toEqual([{ generalLedgerId: "4", amount: "150.5", remarks: "" }]);
   });
 });
