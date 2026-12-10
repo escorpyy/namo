@@ -568,13 +568,15 @@ export const salesChallanApi = {
   invoiceSeed: (companyId: number, challanId: number) => req<SalesChallanInvoiceSeed>(`/api/sales/invoices/from-challan/${challanId}?companyId=${companyId}`),
 };
 
-export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION";
+export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION" | "ISSUE_RETURN" | "FINISHED_GOODS";
 export interface StockEntryRow {
   id: number; entryType: StockEntryType; entryNumber: string; entryDate: string; fiscalYear: string; locationId: number | null; toLocationId: number | null;
   direction: "INCREASE" | "DECREASE" | null; reason: string | null; issuedTo: string | null; isConfirmed: boolean; reversedAt: string | null; locationName: string | null; toLocationName: string | null;
   lineCount: number; totalQty: string; status: "DRAFT" | "CONFIRMED" | "REVERSED";
 }
+export interface OpenIssue { id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; lines: { productId: number; batchNo: string | null; expiryDate: string | null; unitId: number | null; issued: string; returned: string; remaining: string }[] }
 export const stockEntryApi = {
+  openIssues: (companyId: number, branchId: number) => req<OpenIssue[]>(`/api/stock-entries/open-issues?${qstr({ companyId, branchId })}`),
   lookups: (p: { companyId: number; branchId: number; entryType: StockEntryType; userId?: number }) => req<SalesLookups>(`/api/stock-entries/lookups?${qstr(p)}`),
   list: (p: { companyId: number; branchId: number; entryType: StockEntryType; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
     req<StockEntryRow[]>(`/api/stock-entries?${qstr(p)}`).then((rows) => ({ total: rows.length, rows })),

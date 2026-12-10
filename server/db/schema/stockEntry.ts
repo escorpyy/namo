@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, check, date, index, integer, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { createdAt, money, updatedAt } from "./_helpers";
 import { stockAdjustmentDirectionEnum, stockAdjustmentReasonEnum, stockEntryTypeEnum } from "./enums";
 import { branch, company, user } from "./core";
@@ -16,6 +16,8 @@ import { location, product, productUnit } from "./products";
 //               `locationId` may be empty (stock that was received with no location), `toLocationId` may not.
 //   ISSUE       hands goods out of `locationId` to a person, department or job named in `issuedTo` (required).
 //   CONSUMPTION uses goods up inside the business, out of `locationId`; `issuedTo` says for what (optional).
+//   ISSUE_RETURN puts back into `locationId` goods an earlier confirmed ISSUE (`issueEntryId`) handed out; never more than was issued and not yet returned.
+//   FINISHED_GOODS receives made goods into `locationId`; each line carries its `unitCost`, which becomes the receipt cost in the valuation.
 //   ADJUSTMENT  corrects the quantity at `locationId`: `direction` DECREASE takes stock out (damage, expiry, wastage, loss, count shortage),
 //               INCREASE puts it in (found goods, count surplus). `reason` says why.
 //
@@ -42,6 +44,7 @@ export const stockEntry = pgTable(
     reason: stockAdjustmentReasonEnum(),
 
     issuedTo: varchar({ length: 100 }),
+    issueEntryId: integer().references((): AnyPgColumn => stockEntry.id, { onDelete: "restrict" }),
     remarks: varchar({ length: 1024 }),
 
     isConfirmed: boolean().notNull().default(false),
@@ -63,11 +66,14 @@ export const stockEntry = pgTable(
     index("StockEntry_entryDate_idx").on(t.entryDate),
     index("StockEntry_locationId_idx").on(t.locationId),
     index("StockEntry_toLocationId_idx").on(t.toLocationId),
+    index("StockEntry_issueEntryId_idx").on(t.issueEntryId),
     check("StockEntry_confirmed_check", sql`NOT ${t.isConfirmed} OR ${t.confirmedAt} IS NOT NULL`),
     check("StockEntry_reversed_check", sql`${t.reversedAt} IS NULL OR ${t.isConfirmed}`),
     check("StockEntry_type_check", sql`(${t.entryType} = 'TRANSFER' AND ${t.toLocationId} IS NOT NULL AND ${t.locationId} IS DISTINCT FROM ${t.toLocationId} AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
       OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)
-      OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)`),
+      OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
+      OR (${t.entryType} = 'ISSUE_RETURN' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)`),
+    check("StockEntry_issue_link_check", sql`${t.issueEntryId} IS NULL OR ${t.entryType} = 'ISSUE_RETURN'`),
   ],
 );
 
@@ -87,6 +93,8 @@ export const stockEntryLine = pgTable(
 
     batchNo: varchar({ length: 50 }),
     expiryDate: date({ mode: "date" }),
+    // Finished goods only: what one unit of the stock unit cost to make. It is the receipt cost the valuation uses.
+    unitCost: money(),
 
     createdAt: createdAt(),
   },
@@ -97,6 +105,7 @@ export const stockEntryLine = pgTable(
     index("StockEntryLine_unitId_idx").on(t.unitId),
     check("StockEntryLine_lineNumber_check", sql`${t.lineNumber} > 0`),
     check("StockEntryLine_qty_check", sql`${t.qty} > 0`),
+    check("StockEntryLine_unitCost_check", sql`${t.unitCost} IS NULL OR ${t.unitCost} >= 0`),
     check("StockEntryLine_alt_pair_check", sql`(${t.altQty} IS NULL) = (${t.altUnitId} IS NULL)`),
   ],
 );

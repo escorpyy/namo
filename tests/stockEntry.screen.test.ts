@@ -21,7 +21,7 @@ const lookups = {
 const api = {} as any;
 const cfgOf = (type: "TRANSFER" | "ADJUSTMENT") => stockEntryConfig(type, "2082/83", api, () => lookups);
 const line = (over: Record<string, string>) => ({ ...blankLine(), ...over });
-const cfgAny = (type: "ISSUE" | "CONSUMPTION") => stockEntryConfig(type, "2082/83", api, () => lookups);
+const cfgAny = (type: "ISSUE" | "CONSUMPTION" | "ISSUE_RETURN" | "FINISHED_GOODS") => stockEntryConfig(type, "2082/83", api, () => lookups);
 const filled = (over: Partial<StockForm>): StockForm => ({ ...cfgOf("TRANSFER").emptyForm(lookups), entryDate: "2026-01-10", ...over });
 
 describe("stock entry screens", () => {
@@ -102,5 +102,32 @@ describe("stock entry screens", () => {
     for (const k of ["toLocationId", "direction", "reason"]) expect(k in body).toBe(false);
     expect(TYPE_TEXT.ISSUE.docType).toBe("STOCK_ISSUE"); expect(TYPE_TEXT.CONSUMPTION.docType).toBe("STOCK_CONSUMPTION");
     expect(issue.toForm({ id: 1, entryNumber: "SI-1", entryDate: "2026-01-10", locationId: 1, issuedTo: "Kitchen", lines: [] } as unknown as PDoc, lookups).issuedTo).toBe("Kitchen");
+  });
+
+  it("an issue return must name its issue, defaults come from it, and the payload carries the issue and no cost", () => {
+    const cfg = cfgAny("ISSUE_RETURN"), lines = [line({ productId: "10", qty: "3", rate: "99" })];
+    expect(cfg.emptyForm(lookups)).toMatchObject({ issueEntryId: "", direction: "", reason: "" });
+    expect(cfg.validate({ ...cfg.emptyForm(lookups), entryDate: "2026-01-10", lines }, lookups).issueEntryId).toMatch(/Choose the issue/);
+    const form = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", issueEntryId: "7", locationId: "1", issuedTo: " Kitchen ", lines };
+    expect(Object.values(cfg.validate(form, lookups)).filter(Boolean)).toEqual([]);
+    const body = cfg.toPayload(form, undefined) as any;
+    expect(body).toMatchObject({ issueEntryId: 7, locationId: 1, issuedTo: "Kitchen" });
+    expect(body.lines[0].rate).toBeUndefined();
+    expect(TYPE_TEXT.ISSUE_RETURN.docType).toBe("STOCK_ISSUE_RETURN");
+    expect(cfg.toForm({ id: 2, entryNumber: "SR-1", entryDate: "2026-01-10", locationId: 1, issueEntryId: 7, lines: [] } as unknown as PDoc, lookups).issueEntryId).toBe("7");
+  });
+
+  it("a finished goods receipt needs a cost on every line and sends it; no issue, direction or reason", () => {
+    const cfg = cfgAny("FINISHED_GOODS");
+    const head = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", locationId: "2" };
+    const noCost = cfg.validate({ ...head, lines: [line({ productId: "10", qty: "5" })] }, lookups);
+    expect(Object.keys(noCost).some((k) => /^L\./.test(k))).toBe(true);
+    const ok = { ...head, lines: [line({ productId: "10", qty: "5", rate: "12.5" })] };
+    expect(Object.values(cfg.validate(ok, lookups)).filter(Boolean)).toEqual([]);
+    const body = cfg.toPayload(ok, undefined) as any;
+    expect(body).toMatchObject({ locationId: 2 });
+    expect(body.lines[0]).toMatchObject({ productId: 10, qty: "5", rate: "12.5" });
+    for (const k of ["issueEntryId", "direction", "reason", "toLocationId"]) expect(k in body).toBe(false);
+    expect(TYPE_TEXT.FINISHED_GOODS.docType).toBe("STOCK_FINISHED_GOODS");
   });
 });

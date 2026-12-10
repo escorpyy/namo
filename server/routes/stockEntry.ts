@@ -13,15 +13,15 @@ import { whole, optWhole, q, companyOf, idOf, lockOverrideOf, acknowledgedOf, ac
 export const stockEntryRouter = Router();
 const MAX_LINES = 500;
 const TYPES = SE.STOCK_ENTRY_TYPES;
-const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
+const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", rate: "num", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
 const HEAD = {
   entryType: [...TYPES], entryNumber: "str", numberSeriesId: "int", entryDate: "date", fiscalYear: "str", locationId: "int", toLocationId: "int",
-  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", remarks: "str",
+  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", issueEntryId: "int", remarks: "str",
 } as const satisfies Record<string, Kind>;
 
 const typeOf = (v: string | undefined): SE.StockEntryType | undefined => {
   if (v === undefined || v === "") return undefined;
-  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE or CONSUMPTION.", "entryType");
+  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE, CONSUMPTION, ISSUE_RETURN or FINISHED_GOODS.", "entryType");
   return v as SE.StockEntryType;
 };
 const input = (body: any, base: { companyId: number; branchId: number; id?: number }) =>
@@ -39,6 +39,9 @@ stockEntryRouter.get("/lookups", wrap(async (req, res) => {
   const look = await salesInvoiceLookups(companyId, branchId, actor.userId);
   const series = await usableSeries(db as any, companyId, SE.entryDocType(type), actor.userId, branchId);
   res.json({ ...look, customers: [], subLedgers: [], agents: [], terms: [], series: series.map((s) => ({ id: s.id, name: s.name, mode: s.mode, isDefault: s.isDefault })) });
+}));
+stockEntryRouter.get("/open-issues", wrap(async (req, res) => {
+  res.json(await SE.listOpenIssues(companyOf(req), whole(q(req, "branchId"), "branchId")));
 }));
 stockEntryRouter.get("/", wrap(async (req, res) => {
   res.json(await SE.listStockEntries({

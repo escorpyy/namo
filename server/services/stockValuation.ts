@@ -8,7 +8,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 //   WEIGHTED_AVERAGE : rate = all purchases and opening stock (qty x cost) / their qty, up to the date.      value = balance x rate
 //   FIFO             : issues (sales, purchase returns; less sales returns) use the oldest receipts first; value = what is left of the newer receipts.
 //   STANDARD_COST    : rate = the product's standard (purchase) rate from the stock master.                  value = balance x rate
-// Receipt cost comes from the purchase side (landed rate, so cost assessments count) or the opening stock rate: see namo.purchase_line_cost.
+// Receipt cost comes from the purchase side (landed rate, so cost assessments count), the opening stock rate (see namo.purchase_line_cost) or, for goods made
+// in-house, the unit cost on a Finished Goods Receipt (a stock entry line that carries a unitCost). Other stock entries (transfers, adjustments, issues,
+// returns) are not receipts at cost: they move quantity and are valued at the product's costing rate.
 // This is the periodic method: sales do not carry a cost, the value is worked out for a date, and
 //   COGS = opening stock + purchases + direct costs - closing stock.
 
@@ -25,10 +27,12 @@ export async function stockValuation(tx: Tx | typeof db, q: { companyId: number;
   const asOf = q.asOf ?? "9999-12-31";
   const movs = (await tx.execute(sql`
     SELECT m."productId", m."locationId", m."batchNo", m.id, m."movementDate"::text AS d, m.qty::text AS qty, m."sourceType" AS st,
+           (m."sourceType" = 'STOCK_ENTRY' AND EXISTS (SELECT 1 FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL)) AS fg,
            CASE m."sourceType"
              WHEN 'OPENING_STOCK' THEN (SELECT o.rate::text FROM "StockOpeningBalance" o WHERE o.id = m."sourceLineId")
              WHEN 'PURCHASE_BILL' THEN "namo"."purchase_line_cost"(m."sourceLineId")::text
              WHEN 'PURCHASE_CHALLAN' THEN "namo"."purchase_challan_line_cost"(m."sourceLineId")::text
+             WHEN 'STOCK_ENTRY' THEN (SELECT l."unitCost"::text FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL)
            END AS cost
       FROM "StockMovement" m
      WHERE m."companyId" = ${q.companyId} AND m."movementDate" <= ${asOf}::date
@@ -41,7 +45,7 @@ export async function stockValuation(tx: Tx | typeof db, q: { companyId: number;
 
   const byProduct = new Map<number, Mov[]>();
   for (const r of movs) {
-    const m: Mov = { productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo, id: Number(r.id), d: r.d, qty: toMicro(r.qty), side: PURCHASE_SIDE.has(r.st), cost: r.cost == null ? null : toMicro(r.cost) };
+    const m: Mov = { productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo, id: Number(r.id), d: r.d, qty: toMicro(r.qty), side: PURCHASE_SIDE.has(r.st) || r.fg === true, cost: r.cost == null ? null : toMicro(r.cost) };
     (byProduct.get(m.productId) ?? byProduct.set(m.productId, []).get(m.productId)!).push(m);
   }
 

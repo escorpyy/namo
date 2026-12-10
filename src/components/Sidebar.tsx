@@ -104,10 +104,12 @@ const sections: Section[] = [
     items: [
       { id: "stock-receipt", label: "Stock Receipt" },
       { id: "stock-issue", label: "Stock Issue" },
+      { id: "stock-issue-return", label: "Stock Issue Return" },
       { id: "stock-transfer", label: "Stock Transfer" },
       { id: "stock-adjustment", label: "Stock Adjustment" },
       { id: "stock-opening", label: "Stock Opening" },
       { id: "stock-consumption", label: "Stock Consumption" },
+      { id: "stock-finished-goods", label: "Finished Goods Receipt" },
       { id: "stock-production", label: "Stock Production" },
       { id: "physical-stock", label: "Physical Stock" },
     ],
