@@ -491,6 +491,41 @@
       "when": 1796734139687,
       "tag": "0069_unit_description_alt_units",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797037026642,
+      "tag": "0070_stock_entry",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797037027642,
+      "tag": "0071_stock_issue_consumption",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797037028642,
+      "tag": "0072_stock_issue_return_finished_goods",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797037029642,
+      "tag": "0073_stock_factory_costs",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797037030642,
+      "tag": "0074_stock_cost_service_bill",
+      "breakpoints": true
     }
   ]
 }

@@ -6144,6 +6144,12 @@
           "type": "timestamp (3)",
           "primaryKey": false,
           "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -6743,6 +6749,13 @@
           "type": "timestamp (3)",
           "primaryKey": false,
           "notNull": true
+        },
+        "useAlternateUnits": {
+          "name": "useAlternateUnits",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

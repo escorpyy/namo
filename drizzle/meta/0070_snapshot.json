@@ -1,6 +1,6 @@
 {
   "id": "af5b254e-c89e-41dd-9df9-230cfe4cdd68",
-  "prevId": "d8059192-c9b3-4ce9-80ed-fcf2f4573c5b",
+  "prevId": "35c27a3b-7c0a-4b4c-bd53-6439af6f3ddd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6144,6 +6144,12 @@
           "type": "timestamp (3)",
           "primaryKey": false,
           "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -6743,6 +6749,13 @@
           "type": "timestamp (3)",
           "primaryKey": false,
           "notNull": true
+        },
+        "useAlternateUnits": {
+          "name": "useAlternateUnits",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
