@@ -602,6 +602,10 @@ export function reversePurchaseBill(id: number, actor: Actor, opts: Opts & LockO
     if (orig.reversalOfId) throw new HttpError(409, "A reversal cannot itself be reversed.");
     const [already] = await tx.select({ id: S.purchaseBill.id }).from(S.purchaseBill).where(and(eq(S.purchaseBill.reversalOfId, id), eq(S.purchaseBill.isPosted, true)));
     if (already) throw new HttpError(409, "This bill has already been reversed.");
+    const [tagged] = (await tx.execute(sql`
+      select e."entryNumber" as n from "StockEntryCost" c join "StockEntry" e on e.id = c."stockEntryId"
+       where c."purchaseBillId" = ${id} and e."isConfirmed" and e."reversedAt" is null limit 1`)) as any[];
+    if (tagged) throw new HttpError(409, `This bill is a factory cost of finished goods receipt ${tagged.n}; reverse the receipt before reversing the bill.`);
     const assessmentTargetId = orig.importCostForBillId ?? orig.mainBillId ?? (orig.purchaseType.startsWith("GOODS_PURCHASE_") ? orig.id : null);
     if (assessmentTargetId) {
       await tx.select({ id: S.purchaseBill.id }).from(S.purchaseBill).where(eq(S.purchaseBill.id, assessmentTargetId)).for("update");

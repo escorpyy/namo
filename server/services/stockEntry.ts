@@ -19,7 +19,7 @@ export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION"
 export const STOCK_ENTRY_TYPES: readonly StockEntryType[] = ["TRANSFER", "ADJUSTMENT", "ISSUE", "CONSUMPTION", "ISSUE_RETURN", "FINISHED_GOODS"];
 export const ADJUSTMENT_REASONS = ["PHYSICAL_COUNT", "DAMAGED", "EXPIRED", "WASTAGE", "LOST_OR_STOLEN", "FOUND", "OTHER"] as const;
 export type AdjustmentReason = (typeof ADJUSTMENT_REASONS)[number];
-export type StockEntryCostInput = { generalLedgerId: number; amount: string | number; remarks?: string | null };
+export type StockEntryCostInput = { generalLedgerId: number; purchaseBillId?: number | null; amount: string | number; remarks?: string | null };
 export type StockEntryLineInput = Pick<LineInput, "productId" | "altQty" | "altUnitId" | "qty" | "unitId"> & { batchNo?: string | null; expiryDate?: string | Date | null };
 export type StockEntryInput = {
   id?: number; companyId: number; branchId: number; entryType: StockEntryType; entryNumber?: string | null; numberSeriesId?: number | null;
@@ -112,6 +112,32 @@ async function costBuild(tx: Tx, issueId: number, receiptId: number | null, line
   return { materials, factory, total, qty, unitCost, problem };
 }
 
+// Service bills (wages, power, repairs...) tagged to a receipt as factory costs. Each must be a posted, not reversed, plain service purchase bill of this branch,
+// not tagged to an import goods bill, and not already used by another receipt that stands. Its cost is the bill's amount without VAT.
+async function billCosts(tx: Tx, companyId: number, branchId: number, billIds: number[], receiptId: number | null) {
+  const out = new Map<number, { amount: string; invoiceNumber: string }>();
+  if (!billIds.length) return out;
+  const B = S.purchaseBill;
+  const rows = await tx.select({ id: B.id, branchId: B.branchId, invoiceNumber: B.invoiceNumber, type: B.purchaseType, posted: B.isPosted, amount: B.basicAmount, reversalOfId: B.reversalOfId, mainBillId: B.mainBillId, returnOfBillId: B.returnOfBillId, importFor: B.importCostForBillId,
+    reversed: sql<boolean>`exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${B.id} and r."isPosted")` })
+    .from(B).where(and(eq(B.companyId, companyId), inArray(B.id, billIds)));
+  for (const id of billIds) {
+    const b = rows.find((r) => r.id === id);
+    if (!b) throw new HttpError(404, "A service bill chosen as a factory cost was not found in this company.", "costs");
+    const no = b.invoiceNumber;
+    if (b.branchId !== branchId) throw new HttpError(400, `Bill ${no} belongs to another branch.`, "costs");
+    if (b.type !== "SERVICE_PURCHASE_OTHERS" || b.reversalOfId || b.mainBillId || b.returnOfBillId) throw new HttpError(400, `Bill ${no} is not a service purchase bill.`, "costs");
+    if (!b.posted || b.reversed) throw new HttpError(409, `Bill ${no} is ${b.reversed ? "reversed" : "not posted yet"}; only a posted service bill can be a factory cost.`, "costs");
+    if (b.importFor) throw new HttpError(409, `Bill ${no} is already tagged to an import goods bill.`, "costs");
+    if (!(toMicro(b.amount) > ZERO)) throw new HttpError(409, `Bill ${no} has no amount to cost.`, "costs");
+    const [used] = await tx.select({ n: S.stockEntry.entryNumber }).from(S.stockEntryCost).innerJoin(S.stockEntry, eq(S.stockEntry.id, S.stockEntryCost.stockEntryId))
+      .where(and(eq(S.stockEntryCost.purchaseBillId, id), sql`${S.stockEntry.reversedAt} is null`, receiptId ? sql`${S.stockEntry.id} <> ${receiptId}` : sql`true`)).limit(1);
+    if (used) throw new HttpError(409, `Bill ${no} is already a factory cost of receipt ${used.n}.`, "costs");
+    out.set(id, { amount: b.amount, invoiceNumber: no });
+  }
+  return out;
+}
+
 export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: StockEntryOpts = {}) {
   return inActorTx(actor, opts.tx, async (tx) => {
     const entryDate = parseDate(input.entryDate, "entryDate");
@@ -166,9 +192,13 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
     const fy = await resolveFiscalYear(tx, input.companyId, entryDate, input.fiscalYear ?? null);
     const lines = await resolveLines(tx, input.companyId, input.lines);
     if (lines.some((l) => l.productType !== "STOCK")) throw new HttpError(400, `A stock ${word(type)} carries stock items only.`, "lines");
-    const costs = input.costs ?? [];
+    let costs = input.costs ?? [];
     if (costs.length && type !== "FINISHED_GOODS") throw new HttpError(400, "Only a finished goods receipt has factory costs.", "costs");
     if (costs.length > 50) throw new HttpError(400, "At most 50 factory costs per receipt.", "costs");
+    const billIds = costs.filter((c) => c.purchaseBillId).map((c) => Number(c.purchaseBillId));
+    if (new Set(billIds).size !== billIds.length) throw new HttpError(400, "The same service bill is listed twice.", "costs");
+    const bills = await billCosts(tx, input.companyId, input.branchId, billIds, existing?.id ?? null);
+    costs = costs.map((c) => (c.purchaseBillId ? { ...c, amount: bills.get(Number(c.purchaseBillId))!.amount } : c));
     if (costs.length) {
       const ids = [...new Set(costs.map((c) => Number(c.generalLedgerId)))];
       const found = await tx.select({ id: S.generalLedger.id, code: S.generalLedger.code, isActive: S.generalLedger.isActive }).from(S.generalLedger).where(and(eq(S.generalLedger.companyId, input.companyId), inArray(S.generalLedger.id, ids)));
@@ -208,7 +238,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       });
     }
     for (let i = 0; i < costs.length; i++) {
-      await tx.insert(S.stockEntryCost).values({ stockEntryId: id, lineNumber: i + 1, generalLedgerId: Number(costs[i].generalLedgerId), amount: fmt(toMicro(costs[i].amount), 6), remarks: costs[i].remarks?.trim() || null });
+      await tx.insert(S.stockEntryCost).values({ stockEntryId: id, lineNumber: i + 1, generalLedgerId: Number(costs[i].generalLedgerId), purchaseBillId: costs[i].purchaseBillId ? Number(costs[i].purchaseBillId) : null, amount: fmt(toMicro(costs[i].amount), 6), remarks: costs[i].remarks?.trim() || null });
     }
     return { id, entryNumber: numbered.number, fiscalYear: fy.code };
   });
@@ -257,7 +287,9 @@ export function confirmStockEntry(id: number, actor: Actor, opts: StockEntryOpts
       if (!iss?.isConfirmed || iss.reversedAt) throw new HttpError(409, `Issue ${iss?.entryNumber ?? ""} is no longer confirmed; the receipt cannot use it.`, "issueEntryId");
       const used = await receiptOfIssue(tx, iss.id, e.id, false);
       if (used) throw new HttpError(409, `Issue ${iss.entryNumber} already has finished goods receipt ${used.n}; one issue feeds one receipt.`, "issueEntryId");
-      const costs = await tx.select({ amount: S.stockEntryCost.amount }).from(S.stockEntryCost).where(eq(S.stockEntryCost.stockEntryId, id));
+      const costs = await tx.select({ amount: S.stockEntryCost.amount, purchaseBillId: S.stockEntryCost.purchaseBillId }).from(S.stockEntryCost).where(eq(S.stockEntryCost.stockEntryId, id));
+      const tagged = costs.filter((c) => c.purchaseBillId).map((c) => c.purchaseBillId!);
+      if (tagged.length) await billCosts(tx, e.companyId, e.branchId, tagged, e.id); // still posted, still unused
       costed = await costBuild(tx, iss.id, e.id, lines, costs.map((c) => c.amount));
       if (costed.problem) throw new HttpError(409, costed.problem, "lines");
     }
@@ -360,8 +392,8 @@ export function getStockEntry(id: number, companyId: number, opts: Opts = {}) {
     const names = new Map((await tx.select({ id: S.location.id, name: S.location.name }).from(S.location).where(eq(S.location.companyId, companyId))).map((l) => [l.id, l.name]));
     let costing = null as null | { issueEntryNumber: string | null; materials: string; factory: string; total: string; unitCost: string | null; problem: string | null };
     const costRows = e.entryType === "FINISHED_GOODS"
-      ? await tx.select({ id: S.stockEntryCost.id, lineNumber: S.stockEntryCost.lineNumber, generalLedgerId: S.stockEntryCost.generalLedgerId, amount: S.stockEntryCost.amount, remarks: S.stockEntryCost.remarks, code: S.generalLedger.code, name: S.generalLedger.name })
-        .from(S.stockEntryCost).innerJoin(S.generalLedger, eq(S.generalLedger.id, S.stockEntryCost.generalLedgerId)).where(eq(S.stockEntryCost.stockEntryId, id)).orderBy(asc(S.stockEntryCost.lineNumber))
+      ? await tx.select({ id: S.stockEntryCost.id, lineNumber: S.stockEntryCost.lineNumber, generalLedgerId: S.stockEntryCost.generalLedgerId, purchaseBillId: S.stockEntryCost.purchaseBillId, billNo: S.purchaseBill.invoiceNumber, amount: S.stockEntryCost.amount, remarks: S.stockEntryCost.remarks, code: S.generalLedger.code, name: S.generalLedger.name })
+        .from(S.stockEntryCost).innerJoin(S.generalLedger, eq(S.generalLedger.id, S.stockEntryCost.generalLedgerId)).leftJoin(S.purchaseBill, eq(S.purchaseBill.id, S.stockEntryCost.purchaseBillId)).where(eq(S.stockEntryCost.stockEntryId, id)).orderBy(asc(S.stockEntryCost.lineNumber))
       : [];
     if (e.entryType === "FINISHED_GOODS" && e.issueEntryId) {
       const c = await costBuild(tx, e.issueEntryId, e.id, lines, costRows.map((r) => r.amount));
@@ -420,5 +452,21 @@ export function listCostLedgers(companyId: number, opts: Opts = {}) {
     const G = S.generalLedger;
     return tx.select({ id: G.id, code: G.code, name: G.name }).from(G).innerJoin(S.accountGroup, eq(S.accountGroup.id, G.accountGroupId))
       .where(and(eq(G.companyId, companyId), eq(G.isActive, true), eq(G.isCashOrBank, false), eq(G.glType, "OTHER"), eq(S.accountGroup.type, "EXPENSE"))).orderBy(asc(G.code));
+  });
+}
+
+// Service bills that can be tagged to a receipt as factory costs (see billCosts): posted, not reversed, plain service bills nobody else has used.
+export function listCostBills(companyId: number, branchId: number, exceptReceiptId: number | null, opts: Opts = {}) {
+  return inTx(opts.tx, async (tx) => {
+    const B = S.purchaseBill;
+    const rows = await tx.select({ id: B.id, invoiceNumber: B.invoiceNumber, vendorInvoiceNo: B.vendorInvoiceNo, invoiceDate: B.invoiceDate, amount: B.basicAmount, vendor: S.generalLedger.name,
+      ledgerId: sql<number | null>`(select coalesce(sd."purchaseGLId", nd."purchaseGLId") from "PurchaseBillLine" l left join "ServiceDetail" sd on sd."productId" = l."productId" left join "NonStockDetail" nd on nd."productId" = l."productId" where l."purchaseBillId" = ${B.id} order by l."lineNumber" limit 1)` })
+      .from(B).innerJoin(S.generalLedger, eq(S.generalLedger.id, B.vendorGLId))
+      .where(and(eq(B.companyId, companyId), eq(B.branchId, branchId), eq(B.isPosted, true), eq(B.purchaseType, "SERVICE_PURCHASE_OTHERS"),
+        sql`${B.reversalOfId} is null and ${B.mainBillId} is null and ${B.returnOfBillId} is null and ${B.importCostForBillId} is null and ${B.basicAmount} > 0`,
+        sql`not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${B.id} and r."isPosted")`,
+        sql`not exists (select 1 from "StockEntryCost" c join "StockEntry" e on e.id = c."stockEntryId" where c."purchaseBillId" = ${B.id} and e."reversedAt" is null ${exceptReceiptId ? sql`and e.id <> ${exceptReceiptId}` : sql``})`))
+      .orderBy(desc(B.invoiceDate), desc(B.id)).limit(200);
+    return rows.map((r) => ({ ...r, invoiceDate: iso(r.invoiceDate), amount: fmt(toMicro(r.amount), 2) }));
   });
 }

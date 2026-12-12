@@ -14,7 +14,7 @@ export const stockEntryRouter = Router();
 const MAX_LINES = 500;
 const TYPES = SE.STOCK_ENTRY_TYPES;
 const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", batchNo: "str", expiryDate: "date" } as const satisfies Record<string, Kind>;
-const COST = { generalLedgerId: "int", amount: "num", remarks: "str" } as const satisfies Record<string, Kind>;
+const COST = { generalLedgerId: "int", purchaseBillId: "int", amount: "num", remarks: "str" } as const satisfies Record<string, Kind>;
 const HEAD = {
   entryType: [...TYPES], entryNumber: "str", numberSeriesId: "int", entryDate: "date", fiscalYear: "str", locationId: "int", toLocationId: "int",
   direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", issueEntryId: "int", remarks: "str",
@@ -45,6 +45,7 @@ stockEntryRouter.get("/open-issues", wrap(async (req, res) => {
   const companyId = companyOf(req), branchId = whole(q(req, "branchId"), "branchId");
   res.json(q(req, "for") === "receipt" ? await SE.listIssuesForReceipt(companyId, branchId, optWhole(q(req, "exceptId"), "exceptId") ?? null) : await SE.listOpenIssues(companyId, branchId));
 }));
+stockEntryRouter.get("/cost-bills", wrap(async (req, res) => { res.json(await SE.listCostBills(companyOf(req), whole(q(req, "branchId"), "branchId"), optWhole(q(req, "exceptId"), "exceptId") ?? null)); }));
 stockEntryRouter.get("/cost-ledgers", wrap(async (req, res) => { res.json(await SE.listCostLedgers(companyOf(req))); }));
 stockEntryRouter.get("/", wrap(async (req, res) => {
   res.json(await SE.listStockEntries({

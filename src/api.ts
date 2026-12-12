@@ -574,11 +574,13 @@ export interface StockEntryRow {
   direction: "INCREASE" | "DECREASE" | null; reason: string | null; issuedTo: string | null; isConfirmed: boolean; reversedAt: string | null; locationName: string | null; toLocationName: string | null;
   lineCount: number; totalQty: string; status: "DRAFT" | "CONFIRMED" | "REVERSED";
 }
+export interface CostBill { id: number; invoiceNumber: string; vendorInvoiceNo: string | null; invoiceDate: string | null; amount: string; vendor: string; ledgerId: number | null }
 export interface ReceiptIssue { id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; materials: string; unknownCost: boolean; lines: { productId: number; batchNo: string | null; qty: string; rate: string | null }[] }
 export interface OpenIssue { id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; lines: { productId: number; batchNo: string | null; expiryDate: string | null; unitId: number | null; issued: string; returned: string; remaining: string }[] }
 export const stockEntryApi = {
   openIssues: (companyId: number, branchId: number) => req<OpenIssue[]>(`/api/stock-entries/open-issues?${qstr({ companyId, branchId })}`),
   issuesForReceipt: (companyId: number, branchId: number, exceptId?: number) => req<ReceiptIssue[]>(`/api/stock-entries/open-issues?${qstr({ companyId, branchId, for: "receipt", exceptId })}`),
+  costBills: (companyId: number, branchId: number, exceptId?: number) => req<CostBill[]>(`/api/stock-entries/cost-bills?${qstr({ companyId, branchId, exceptId })}`),
   costLedgers: (companyId: number) => req<{ id: number; code: string; name: string }[]>(`/api/stock-entries/cost-ledgers?${qstr({ companyId })}`),
   lookups: (p: { companyId: number; branchId: number; entryType: StockEntryType; userId?: number }) => req<SalesLookups>(`/api/stock-entries/lookups?${qstr(p)}`),
   list: (p: { companyId: number; branchId: number; entryType: StockEntryType; fiscalYear: string; status?: string; search?: string; limit?: number }) =>

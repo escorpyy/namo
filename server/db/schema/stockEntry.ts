@@ -6,6 +6,7 @@ import { branch, company, user } from "./core";
 import { numberSeries } from "./numberSeries";
 import { location, product, productUnit } from "./products";
 import { generalLedger } from "./accounting";
+import { purchaseBill } from "./purchaseBill";
 
 // ============================================================
 // STOCK ENTRY
@@ -125,6 +126,8 @@ export const stockEntryCost = pgTable(
     stockEntryId: integer().notNull().references(() => stockEntry.id, { onDelete: "cascade" }),
     lineNumber: integer().notNull(),
     generalLedgerId: integer().notNull().references(() => generalLedger.id, { onDelete: "restrict" }),
+    // Set when the cost is a service bill (wages, power...) tagged to this receipt: the amount is then the bill's amount without VAT. One bill feeds one active receipt (service rule).
+    purchaseBillId: integer().references(() => purchaseBill.id, { onDelete: "restrict" }),
     amount: money().notNull(),
     remarks: varchar({ length: 255 }),
     createdAt: createdAt(),
@@ -132,6 +135,7 @@ export const stockEntryCost = pgTable(
   (t) => [
     uniqueIndex("StockEntryCost_stockEntryId_lineNumber_key").on(t.stockEntryId, t.lineNumber),
     index("StockEntryCost_generalLedgerId_idx").on(t.generalLedgerId),
+    index("StockEntryCost_purchaseBillId_idx").on(t.purchaseBillId),
     check("StockEntryCost_lineNumber_check", sql`${t.lineNumber} > 0`),
     check("StockEntryCost_amount_check", sql`${t.amount} > 0`),
   ],

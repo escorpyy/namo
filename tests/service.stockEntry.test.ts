@@ -439,6 +439,34 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
     });
   });
 
+  it("a posted service bill (wages, power...) can be tagged as a factory cost: its amount without VAT, used once", async () => {
+    await run(async (tx, w) => {
+      await rice5(tx, w);
+      const bill = async (over: Record<string, unknown> = {}) => ins(tx, "PurchaseBill", { companyId: w.companyId, branchId: w.branchId, purchaseType: "SERVICE_PURCHASE_OTHERS", invoiceNumber: `SB${Math.random().toString(36).slice(2, 8)}`, invoiceDate: DATE, fiscalYear: "2082/83",
+        vendorGLId: w.glId, basicAmount: 300, termAmount: 39, totalAmount: 339, updatedAt: NOW,
+        ...(over.isPosted === false ? {} : { isPosted: true, journalVoucherId: await ins(tx, "JournalVoucher", { companyId: w.companyId, branchId: w.branchId, voucherNumber: `JV${Math.random().toString(36).slice(2, 8)}`, voucherDate: DATE, fiscalYear: "2082/83", isPosted: true, updatedAt: NOW }) }), ...over });
+      const wages = await bill();
+      const iss = await issued(tx, w, 10); // 50 of rice
+      const fg = await svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: wages, amount: 1 }, { generalLedgerId: w.glId, amount: 50 }] }, 5), ACTOR, { tx });
+      const got = await svc.getStockEntry(fg.id, w.companyId, { tx });
+      expect(got.costs.map((c: any) => c.amount)).toEqual(["300.00", "50.00"]); // the typed 1 is ignored: the bill decides
+      expect(got.costing).toMatchObject({ materials: "50.00", factory: "350.00", total: "400.00", unitCost: "80.000000" });
+      // listed for the draft's own receipt, hidden for everyone else
+      expect((await svc.listCostBills(w.companyId, w.branchId, fg.id, { tx })).map((b) => b.id)).toContain(wages);
+      expect((await svc.listCostBills(w.companyId, w.branchId, null, { tx })).map((b) => b.id)).not.toContain(wages);
+      const iss2 = await issued(tx, w, 5);
+      await fails(svc.saveStockEntry(made(w, iss2.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: wages }] }), ACTOR, { tx }), 409, /already a factory cost of receipt/);
+      await fails(svc.saveStockEntry(made(w, iss2.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: wages }, { generalLedgerId: w.glId, purchaseBillId: wages }] }), ACTOR, { tx }), 400, /listed twice/);
+      await fails(svc.saveStockEntry(made(w, iss2.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: await bill({ purchaseType: "GOODS_PURCHASE_OTHERS" }) }] }), ACTOR, { tx }), 400, /not a service purchase bill/);
+      await fails(svc.saveStockEntry(made(w, iss2.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: await bill({ isPosted: false }) }] }), ACTOR, { tx }), 409, /not posted yet/);
+      await svc.confirmStockEntry(fg.id, ACTOR, { tx });
+      expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).lines[0].unitCost).toBe("80.000000");
+      // reversing the receipt gives the bill back
+      await svc.reverseStockEntry(fg.id, ACTOR, { reason: "wrong" }, { tx });
+      expect((await svc.listCostBills(w.companyId, w.branchId, null, { tx })).map((b) => b.id)).toContain(wages);
+    });
+  });
+
   it("a finished goods receipt that was moved on cannot be reversed when the stock is gone", async () => {
     await run(async (tx, w) => {
       await rice5(tx, w);

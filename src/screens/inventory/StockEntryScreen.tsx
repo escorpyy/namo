@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, RotateCcw } from "lucide-react";
-import { stockEntryApi, type OpenIssue, type ReceiptIssue, type PDoc, type PLookups, type StockEntryType } from "../../api";
+import { stockEntryApi, type OpenIssue, type ReceiptIssue, type CostBill, type PDoc, type PLookups, type StockEntryType } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS } from "../../components/purchase/Bits";
 import { DateCell, RemarksTable, SelectInput, TextInput } from "../../components/purchase/BillTables";
@@ -68,7 +68,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
         numberSeriesId: str(d.numberSeriesId), docNumber: str(d.entryNumber), entryDate: str(d.entryDate), locationId: str(d.locationId), toLocationId: str(d.toLocationId),
         direction: str(d.direction), reason: str(d.reason), issuedTo: str(d.issuedTo), issueEntryId: str(d.issueEntryId), remarks: str(d.remarks),
         lines: d.lines.length ? d.lines.map((l) => lineFromDoc(l, prods.get(str(l.productId)))) : [blankLine()],
-        costs: ((d as any).costs ?? []).map((c: any) => ({ generalLedgerId: str(c.generalLedgerId), amount: str(Number(c.amount)), remarks: str(c.remarks) })),
+        costs: ((d as any).costs ?? []).map((c: any) => ({ generalLedgerId: str(c.generalLedgerId), amount: str(Number(c.amount)), remarks: str(c.remarks), purchaseBillId: c.purchaseBillId ? str(c.purchaseBillId) : "", billLabel: c.billNo ? `Bill ${c.billNo}` : "" })),
       };
     },
     toPayload: (f, doc) => {
@@ -76,7 +76,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
       return {
         entryDate: f.entryDate, fiscalYear: fyCode, remarks: f.remarks.trim() || null,
         locationId: f.locationId ? Number(f.locationId) : null,
-        ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : isAdjust ? { direction: f.direction, reason: f.reason } : isReturn ? { issuedTo: f.issuedTo.trim() || null, issueEntryId: Number(f.issueEntryId) } : isMade ? { issueEntryId: Number(f.issueEntryId), costs: f.costs.filter((c) => !isBlankCost(c)).map((c) => ({ generalLedgerId: Number(c.generalLedgerId), amount: Number(c.amount), remarks: c.remarks.trim() || null })) } : { issuedTo: f.issuedTo.trim() || null }),
+        ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : isAdjust ? { direction: f.direction, reason: f.reason } : isReturn ? { issuedTo: f.issuedTo.trim() || null, issueEntryId: Number(f.issueEntryId) } : isMade ? { issueEntryId: Number(f.issueEntryId), costs: f.costs.filter((c) => !isBlankCost(c)).map((c) => ({ generalLedgerId: Number(c.generalLedgerId), purchaseBillId: c.purchaseBillId ? Number(c.purchaseBillId) : null, amount: Number(c.amount), remarks: c.remarks.trim() || null })) } : { issuedTo: f.issuedTo.trim() || null }),
         ...(doc ? { entryNumber: doc.entryNumber, numberSeriesId: doc.numberSeriesId ?? null } : { entryNumber: f.docNumber.trim() || null, numberSeriesId: f.numberSeriesId ? Number(f.numberSeriesId) : null }),
         // quantity, unit and tracking only: a finished goods receipt is costed on the server from its issue and its factory costs
         lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
@@ -141,11 +141,13 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
   }, [isReturn, p.companyId, p.branchId, doc?.id, doc?.state]);
   // a finished goods receipt is made out of one issue that has not been used yet
   const [receiptIssues, setReceiptIssues] = useState<ReceiptIssue[]>([]);
+  const [costBills, setCostBills] = useState<CostBill[]>([]);
   const [ledgers, setLedgers] = useState<{ id: number; code: string; name: string }[]>([]);
   useEffect(() => {
     if (!isMade) return;
     let live = true;
     stockEntryApi.issuesForReceipt(p.companyId, p.branchId, doc?.id).then((r) => { if (live) setReceiptIssues(r); }, () => {});
+    stockEntryApi.costBills(p.companyId, p.branchId, doc?.id).then((r) => { if (live) setCostBills(r); }, () => {});
     stockEntryApi.costLedgers(p.companyId).then((r) => { if (live) setLedgers(r); }, () => {});
     return () => { live = false; };
   }, [isMade, p.companyId, p.branchId, doc?.id, doc?.state]);
@@ -257,7 +259,7 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
         </WideHeader>}
         lines={<LinesGrid fill kind="challan" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={["r", "amt", "lc", "more", "terms", "net", "link"] as ColKey[]} />}
         below={<div className="shrink-0 space-y-2">
-          {isMade && <FactoryCosts rows={f.costs} ledgers={ledgers} onChange={(costs) => { s.patch({ costs }); s.clearError("costs"); }} readOnly={ro} error={s.err("costs")}
+          {isMade && <FactoryCosts rows={f.costs} ledgers={ledgers} bills={costBills} onChange={(costs) => { s.patch({ costs }); s.clearError("costs"); }} readOnly={ro} error={s.err("costs")}
             materials={materialsNow} qty={qtyTotal} unitCost={state !== "DRAFT" && costing?.unitCost ? Number(costing.unitCost) : null} />}
           {isMade && pickedIssue?.unknownCost && state === "DRAFT" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">Some materials on this issue had no cost on record when they were issued, so the receipt cannot be confirmed with it.</p>}
           {ec("remarks").show && <RemarksTable required={ec("remarks").mandatory} value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} />}
