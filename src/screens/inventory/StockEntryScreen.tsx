@@ -257,10 +257,10 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
             </HField>
           </>}
         </WideHeader>}
-        lines={<LinesGrid fill kind="challan" lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={["r", "amt", "lc", "more", "terms", "net", "link"] as ColKey[]} />}
+        lines={<LinesGrid fill kind="challan" compactTracking lines={f.lines} onChange={(lines) => s.patch({ lines })} lookups={stockLookups} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} hideCols={["r", "amt", "lc", "terms", "net", "link"] as ColKey[]} />}
         below={<div className="shrink-0 space-y-2">
           {isMade && <FactoryCosts rows={f.costs} ledgers={ledgers} bills={costBills} onChange={(costs) => { s.patch({ costs }); s.clearError("costs"); }} readOnly={ro} error={s.err("costs")}
-            materials={materialsNow} qty={qtyTotal} unitCost={state !== "DRAFT" && costing?.unitCost ? Number(costing.unitCost) : null} />}
+            materials={materialsNow} qty={qtyTotal} unitCost={state !== "DRAFT" && costing?.unitCost ? Number(costing.unitCost) : null} confirmed={state !== "DRAFT"} />}
           {isMade && pickedIssue?.unknownCost && state === "DRAFT" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">Some materials on this issue had no cost on record when they were issued, so the receipt cannot be confirmed with it.</p>}
           {ec("remarks").show && <RemarksTable required={ec("remarks").mandatory} value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} />}
         </div>}
@@ -274,7 +274,7 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
             : <><div className="flex justify-between"><span>Location</span><span className="font-semibold text-ink">{locName(f.locationId) ?? "No location"}</span></div>
               {isAdjust ? <div className="flex justify-between"><span>Reason</span><span>{reasonLabel(f.reason)}</span></div> : <div className="flex justify-between"><span>{T.takenBy}</span><span className="truncate">{f.issuedTo.trim() || "—"}</span></div>}</>}
         </div>}
-        stockPanel={<ProductInfoPanel lookups={lk} productId={f.lines[shell.focusLine]?.productId ?? ""} info={productInfo} calendar={p.calendar} currentRate="" />}
+        stockPanel={<ProductInfoPanel lookups={lk} productId={f.lines[shell.focusLine]?.productId ?? ""} info={productInfo} calendar={p.calendar} currentRate="" stockScope={{ locationId: f.locationId ? Number(f.locationId) : null, batchNo: f.lines[shell.focusLine]?.batchNo }} />}
         ledger={<p className="px-3 py-2 text-[12px] text-slate-500">Stock entries do not touch the ledger.</p>}
         footerMain={<CountStrip items={[["Lines", f.lines.filter((l) => !isBlankLine(l)).length], ["Total qty", qtyTotal], ...(isMade && materialsNow !== null ? [["Total cost", (materialsNow + f.costs.reduce((a, c) => a + (Number(c.amount) || 0), 0)).toFixed(2)] as [string, string]] : []), ["Status", state === "DRAFT" ? "Draft" : state === "REVERSED" ? "Reversed" : "Confirmed"]]} />}
         footerButtons={<EntryButtons s={s} doc={doc} ro={ro} canEdit={!!doc && cfg.editable(doc)} canDelete={!!doc && cfg.deletable(doc)} onNew={() => p.onNew()} onClose={p.onClose} tabId={p.tabId} actions={actions} />} />

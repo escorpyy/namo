@@ -24,9 +24,9 @@ export function costError(rows: CostRow[]): string {
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, materials, qty, unitCost }: {
+export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, materials, qty, unitCost, confirmed = false }: {
   rows: CostRow[]; ledgers: { id: number; code: string; name: string }[]; bills: CostBill[]; onChange: (rows: CostRow[]) => void; readOnly: boolean; error?: string;
-  materials: number | null; qty: number; unitCost: number | null;
+  materials: number | null; qty: number; unitCost: number | null; confirmed?: boolean;
 }) {
   const set = (i: number, c: Partial<CostRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...c } : r)));
   const freeBills = bills.filter((b) => !rows.some((r) => r.purchaseBillId === String(b.id)));
@@ -38,7 +38,7 @@ export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, 
     onChange(blank ? [...rows.slice(0, -1), row] : [...rows, row]);
   };
   const factory = costTotal(rows), total = (materials ?? 0) + factory;
-  const per = unitCost ?? (qty > 0 && materials !== null ? total / qty : null);
+  const per = unitCost ?? (!confirmed && qty > 0 && materials !== null ? total / qty : null);
   return (
     <section aria-label="Factory costs" className="rounded-lg border border-slate-200 bg-white">
       <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5">
@@ -69,11 +69,11 @@ export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, 
           {error && <p className="text-[12px] text-rose-600">{error}</p>}
         </div>
         <dl className="space-y-0.5 self-start rounded-md bg-slate-50 px-3 py-2 text-[12.5px]" aria-label="Cost build-up">
-          <div className="flex justify-between"><dt className="text-slate-500">Materials issued</dt><dd className="tabular-nums">{materials === null ? "—" : money(materials)}</dd></div>
+          <div className="flex justify-between"><dt className="text-slate-500" title="Issue materials less any goods already returned">Materials (net of returns)</dt><dd className="tabular-nums">{materials === null ? "—" : money(materials)}</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Factory costs</dt><dd className="tabular-nums">{money(factory)}</dd></div>
           <div className="flex justify-between border-t border-slate-200 pt-0.5 font-semibold"><dt>Total cost</dt><dd className="tabular-nums">{materials === null ? "—" : money(total)}</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Quantity received</dt><dd className="tabular-nums">{qty}</dd></div>
-          <div className="flex justify-between font-semibold text-ink"><dt>Cost per unit</dt><dd className="tabular-nums">{per === null || !Number.isFinite(per) ? "—" : per.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</dd></div>
+          <div className="flex justify-between font-semibold text-ink"><dt title={confirmed ? "Final unit cost on the confirmed receipt" : "Indicative unit cost from current inputs; finalised when the receipt is confirmed"}>Cost per unit <span className="font-normal text-slate-500">({confirmed ? "confirmed" : "estimate"})</span></dt><dd className="tabular-nums">{per === null || !Number.isFinite(per) ? "—" : per.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</dd></div>
         </dl>
       </div>
     </section>

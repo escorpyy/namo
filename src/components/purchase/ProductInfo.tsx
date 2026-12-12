@@ -28,8 +28,10 @@ export function rateDeviation(current: string, last: string | undefined): { pct:
   return Math.abs(pct) >= 10 ? { pct, last: String(last) } : null;
 }
 
-export function ProductInfoPanel({ lookups, productId, info, calendar, currentRate = "" }: {
+export function ProductInfoPanel({ lookups, productId, info, calendar, currentRate = "", stockScope }: {
   lookups: PLookups; productId: string; info: ReturnType<typeof useProductInfo>; calendar: "BS" | "AD"; currentRate?: string;
+  /** Inventory entries scope availability to their header location and, when entered, the active line's batch. */
+  stockScope?: { locationId: number | null; batchNo?: string };
 }) {
   const product = lookups.products.find((x) => String(x.id) === productId);
   const vendors = useMemo(() => new Map(lookups.vendors.map((v) => [v.id, v.name])), [lookups.vendors]);
@@ -37,7 +39,14 @@ export function ProductInfoPanel({ lookups, productId, info, calendar, currentRa
   const date = (v: string | null) => { const s = String(v ?? "").slice(0, 10); return calendar === "BS" ? (adToBs(s) ?? s) : s; };
   if (!product) return <p className="px-3 py-3 text-[12.5px] text-slate-500">Move to a line and pick a product to see its stock and last purchase rates.</p>;
   const { stock, history, error } = info;
-  const onHand = stock?.reduce((sum, r) => sum + Number(r.qty), 0) ?? 0;
+  const scopedStock = stockScope ? (stock ?? []).filter((r) => r.locationId === stockScope.locationId) : (stock ?? []);
+  const selectedBatch = stockScope?.batchNo?.trim() ?? "";
+  const batchStock = selectedBatch ? scopedStock.filter((r) => r.batchNo === selectedBatch) : [];
+  const onHand = scopedStock.reduce((sum, r) => sum + Number(r.qty), 0);
+  const batchOnHand = batchStock.reduce((sum, r) => sum + Number(r.qty), 0);
+  const scopeLocationName = stockScope
+    ? stockScope.locationId === null ? "No location" : locations.get(stockScope.locationId) ?? `Location ${stockScope.locationId}`
+    : "";
   return (
     <div className="space-y-3 px-3 py-2 text-[12.5px]">
       <div className="min-w-0">
@@ -51,12 +60,13 @@ export function ProductInfoPanel({ lookups, productId, info, calendar, currentRa
       })()}
       {product.type !== "STOCK" ? <p className="text-slate-500">Not a stock item: no stock is kept.</p> : (
         <section aria-label="Stock on hand">
-          <div className="flex items-baseline justify-between border-b border-slate-200 pb-1"><span className="text-slate-600">On hand</span><b className="tabular-nums text-ink">{stock === null ? "…" : trimDec(String(onHand))}</b></div>
-          {(stock ?? []).length > 1 && (
+          <div className="flex items-baseline justify-between border-b border-slate-200 pb-1"><span className="truncate text-slate-600" title={stockScope ? `Current on hand at ${scopeLocationName}` : "Current on hand"}>{stockScope ? `At ${scopeLocationName}` : "On hand"}</span><b className="tabular-nums text-ink">{stock === null ? "…" : trimDec(String(onHand))}</b></div>
+          {selectedBatch && <div className="flex items-baseline justify-between border-b border-slate-200 py-1"><span className="truncate text-slate-600" title={`Current on hand for batch ${selectedBatch}`}>Batch {selectedBatch}</span><b className="tabular-nums text-ink">{stock === null ? "…" : trimDec(String(batchOnHand))}</b></div>}
+          {scopedStock.length > 1 && (
             <ul className="mt-1 space-y-0.5">
-              {stock!.slice(0, 6).map((r, i) => (
+              {scopedStock.slice(0, 6).map((r, i) => (
                 <li key={i} className="flex justify-between gap-2 text-slate-600">
-                  <span className="truncate">{r.locationId ? locations.get(r.locationId) ?? `Location ${r.locationId}` : "No location"}{r.batchNo ? ` · ${r.batchNo}` : ""}</span>
+                  <span className="truncate">{stockScope ? "" : `${r.locationId ? locations.get(r.locationId) ?? `Location ${r.locationId}` : "No location"} · `}{r.batchNo || "No batch"}{r.expiryDate ? ` · exp ${date(r.expiryDate)}` : ""}</span>
                   <span className="tabular-nums">{trimDec(r.qty)}</span>
                 </li>
               ))}

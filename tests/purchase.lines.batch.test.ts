@@ -39,6 +39,17 @@ describe("purchase bill lines grid", () => {
     const h = heads(render("", "challan"));
     expect(h).toEqual(expect.arrayContaining(["Mfg Date", "Expiry"]));
   });
+  it("stock entries group batch and expiry in More while keeping the header location separate", () => {
+    const h = renderToStaticMarkup(createElement(LinesGrid, {
+      kind: "challan", compactTracking: true, lines: [{ ...blankLine(), productId: "1", qty: "2" }], onChange: () => {}, lookups,
+      products: new Map([["1", product]]), readOnly: false, errors: {}, calendar: "AD", clearError: () => {}, contextKey: "c",
+    }));
+    const headers = heads(h);
+    expect(headers.indexOf("More")).toBe(headers.indexOf("Product") + 1);
+    for (const hidden of ["Mfg Date", "Expiry", "Location"]) expect(headers).not.toContain(hidden);
+    expect(h).toContain("Add…");
+    expect(h).not.toContain("Add location");
+  });
   it("any filled batch field counts as filled", () => {
     expect(hasBatch({ locationId: "", batchNo: "", manufactureDate: "", expiryDate: "" })).toBe(false);
     expect(hasBatch({ locationId: "", batchNo: " ", manufactureDate: "", expiryDate: "" })).toBe(false);
