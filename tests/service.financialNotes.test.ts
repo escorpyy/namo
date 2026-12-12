@@ -98,9 +98,11 @@ describe.skipIf(!DB_READY)("financial adjustment notes", () => {
       expect(await voucherLines(tx, debit.journalVoucherId)).toEqual([
         { gl: w.vendor, dr: 12.5, cr: 0 }, { gl: w.purchaseGL, dr: 0, cr: 12.5 },
       ]);
-      await expect(tx.transaction((nested: any) => nested.execute(sql`update "FinancialNote" set reason = 'tampered' where id = ${credit.id}`))).rejects.toThrow(/cannot be changed or deleted/i);
+      // drizzle wraps the database error: the trigger's own message is on .cause
+      const tamper = await tx.transaction((nested: any) => nested.execute(sql`update "FinancialNote" set reason = 'tampered' where id = ${credit.id}`)).then(() => "", (e: any) => String(e?.cause?.message ?? e?.message));
+      expect(tamper).toMatch(/cannot be changed or deleted/i);
 
-      await notes.reverseFinancialNote(credit.id, w.companyId, ACTOR, { tx, date: "2025-11-03", reason: "Issued in error" });
+      await notes.reverseFinancialNote(credit.id, w.companyId, ACTOR, { date: "2025-11-03", reason: "Issued in error" }, { tx });
       const reversals = await tx.execute(sql`select count(*)::int as n from "JournalVoucher" where "reversalOfId" = ${credit.journalVoucherId} and "isPosted"`);
       expect(reversals[0].n).toBe(1);
       const afterReverse = await openDocuments(tx, { companyId: w.companyId, kind: "SALES_INVOICE", generalLedgerId: w.customer });
