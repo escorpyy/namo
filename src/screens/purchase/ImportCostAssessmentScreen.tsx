@@ -86,6 +86,16 @@ export const blankTerm = (): AssessmentTerm => ({
   key: Math.random().toString(36).slice(2), termId: "", calcType: "AMOUNT", rate: "", inputAmount: "", allocationBasis: "VALUE",
   capitalizable: true, isOverridden: false, overrideAmount: "", againstLedgerId: "", againstSubLedgerId: "", allocationMode: "AUTO", manual: {},
 });
+export const defaultCostingTerms = (l: PLookups, sameBasis: Basis = "VALUE"): AssessmentTerm[] => (l.terms ?? [])
+  .filter((t: any) => t.category === "COSTING" && t.isActive !== false)
+  .slice()
+  .sort((a: any, b: any) => Number(a.sequence ?? 0) - Number(b.sequence ?? 0) || Number(a.id) - Number(b.id))
+  .map((m: any) => ({
+    ...blankTerm(), termId: String(m.id), calcType: (m.defaultCalcType as AssessmentTerm["calcType"]) || "AMOUNT",
+    rate: m.defaultCalcType === "PERCENT" ? "0" : "", inputAmount: m.defaultCalcType === "AMOUNT" ? "0" : "",
+    allocationBasis: sameBasis, capitalizable: m.affectsStockValue !== false,
+    againstLedgerId: m.defaultAgainstLedgerId ? String(m.defaultAgainstLedgerId) : "",
+  }));
 const safeMoney = (v: unknown) => { try { return formatImportCost(toMicro(String(v ?? "0")), 2); } catch { return "0.00"; } };
 export const asForm = (d: Doc): Form => {
   const terms: AssessmentTerm[] = (d.terms ?? []).map((t: any) => ({
@@ -103,7 +113,10 @@ export const asForm = (d: Doc): Form => {
   };
 };
 
-export const blankForm = (l: PLookups, fyCode: string): Form => ({ importBillId: "", assessmentDate: defaultDate(l.fiscalYears.find((y) => y.code === fyCode)), referenceNo: "", remarks: "", splitMode: "SAME", sameBasis: "VALUE", terms: [blankTerm()] });
+export const blankForm = (l: PLookups, fyCode: string): Form => {
+  const terms = defaultCostingTerms(l);
+  return { importBillId: "", assessmentDate: defaultDate(l.fiscalYears.find((y) => y.code === fyCode)), referenceNo: "", remarks: "", splitMode: "SAME", sameBasis: "VALUE", terms: terms.length ? terms : [blankTerm()] };
+};
 const chargeValue = (t: AssessmentTerm) => (t.isOverridden ? t.overrideAmount : t.calcType === "PERCENT" ? t.rate : t.inputAmount).trim();
 
 export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
@@ -165,7 +178,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const masters = lookups.terms ?? [];
   const termById = useMemo(() => new Map(masters.map((t) => [String(t.id), t])), [masters]);
   const termOptions: ReferenceOption[] = useMemo(
-    () => masters.filter((t: any) => t.category === "COSTING").map((t: any) => ({
+    () => masters.filter((t: any) => t.category === "COSTING" && t.isActive !== false).slice().sort((a: any, b: any) => Number(a.sequence ?? 0) - Number(b.sequence ?? 0) || Number(a.id) - Number(b.id)).map((t: any) => ({
       value: String(t.id), label: t.name, code: t.code, name: t.name,
       detail: `${t.category} · ${t.nature ?? "charge"}${t.distributeToLines ? " · normally capitalized" : ""}`, isActive: t.isActive,
     })),
@@ -256,8 +269,8 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     updateTerm(i, {
       termId: id,
       calcType: (m?.defaultCalcType as AssessmentTerm["calcType"]) || "AMOUNT",
-      rate: m?.defaultCalcType === "PERCENT" && m?.defaultValue != null ? String(m.defaultValue) : "",
-      inputAmount: "",
+      rate: m?.defaultCalcType === "PERCENT" ? "0" : "",
+      inputAmount: m?.defaultCalcType === "AMOUNT" ? "0" : "",
       capitalizable: m?.affectsStockValue !== false,
       allocationBasis: form?.splitMode === "SAME" ? form.sameBasis : masterBasis(id) ?? "VALUE",
       againstLedgerId: against ? String(against) : "",
@@ -314,11 +327,11 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
         const active = next.terms.filter((t) => t.termId);
         const problem = active.find((t) => {
           const value = (t.calcType === "PERCENT" ? t.rate : t.inputAmount).trim();
-          return !t.againstLedgerId || (value !== "" && !/^\d+(\.\d+)?$/.test(value));
+          return (value !== "" && !/^\d+(\.\d+)?$/.test(value)) || (!t.againstLedgerId && value !== "" && Number(value) !== 0);
         });
         if (!active.length) out.terms = "Add at least one charge term";
-        else if (problem && !problem.againstLedgerId) out.terms = "Each charge needs an against ledger (cash, bank, or party)";
-        else if (problem) out.terms = "Charge rate/amount must be a valid non-negative number";
+        else if (problem && !/^\d+(\.\d+)?$/.test(chargeValue(problem))) out.terms = "Charge rate/amount must be a valid non-negative number";
+        else if (problem && !problem.againstLedgerId) out.terms = "Each non-zero charge needs an against ledger (cash, bank, or party)";
         else delete out.terms;
       }
       return out;
@@ -337,7 +350,9 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     if (!form.terms.some((t) => t.termId)) e.terms = "Add at least one charge term";
     for (const t of form.terms) {
       if (!t.termId) continue;
-      if (!t.againstLedgerId) e.terms = "Each charge needs an against ledger (cash, bank, or party)";
+      const value = chargeValue(t);
+      if (value !== "" && !/^\d+(\.\d+)?$/.test(value)) e.terms = "Charge rate/amount must be a valid non-negative number";
+      else if (!t.againstLedgerId && value !== "" && Number(value) !== 0) e.terms = "Each non-zero charge needs an against ledger (cash, bank, or party)";
     }
     setErrors(e);
     if (Object.keys(e).length) {
