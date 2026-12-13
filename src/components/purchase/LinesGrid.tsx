@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { PLookups } from "../../api";
-import { blankLine, dateOrderErr, derivedQty, effectiveQty, isBlankLine, lineAmount, quantityPrecisionErr, trimDec, type LineKind, type LineRow, type Product } from "../../lib/purchaseForm";
+import { blankLine, calculatedLineAmount, dateOrderErr, derivedQty, effectiveQty, isBlankLine, lineAmount, quantityPrecisionErr, trimDec, type LineKind, type LineRow, type Product } from "../../lib/purchaseForm";
 import { toPaise } from "../../lib/money";
 import { fillDownRows } from "../../lib/tableKinds";
 import { useGridRows } from "../table/useGridRows";
@@ -12,7 +12,7 @@ import { focusStep, money } from "./Bits";
 
 type Errs = Record<string, string | undefined>;
 const decOnly = (re: RegExp, set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => { if (re.test(e.target.value)) set(e.target.value); };
-const QTY = /^\d{0,12}(\.\d{0,6})?$/, RATE = /^\d{0,12}(\.\d{0,6})?$/;
+const QTY = /^\d{0,12}(\.\d{0,6})?$/, RATE = /^\d{0,12}(\.\d{0,6})?$/, AMOUNT = /^\d{0,16}(\.\d{0,2})?$/;
 
 export type ColKey = "n" | "p" | "aq" | "au" | "q" | "u" | "r" | "amt" | "bk" | "df" | "terms" | "net" | "more" | "xd" | "lc" | "b" | "mf" | "ex" | "link" | "rm";
 const COL_SIZE: Record<ColKey, string> = {
@@ -23,8 +23,8 @@ const COL_SIZE: Record<ColKey, string> = {
 // a physical count carries two extra columns, so the others are tighter to keep the difference on screen
 const COUNT_SIZE: Partial<Record<ColKey, string>> = { p: "minmax(140px,1.6fr)", more: "112px", aq: "60px", au: "92px", q: "76px", u: "48px", bk: "76px", df: "76px" };
 const COL_HEAD: Record<ColKey, string> = {
-  n: "#", p: "Product", aq: "Alt Qty", au: "Alt Unit", q: "Quantity", u: "Unit", r: "Rate", amt: "Amount", bk: "Book Qty", df: "Difference",
-  terms: "Term Amount", net: "Net Amount", more: "More",
+  n: "#", p: "Product", aq: "Alt Qty", au: "Alt Unit", q: "Quantity", u: "Unit", r: "Rate", amt: "Basic Amount", bk: "Book Qty", df: "Difference",
+  terms: "Term Amount", net: "Line Net", more: "More",
   xd: "Expected", lc: "Location", b: "Batch", mf: "Mfg Date", ex: "Expiry", link: "Linked to", rm: "",
 };
 const CENTER_HEAD = new Set(["Batch"]);
@@ -89,13 +89,18 @@ interface Props {
   defaultMoreOpen?: boolean;
   /** Entry Control: columns the company has hidden on this screen */
   hideCols?: ColKey[];
+  /** Entry Control: whether users may edit rates and directly enter Basic Amounts. */
+  rateEditable?: boolean;
+  amountEditable?: boolean;
+  /** Inline advisory thresholds; save-time enforcement remains server-side. Amount thresholds are in NPR. */
+  amountVariance?: { rule: "IGNORE" | "WARN" | "BLOCK"; thresholdPercent: string; thresholdAmount: string; exchangeRate?: string };
   /** Inventory entries keep location in the header and group tracked batch/expiry fields in the More dialog. */
   compactTracking?: boolean;
   /** physical count: the quantity typed is what was counted; adds the book quantity (stock unit, null while unknown) and the difference */
   bookQty?: (line: LineRow) => number | null;
 }
 
-export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, errors, calendar, clearError, contextKey, lockProducts, minimumExpectedDate, onOpenTerms, termSummary, fill, currency, defaultMoreOpen, hideCols, compactTracking, bookQty }: Props) {
+export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, errors, calendar, clearError, contextKey, lockProducts, minimumExpectedDate, onOpenTerms, termSummary, fill, currency, defaultMoreOpen, hideCols, rateEditable = true, amountEditable = false, amountVariance, compactTracking, bookQty }: Props) {
   const unitCode = useMemo(() => new Map(lookups.units.map((u) => [u.id, kind === "bill" ? u.name : u.code])), [lookups.units, kind]); // the bill shows unit names
   const productOpts = useMemo<ReferenceOption[]>(() => lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} — ${p.description}`, code: p.code, name: p.description, detail: p.type.replaceAll("_", " "), searchText: `${p.type} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive, badge: p.type === "STOCK" ? undefined : p.type.replace("_", " ").toLowerCase() })), [lookups.products]);
   const locOpts = useMemo<ReferenceOption[]>(() => lookups.locations.map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, isActive: l.isActive })), [lookups.locations]);
@@ -134,7 +139,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
     if (stockish && lines.some((row) => row.link)) showLink = true;
     const cols = lineColumns(kind, showAlt, showLoc, showBatch, showExpiry, showLink, hasTerms, kind === "sales" || moreOpen, showMore, !!compactTracking).filter((c) => !hideCols?.includes(c));
     if (bookQty) cols.splice(cols.indexOf("u") + 1, 0, "bk", "df");
-    return { cols, showAlt, showLoc, showBatch, showExpiry, showLink, template: cols.map((c) => (bookQty && COUNT_SIZE[c]) || COL_SIZE[c]).join(" "), heads: cols.map((c) => (currency && (c === "r" || c === "amt") ? `${COL_HEAD[c]} (${currency})` : kind === "bill" && c === "net" ? "Basic Amount" : bookQty && c === "q" ? "Counted" : bookQty && c === "bk" ? "Book" : bookQty && c === "df" ? "Diff." : COL_HEAD[c])) };
+    return { cols, showAlt, showLoc, showBatch, showExpiry, showLink, template: cols.map((c) => (bookQty && COUNT_SIZE[c]) || COL_SIZE[c]).join(" "), heads: cols.map((c) => (currency && (c === "r" || c === "amt") ? `${COL_HEAD[c]} (${currency})` : kind === "bill" && c === "net" ? "Line Net" : bookQty && c === "q" ? "Counted" : bookQty && c === "bk" ? "Book" : bookQty && c === "df" ? "Diff." : COL_HEAD[c])) };
   }, [kind, lines, products, onOpenTerms, currency, moreOpen, showMore, hideCols, compactTracking, !!bookQty]);
 
   const patch = (i: number, p: Partial<LineRow>) => { onChange(lines.map((l, k) => (k === i ? { ...l, ...p } : l))); clearError(...Object.keys(errors).filter((k) => k.startsWith(`L.${i}.`)), "lines"); };
@@ -142,7 +147,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
     const p = products.get(id), l = lines[i];
     patch(i, {
       productId: id, altUnitId: kind === "bill" && p?.alternateUnits[0] ? String(p.alternateUnits[0].unitId) : "", altQty: "", unitId: "", batchNo: p?.tracksBatch ? l.batchNo : "", expiryDate: p?.tracksExpiry ? l.expiryDate : "", manufactureDate: p?.tracksExpiry ? l.manufactureDate : "",
-      rate: l.rate || (kind === "sales" ? (currency ? "" : p?.salesRate && Number(p.salesRate) > 0 ? String(Number(p.salesRate)) : "") : kind !== "challan" && p?.purchaseRate && Number(p.purchaseRate) > 0 ? String(Number(p.purchaseRate)) : ""),
+      rate: l.rate || (kind === "sales" ? (currency ? "" : p?.salesRate && Number(p.salesRate) > 0 ? String(Number(p.salesRate)) : "") : kind !== "challan" && p?.purchaseRate && Number(p.purchaseRate) > 0 ? String(Number(p.purchaseRate)) : ""), basicAmount: "", amountEdited: false,
       locationId: p?.type === "STOCK" ? l.locationId || (p.defaultLocationId ? String(p.defaultLocationId) : "") : "",
     });
   };
@@ -250,6 +255,11 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
             const errMsgs = Object.entries(errors).filter(([k, v]) => k.startsWith(`L.${i}.`) && v).map(([, v]) => v!);
             if (quantityPrecisionError && !errMsgs.includes(quantityPrecisionError)) errMsgs.push(quantityPrecisionError);
             const qtyShown = useAlt ? derivedQty(l, p) : l.qty;
+            const calcAmount = calculatedLineAmount(l, p), enteredAmount = lineAmount(l, p);
+            const varianceFactor = Number(amountVariance?.exchangeRate || "1");
+            const deltaNpr = Math.abs(Number(enteredAmount || 0) - Number(calcAmount || 0)) * varianceFactor;
+            const percentDelta = Math.abs(Number(calcAmount || 0) * varianceFactor) * Number(amountVariance?.thresholdPercent || 0) / 100;
+            const materialVariance = !!amountVariance && amountVariance.rule !== "IGNORE" && l.amountEdited && Number.isFinite(deltaNpr) && deltaNpr > Number(amountVariance.thresholdAmount || 0) && deltaNpr > percentDelta;
             const moreCell = hasMore && layout.cols.includes("more") && (() => {
               // "More": location, batch and expiry of the line in one cell; Enter or a click opens the dialog (like the line's terms)
               const isStock = p?.type === "STOCK", tracked = !!p && (compactTracking ? p.tracksBatch || p.tracksExpiry : kind === "bill" ? needsMore(l) : isStock || p.tracksBatch || p.tracksExpiry);
@@ -290,8 +300,13 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                       <span data-readonly="true" className={`text-right tabular-nums font-semibold ${diff === null || diff === 0 ? "text-slate-500" : diff < 0 ? "text-rose-700" : "text-emerald-700"}`} title={diff === null ? "" : diff < 0 ? "Short" : diff > 0 ? "Excess" : "Matches"}>{diff === null ? "" : diff > 0 ? `+${diff}` : diff}</span>
                     </>);
                   })()}
-                  {layout.cols.includes("r") && <input data-field={`L.${i}.r`} disabled={off || !p} inputMode="decimal" autoComplete="off" value={l.rate} placeholder="0.00" onChange={decOnly(RATE, (v) => patch(i, { rate: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("r", "text-right tabular-nums")} aria-label="Rate" />}
-                  {layout.cols.includes("amt") && <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title="Calculated amount">{money(lineAmount(l, p))}</span>}
+                  {layout.cols.includes("r") && <input data-field={`L.${i}.r`} disabled={off || !p || !rateEditable} inputMode="decimal" autoComplete="off" value={l.rate} placeholder="0.00" onChange={decOnly(RATE, (v) => patch(i, { rate: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("r", "text-right tabular-nums")} aria-label="Rate" />}
+                  {layout.cols.includes("amt") && (amountEditable && !off
+                    ? <input data-field={`L.${i}.amt`} disabled={!p} inputMode="decimal" autoComplete="off" value={l.amountEdited ? l.basicAmount : lineAmount(l, p)} placeholder="0.00"
+                        onChange={decOnly(AMOUNT, (v) => patch(i, { basicAmount: v, amountEdited: v.trim() !== "" }))} onFocus={(e) => e.currentTarget.select()}
+                        className={`${cls("amt", "text-right tabular-nums")} ${materialVariance ? "border-amber-500 bg-amber-50 text-amber-950" : ""}`}
+                        aria-label="Basic Amount" title={materialVariance ? `Entered amount differs from quantity × rate by approximately NPR ${deltaNpr.toFixed(2)}; review before saving.` : "Enter the line's basic amount directly"} />
+                    : <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title="Calculated basic amount">{money(lineAmount(l, p))}</span>)}
                   {hasTerms && onOpenTerms && (() => {
                     const summary = termSummary?.(i) ?? { amount: "0.00", count: 0 };
                     return <button type="button" data-field={`L.${i}.terms`} data-nav={`line-terms-${i}`} disabled={!l.productId} onClick={(event) => { const trigger = event.currentTarget; onOpenTerms(i, () => gridRows.stepFrom(trigger, 1)); }} title={`Edit terms for line ${i + 1}${summary.count ? ` · ${summary.count} term${summary.count === 1 ? "" : "s"}` : ""}`} className={`${kind === "bill" ? "h-7" : "h-8"} w-full px-1 text-right tabular-nums text-cobalt-700 underline decoration-cobalt-200 underline-offset-4 hover:bg-cobalt-50 disabled:text-slate-500 disabled:no-underline focus-visible:outline-2 focus-visible:outline-cobalt-700`}>{summary.amount.startsWith("-") ? `− ${money(summary.amount.slice(1))}` : money(summary.amount || "0")}{summary.count > 0 && <span className="ml-1 text-[10px] text-slate-500 no-underline">({summary.count})</span>}</button>;
@@ -317,6 +332,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                   <button type="button" data-nav="remove-line" disabled={off} onClick={() => remove(i)} title="Remove line (Delete when the row is selected)" aria-label="Remove line" className={`${kind === "bill" ? "h-7 w-7" : "h-8 w-8"} grid place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-cobalt-700 disabled:opacity-30`}><X size={14} /></button>
                 </div>
                 {errMsgs.length > 0 && <p className="px-3 pb-1 text-[12px] text-rose-700">{errMsgs[0]}</p>}
+                {materialVariance && <p className="px-3 pb-1 text-[11px] text-amber-800" role="status">Line {i + 1}: Basic Amount differs from quantity × rate by approximately NPR {deltaNpr.toFixed(2)}; confirm the amount when saving.</p>}
               </div>
             );
           })}

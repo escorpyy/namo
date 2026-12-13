@@ -66,6 +66,15 @@ describe.skipIf(!DB_READY)("Entry Control (API)", () => {
     expect((await put({ JOURNAL_VOUCHER: { noSuchFeature: { show: false } } })).status).toBe(200);
   });
 
+  it("persists line variance thresholds and rejects malformed or out-of-range values", async () => {
+    const saved = await put({ PURCHASE_BILL: { lineAmountVariance: { rule: "WARN", thresholdPercent: "12.50", thresholdAmount: "2500.00" } } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.controls.PURCHASE_BILL.lineAmountVariance).toMatchObject({ rule: "WARN", thresholdPercent: "12.50", thresholdAmount: "2500.00" });
+    expect((await put({ PURCHASE_BILL: { lineAmountVariance: { thresholdPercent: "1000.01" } } })).status).toBe(400);
+    expect((await put({ PURCHASE_BILL: { lineAmountVariance: { thresholdPercent: "12.345" } } })).status).toBe(400);
+    expect((await put({ PURCHASE_BILL: { lineAmountVariance: { thresholdAmount: "-1" } } })).status).toBe(400);
+  });
+
   it("a mandatory remarks / narration is enforced by the server; a hidden feature is never mandatory", async () => {
     const saved = await put({ JOURNAL_VOUCHER: { remarks: { show: true, mandatory: true }, lineNarration: { show: true, mandatory: true } } });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);

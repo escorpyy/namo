@@ -1082,5 +1082,22 @@ describe.skipIf(!DB_READY)("purchase service layer", () => {
         await ret({ reason: "damaged", debitNoteNo: "DN-77" });
       });
     });
+
+    it("purchase bill: direct Basic Amount follows Entry Control and saves after a material variance is acknowledged", async () => {
+      await run(async (tx, W) => {
+        const input = (amount: string) => billIn(W, { lines: [{ productId: W.rice.id, qty: 10, rate: 100, basicAmount: amount }] });
+        await expect(svc.savePurchaseBill(input("1500"), ACTOR, { tx })).rejects.toMatchObject({ status: 409 }); // disabled by default
+        await ins(tx, "EntryControl", { companyId: W.co, module: "PURCHASE_BILL", feature: "lineBasicAmount", isShown: true, isEditable: true, isMandatory: false, ruleLevel: "WARN", updatedAt: NOW });
+        await ins(tx, "EntryControl", { companyId: W.co, module: "PURCHASE_BILL", feature: "lineAmountVariance", isShown: true, isEditable: true, isMandatory: false, ruleLevel: "WARN", thresholdPercent: "25.00", thresholdAmount: "1000.00", updatedAt: NOW });
+
+        const belowMinimum = await svc.savePurchaseBill(input("1500"), ACTOR, { tx }); // >25%, but less than NPR 1,000
+        expect(belowMinimum.basicAmount).toBe("1500.00");
+        await expect(svc.savePurchaseBill(input("3000"), ACTOR, { tx })).rejects.toMatchObject({ status: 409, code: "ENTRY_WARNING" });
+        const saved = await svc.savePurchaseBill(input("3000"), ACTOR, { tx, acknowledge: true });
+        const [line] = await blines(tx, saved.id);
+        expect(n2(line.basicAmount)).toBe("3000.00");
+        expect(saved.basicAmount).toBe("3000.00");
+      });
+    });
   });
 });

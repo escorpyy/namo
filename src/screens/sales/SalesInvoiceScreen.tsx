@@ -20,13 +20,14 @@ import { Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import CustomerSide from "./CustomerSide";
 import { ExportPanel, DATE_KEYS, blankExport, exportFromDoc, foreignCurrency, type ExportValues } from "../../components/sales/ExportPanel";
 import { nprRate } from "../../lib/foreignRate";
+import { toPaise } from "../../lib/money";
 import { LinesGrid, type ColKey } from "../../components/purchase/LinesGrid";
 import { NumberField } from "../../components/purchase/NumberField";
 import { PurchaseInvoiceTotals } from "../../components/purchase/PurchaseInvoiceTotals";
 import { MasterReferencePicker, type ReferenceOption } from "../../components/MasterReferencePicker";
 import { focusStep } from "../../components/purchase/Bits";
 import {
-  addDaysIso, alwaysShowTerms, blankLine, dateErr, dateOrderErr, defaultDate, effectiveQty, isBlankLine, isBlankTerm, lineAmount, lineFromDoc, lineToPayload, str, termFromDoc, trimDec, termToPayload, validateLines, validateTerms,
+  addDaysIso, alwaysShowTerms, blankLine, calculatedLineAmount, dateErr, dateOrderErr, defaultDate, effectiveQty, isBlankLine, isBlankTerm, lineAmount, lineFromDoc, lineToPayload, str, termFromDoc, trimDec, termToPayload, validateLines, validateTerms,
   type LineRow, type TermRow,
 } from "../../lib/purchaseForm";
 import type { StatusInfo } from "../../types";
@@ -103,7 +104,14 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
       return {
         numberSeriesId: str(d.numberSeriesId), docNumber: str(d.invoiceNumber), invoiceDate: str(d.invoiceDate), invoiceType: d.invoiceType === "EXPORT" ? "EXPORT" : "LOCAL", salesType: d.salesType === "SERVICE_SALES" ? "SERVICE_SALES" : "GOODS_SALES", exp: exportFromDoc(d.exportDetail), customerGLId: str(d.customerGLId), subLedgerId: str(d.subLedgerId), agentId: str(d.agentId),
         dueDays: d.dueDays ? str(d.dueDays) : "", dueDate: str(d.dueDate), remarks: str(d.remarks), salesChallanId: str(d.salesChallanId),
-        lines: d.lines.length ? d.lines.map((l) => { const row = lineFromDoc(l, prods.get(str(l.productId))); return d.exportDetail?.exportCurrency && l.foreignRate != null ? { ...row, rate: trimDec(l.foreignRate) } : row; }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc),
+        lines: d.lines.length ? d.lines.map((l) => {
+          const row = lineFromDoc(l, prods.get(str(l.productId)));
+          if (!d.exportDetail?.exportCurrency || l.foreignRate == null) return row;
+          const foreignRow = { ...row, rate: trimDec(l.foreignRate), basicAmount: trimDec(l.foreignAmount ?? ""), amountEdited: false };
+          const calculated = calculatedLineAmount(foreignRow, prods.get(str(l.productId)));
+          const amount = l.foreignAmount == null ? calculated : trimDec(l.foreignAmount);
+          return { ...foreignRow, basicAmount: amount, amountEdited: l.foreignAmount != null && toPaise(amount) !== toPaise(calculated) };
+        }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc),
       };
     },
     toPayload: (f, doc) => {
@@ -116,7 +124,10 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
         ...(doc ? { invoiceNumber: doc.invoiceNumber, numberSeriesId: doc.numberSeriesId ?? null } : { invoiceNumber: nn(f.docNumber), numberSeriesId: f.numberSeriesId ? Number(f.numberSeriesId) : null }),
         lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
           const row = lineToPayload(l, prods.get(l.productId), "sales");
-          return f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? { ...row, rate: null, foreignRate: row.rate } : row; // typed in the invoice currency; the server converts to NPR
+          if (f.invoiceType !== "EXPORT" || !foreignCurrency(f.exp)) return row;
+          const foreignAmount = lineAmount(l, prods.get(l.productId));
+          return { ...row, rate: null, foreignRate: row.rate, foreignAmount: foreignAmount || null,
+            ...(l.amountEdited ? { basicAmount: nprRate(l.basicAmount, f.exp.exportExchangeRate) } : {}) }; // typed in export currency; accounting amount is in NPR
         }),
         exportDetail: f.invoiceType === "EXPORT" ? Object.fromEntries(Object.entries(f.exp).map(([k, v]) => [k, nn(v)])) : null,
         terms: f.terms.filter((t) => !isBlankTerm(t)).map((t) => termToPayload(t, masters.get(t.termId))),
@@ -170,8 +181,11 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
     const priced = live.flatMap((l, i) => {
       const product = products.get(l.productId), qty = effectiveQty(l, product);
       const badAlt = (!!l.altQty && !l.altUnitId) || (!!l.altUnitId && !l.altQty);
-      // in a foreign currency the grid holds the foreign rate; the preview prices in NPR like the server does
-      const amount = lineAmount(f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? { ...l, rate: nprRate(l.rate, f.exp.exportExchangeRate) } : l, product);
+      // The grid holds foreign-currency rate and amount; the preview and saved ledger amounts are in NPR.
+      const pricingLine = f.invoiceType === "EXPORT" && foreignCurrency(f.exp)
+        ? { ...l, rate: nprRate(l.rate, f.exp.exportExchangeRate), ...(l.amountEdited ? { basicAmount: nprRate(l.basicAmount, f.exp.exportExchangeRate) } : {}) }
+        : l;
+      const amount = lineAmount(pricingLine, product);
       if (!product || badAlt || !qty || !parseDec(qty) || parseDec(qty)!.n <= 0n || !l.rate || !parseDec(l.rate) || !amount || (f.invoiceType === "EXPORT" && foreignCurrency(f.exp) && !(Number(f.exp.exportExchangeRate) > 0))) { incomplete = true; return []; }
       return [{ lineNumber: i + 1, basicAmount: amount }];
     });
@@ -265,7 +279,7 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
           </WideHeader>
           {f.invoiceType === "EXPORT" && <div className="border-t border-slate-100 p-2"><ExportPanel value={f.exp} onChange={(exp) => { s.patch({ exp }); s.clearError("exportDetail"); }} readOnly={ro} errors={s.errors} calendar={p.calendar} /></div>}
         </>}
-        lines={<LinesGrid fill kind="sales" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? f.exp.exportCurrency.trim().toUpperCase() : undefined} lines={f.lines} onChange={(lines) => T.updateLines(lines, (c) => s.patch(c))} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
+        lines={<LinesGrid fill kind="sales" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineRate").show ? [] : ["r"]), ...(ec("lineBasicAmount").show ? [] : ["amt"]), ...(ec("lineTerms").show ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} rateEditable={ec("lineRate").edit} amountEditable={ec("lineBasicAmount").show && ec("lineBasicAmount").edit} amountVariance={{ ...ec("lineAmountVariance"), exchangeRate: f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? f.exp.exportExchangeRate : "1" }} currency={f.invoiceType === "EXPORT" && foreignCurrency(f.exp) ? f.exp.exportCurrency.trim().toUpperCase() : undefined} lines={f.lines} onChange={(lines) => T.updateLines(lines, (c) => s.patch(c))} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
                 onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />}
         below={<div className="shrink-0"><RemarksTable value={f.remarks} onChange={(v) => s.patch({ remarks: v })} readOnly={ro} companyId={p.companyId} error={s.err("remarks")} /></div>}
         partyPanel={<div className="min-h-0 flex-1">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { RotateCw, Save } from "lucide-react";
 import { ApiError, entryControlApi, type EntryControlData } from "../api";
-import { ENTRY_RULE_LEVELS, resolveEntry, type EntryControlKind, type EntryFeature, type EntryRuleLevel } from "../../shared/entryControl";
+import { ENTRY_RULE_LEVELS, resolveEntry, type EntryControlKind, type EntryFeature, type EntryRuleLevel, type EntryValues } from "../../shared/entryControl";
 import type { MsgKind, StatusInfo } from "../types";
 
 interface Props { companyId: number; userId: number; setStatus: (status: StatusInfo) => void; dirtyRef: MutableRefObject<boolean> }
@@ -30,7 +30,7 @@ export default function EntryControlScreen({ companyId, userId, setStatus, dirty
   useEffect(() => { setStatus({ mode: dirty ? "edit" : "view", count: data?.modules.length ?? 0, shown: data?.modules.length ?? 0, message: msg.text, kind: msg.kind, hints: HINTS }); }, [dirty, data, msg, setStatus]);
 
   const mod = data?.modules.find((m) => m.key === moduleKey);
-  const set = (f: EntryFeature, patch: Partial<{ show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel }>) =>
+  const set = (f: EntryFeature, patch: Partial<EntryValues>) =>
     setDraft((cur) => ({ ...cur, [moduleKey]: { ...cur[moduleKey], [f.key]: resolveEntry(f, { ...cur[moduleKey]?.[f.key], ...patch }) } }));
 
   const save = async () => {
@@ -95,7 +95,17 @@ export default function EntryControlScreen({ companyId, userId, setStatus, dirty
                       ))}
                       <td className="px-3 py-1.5">
                         {f.controls.includes("rule")
-                          ? <select className="fld" value={v.rule} onChange={(e) => set(f, { rule: e.target.value as EntryRuleLevel })} aria-label={`${f.label}: rule`}>{ENTRY_RULE_LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}</select>
+                          ? <div className="space-y-1.5">
+                              <select className="fld" value={v.rule} onChange={(e) => set(f, { rule: e.target.value as EntryRuleLevel })} aria-label={`${f.label}: rule`}>{ENTRY_RULE_LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}</select>
+                              {f.thresholds && <div className="grid grid-cols-2 gap-1.5">
+                                <label className="text-[10px] text-slate-500">Variance %
+                                  <input className="fld mt-0.5 h-7 w-full" inputMode="decimal" value={v.thresholdPercent} onChange={(e) => set(f, { thresholdPercent: e.target.value })} aria-label={`${f.label}: variance percentage threshold`} />
+                                </label>
+                                <label className="text-[10px] text-slate-500">Min NPR
+                                  <input className="fld mt-0.5 h-7 w-full" inputMode="decimal" value={v.thresholdAmount} onChange={(e) => set(f, { thresholdAmount: e.target.value })} aria-label={`${f.label}: minimum variance amount in NPR`} />
+                                </label>
+                              </div>}
+                            </div>
                           : <span className="text-slate-300">—</span>}
                       </td>
                     </tr>

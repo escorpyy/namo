@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import * as S from "../../db/schema";
 import { HttpError } from "../../routes/_util";
 import { assertDecimalPlaces, type Tx } from "./common";
-import { type Micro, ZERO, mul, roundTo, toMicro } from "./money";
+import { type Micro, ZERO, fmt, mul, roundTo, toMicro } from "./money";
+import { ruleOutcome } from "../entryControl";
+import { basicAmountVarianceExceeds } from "../../../shared/purchase-calculation";
 
 // What a user types on one grid row of an order, challan or bill. Everything else is worked out here.
 export type LineInput = {
@@ -12,6 +14,7 @@ export type LineInput = {
   qty?: string | number | null; // quantity in the stock unit (the second Uom column); derived when altQty is given
   unitId?: number | null;
   rate?: string | number | null;
+  basicAmount?: string | number | null;
 };
 
 export type ResolvedLine = {
@@ -24,16 +27,34 @@ export type ResolvedLine = {
   unitId: number;
   rate: Micro;
   basicAmount: Micro; // qty * rate, whole paisa
+  manualBasicAmount: boolean;
   tracksBatch: boolean;
   tracksExpiry: boolean;
 };
+
+export function assertBasicAmountVariance(
+  lines: ResolvedLine[],
+  control: { rule: "IGNORE" | "WARN" | "BLOCK"; thresholdPercent: string; thresholdAmount: string },
+  acknowledge?: boolean,
+) {
+  if (control.rule === "IGNORE") return;
+  const pct = toMicro(control.thresholdPercent), floor = toMicro(control.thresholdAmount);
+  for (const line of lines) {
+    if (!line.manualBasicAmount) continue;
+    const calculated = roundTo(mul(line.qty, line.rate), 2);
+    const difference = line.basicAmount >= calculated ? line.basicAmount - calculated : calculated - line.basicAmount;
+    if (basicAmountVarianceExceeds(calculated, line.basicAmount, pct, floor)) {
+      ruleOutcome(control.rule, acknowledge, `Line ${line.lineNumber}: entered basic amount ${fmt(line.basicAmount, 2)} differs from quantity × rate (${fmt(calculated, 2)}) by ${fmt(difference, 2)}, above the ${control.thresholdPercent}% and NPR ${control.thresholdAmount} tolerance.`, "lines");
+    }
+  }
+}
 
 // Turns typed rows into complete rows:
 //  - the product must belong to the company, be active, and be something you can buy (not a bundle)
 //  - STOCK products are kept in their base unit; a quantity typed in an alternate unit becomes
 //    qty = altQty * AlternateUnit.conversionFactor (the typed qty is ignored in that case)
 //  - basicAmount = qty * rate rounded to paisa
-export async function resolveLines(tx: Tx, companyId: number, rows: LineInput[], opts: { allowZeroQty?: boolean } = {}): Promise<ResolvedLine[]> {
+export async function resolveLines(tx: Tx, companyId: number, rows: LineInput[], opts: { allowZeroQty?: boolean; allowManualBasicAmount?: boolean } = {}): Promise<ResolvedLine[]> {
   const out: ResolvedLine[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -92,10 +113,17 @@ export async function resolveLines(tx: Tx, companyId: number, rows: LineInput[],
     assertDecimalPlaces(r.rate ?? 0, 6, where("rate can have at most 6 decimal places."), "lines");
     const rate = toMicro(r.rate ?? 0);
     if (rate < ZERO) throw new HttpError(400, where("rate cannot be negative."), "lines");
+    const hasManualAmount = r.basicAmount !== null && r.basicAmount !== undefined && String(r.basicAmount).trim() !== "";
+    if (hasManualAmount && !opts.allowManualBasicAmount) throw new HttpError(400, where("manual basic amount is not allowed for this document."), "lines");
+    if (hasManualAmount) assertDecimalPlaces(r.basicAmount, 2, where("basic amount can have at most 2 decimal places."), "lines");
+    const enteredAmount = hasManualAmount ? toMicro(r.basicAmount) : null;
+    if (enteredAmount !== null && enteredAmount < ZERO) throw new HttpError(400, where("basic amount cannot be negative."), "lines");
 
     out.push({
       lineNumber: n, productId: p.id, productType: p.type as ResolvedLine["productType"],
-      altQty, altUnitId, qty, unitId, rate, basicAmount: roundTo(mul(qty, rate), 2), tracksBatch, tracksExpiry,
+      altQty, altUnitId, qty, unitId, rate,
+      basicAmount: enteredAmount === null ? roundTo(mul(qty, rate), 2) : roundTo(enteredAmount, 2), manualBasicAmount: enteredAmount !== null,
+      tracksBatch, tracksExpiry,
     });
   }
   return out;

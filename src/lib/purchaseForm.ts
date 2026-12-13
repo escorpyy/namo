@@ -2,6 +2,7 @@ import { parseDec } from "../../shared/decimal";
 import { fmt, lineBasicAmount } from "../../shared/purchase-calculation";
 import type { PLookups } from "../api";
 import { isValidAd } from "./nepaliDate";
+import { toPaise } from "./money";
 
 // Form model shared by the Order / Challan / Bill screens. Everything in a form is a string (what the user typed); toPayload turns it into
 // what the API wants. The server does all the real checking and pricing; the checks here only give quick feedback.
@@ -17,6 +18,8 @@ export interface LineRow {
   qty: string;
   unitId: string; // only used when the product has no unit of its own (fixed assets)
   rate: string;
+  basicAmount: string; // optional manually entered line amount
+  amountEdited: boolean;
   locationId: string;
   batchNo: string;
   manufactureDate: string;
@@ -48,7 +51,7 @@ export const str = (v: unknown) => (v == null ? "" : String(v));
 const num = (v: unknown) => (v == null ? "" : trimDec(v));
 
 export const blankLine = (over: Partial<LineRow> = {}): LineRow => ({
-  key: newKey(), productId: "", altQty: "", altUnitId: "", qty: "", unitId: "", rate: "", locationId: "", batchNo: "",
+  key: newKey(), productId: "", altQty: "", altUnitId: "", qty: "", unitId: "", rate: "", basicAmount: "", amountEdited: false, locationId: "", batchNo: "",
   manufactureDate: "", expiryDate: "", expectedDate: "", purchaseOrderLineId: "", challanLineId: "", link: "", ...over,
 });
 export const blankTerm = (over: Partial<TermRow> = {}): TermRow => ({
@@ -59,13 +62,16 @@ export const isBlankTerm = (t: TermRow) => !t.termId;
 
 // A line as the server returns it (order / challan / bill documents).
 export function lineFromDoc(l: Record<string, any>, product: Product | undefined): LineRow {
-  return blankLine({
+  const row = blankLine({
     productId: str(l.productId),
     altQty: num(l.altQty), altUnitId: str(l.altUnitId), qty: num(l.qty), unitId: product && product.baseUnitId ? "" : str(l.unitId), rate: num(l.rate),
+    basicAmount: num(l.basicAmount),
     locationId: str(l.locationId), batchNo: str(l.batchNo), manufactureDate: str(l.manufactureDate), expiryDate: str(l.expiryDate), expectedDate: str(l.expectedDate),
     purchaseOrderLineId: str(l.purchaseOrderLineId), challanLineId: str(l.challanLineId),
     link: [l.orderLineNumber ? `Order line ${l.orderLineNumber}` : "", l.challanLineNumber ? `Challan line ${l.challanLineNumber}` : ""].filter(Boolean).join(" · "),
   });
+  const calculated = calculatedLineAmount(row, product);
+  return { ...row, amountEdited: !!row.basicAmount && toPaise(row.basicAmount) !== toPaise(calculated) };
 }
 export function termFromDoc(t: Record<string, any>): TermRow {
   return blankTerm({
@@ -92,12 +98,13 @@ export function derivedQty(l: LineRow, p: Product | undefined): string {
   return trimDec(`${q / MICRO}.${(q % MICRO).toString().padStart(6, "0")}`);
 }
 export const effectiveQty = (l: LineRow, p: Product | undefined) => (l.altQty && l.altUnitId ? derivedQty(l, p) : l.qty);
-export const lineAmount = (l: LineRow, p: Product | undefined): string => {
+export const calculatedLineAmount = (l: LineRow, p: Product | undefined): string => {
   const q = effectiveQty(l, p);
   if (!q || !l.rate) return "";
   const qty = toMicro(q), rate = toMicro(l.rate);
   return qty === null || rate === null ? "" : fmt(lineBasicAmount(qty, rate), 2);
 };
+export const lineAmount = (l: LineRow, p: Product | undefined): string => l.amountEdited ? l.basicAmount : calculatedLineAmount(l, p);
 
 // ---- payload ----
 const nn = (s: string) => (s.trim() === "" ? null : s.trim());
@@ -108,6 +115,7 @@ export function lineToPayload(l: LineRow, p: Product | undefined, kind: LineKind
   if (useAlt) { out.altQty = l.altQty; out.altUnitId = Number(l.altUnitId); } else out.qty = l.qty;
   if (p && !p.baseUnitId && l.unitId) out.unitId = Number(l.unitId);
   out.rate = nn(l.rate);
+  if ((kind === "bill" || kind === "sales") && l.amountEdited && l.basicAmount.trim() !== "") out.basicAmount = l.basicAmount.trim();
   if (kind === "order") out.expectedDate = nn(l.expectedDate);
   else if (kind === "sales") { // a sales invoice line also says where a stock product is taken from
     out.locationId = l.locationId ? Number(l.locationId) : null; out.batchNo = nn(l.batchNo); out.expiryDate = nn(l.expiryDate);

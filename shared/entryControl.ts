@@ -14,10 +14,11 @@ export type EntryControlKind = "show" | "edit" | "mandatory" | "rule";
 export type EntryFeature = {
   key: string; label: string; hint?: string; group: "Header" | "Lines" | "Rules";
   controls: EntryControlKind[];
+  thresholds?: boolean;
   defaults?: Partial<EntryValues>;
 };
-export type EntryValues = { show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel };
-export const ENTRY_DEFAULTS: EntryValues = { show: true, edit: true, mandatory: false, rule: "WARN" };
+export type EntryValues = { show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel; thresholdPercent: string; thresholdAmount: string };
+export const ENTRY_DEFAULTS: EntryValues = { show: true, edit: true, mandatory: false, rule: "WARN", thresholdPercent: "25.00", thresholdAmount: "1000.00" };
 
 export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT" | "STOCK_ISSUE" | "STOCK_CONSUMPTION" | "STOCK_ISSUE_RETURN" | "STOCK_FINISHED_GOODS" | "STOCK_PHYSICAL";
 export type EntryModule = { key: EntryModuleKey; label: string; features: EntryFeature[] };
@@ -52,6 +53,9 @@ ENTRY_MODULES.push({
     { key: "agent", label: "Salesperson", group: "Header", controls: ["show", "mandatory"] },
     { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
     { key: "lineAlt", label: "Alternate qty and unit (lines)", group: "Lines", controls: ["show"] },
+    { key: "lineRate", label: "Rate column (lines)", group: "Lines", controls: ["show", "edit"] },
+    { key: "lineBasicAmount", label: "Basic amount column (lines)", hint: "Turn on Edit to enter the amount directly instead of accepting only quantity × rate.", group: "Lines", controls: ["show", "edit"], defaults: { edit: false } },
+    { key: "lineAmountVariance", label: "Manual basic amount differs from quantity × rate", hint: "Warn when the difference exceeds both the percentage and minimum-amount thresholds.", group: "Rules", controls: ["rule"], thresholds: true, defaults: { rule: "WARN", thresholdPercent: "25.00", thresholdAmount: "1000.00" } },
     { key: "lineTerms", label: "Line terms and net amount (lines)", group: "Lines", controls: ["show"] },
     { key: "lineMore", label: "Location, batch and expiry (lines)", group: "Lines", controls: ["show"] },
     { key: "creditDays", label: "Due days beyond the customer's credit days", hint: "Checked when the invoice is saved.", group: "Rules", controls: ["rule"], defaults: { rule: "WARN" } },
@@ -67,6 +71,9 @@ ENTRY_MODULES.push({
     { key: "agent", label: "Agent", group: "Header", controls: ["show", "mandatory"] },
     { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
     { key: "lineAlt", label: "Alternate qty and unit (lines)", group: "Lines", controls: ["show"] },
+    { key: "lineRate", label: "Rate column (lines)", group: "Lines", controls: ["show", "edit"] },
+    { key: "lineBasicAmount", label: "Basic amount column (lines)", hint: "Turn on Edit to enter the amount directly instead of accepting only quantity × rate.", group: "Lines", controls: ["show", "edit"], defaults: { edit: false } },
+    { key: "lineAmountVariance", label: "Manual basic amount differs from quantity × rate", hint: "Warn when the difference exceeds both the percentage and minimum-amount thresholds.", group: "Rules", controls: ["rule"], thresholds: true, defaults: { rule: "WARN", thresholdPercent: "25.00", thresholdAmount: "1000.00" } },
     { key: "lineTerms", label: "Line terms and net amount (lines)", group: "Lines", controls: ["show"] },
     { key: "lineMore", label: "Location, batch and expiry (lines)", group: "Lines", controls: ["show"] },
     { key: "creditDays", label: "Due days beyond the vendor's payment term days", hint: "Checked when the bill is saved.", group: "Rules", controls: ["rule"], defaults: { rule: "WARN" } },
@@ -168,6 +175,10 @@ export const entryDefaults = (f: EntryFeature): EntryValues => ({ ...ENTRY_DEFAU
 export function resolveEntry(f: EntryFeature, saved?: Partial<EntryValues> | null): EntryValues {
   const d = entryDefaults(f), out = { ...d };
   for (const k of f.controls) if (saved && saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
+  if (f.thresholds && saved) {
+    if (saved.thresholdPercent !== undefined) out.thresholdPercent = String(saved.thresholdPercent);
+    if (saved.thresholdAmount !== undefined) out.thresholdAmount = String(saved.thresholdAmount);
+  }
   // a hidden field cannot be mandatory
   if (!out.show) out.mandatory = false;
   return out;

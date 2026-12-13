@@ -4,7 +4,7 @@ import { HttpError } from "../routes/_util";
 import { guardPeriod, type LockOverride } from "./periodLock";
 import { numberForSave, usableSeries } from "./numberSeries";
 import { type Actor, type Opts, addDays, assertBranch, assertDateOrder, assertDecimalPlaces, inActorTx, inTx, optDate, parseDate, resolveFiscalYear, today } from "./purchase/common";
-import { resolveLines, type LineInput } from "./purchase/lines";
+import { assertBasicAmountVariance, resolveLines, type LineInput } from "./purchase/lines";
 import { fmt, mul, roundTo, toMicro, ZERO } from "./purchase/money";
 import { cleanExport, EXPORT_COLUMNS, NO_EXPORT, type ExportInput } from "./salesExport";
 import { assertMandatorySalesTerms, recalcSalesTerms, saveSalesTerms, type SalesTermInput } from "./salesInvoiceTerms";
@@ -33,7 +33,7 @@ type SaveInput = {
   dueDate?: string | Date | null;
   remarks?: string | null;
   salesChallanId?: number | null; // bills this delivery note; its lines (challanLineId) take no stock out again
-  lines: (LineInput & { foreignRate?: string | number | null; locationId?: number | null; batchNo?: string | null; expiryDate?: string | Date | null; challanLineId?: number | null })[];
+  lines: (LineInput & { foreignRate?: string | number | null; foreignAmount?: string | number | null; locationId?: number | null; batchNo?: string | null; expiryDate?: string | Date | null; challanLineId?: number | null })[];
   terms?: SalesTermInput[];
   exportDetail?: ExportInput | null; // EXPORT invoices only
 };
@@ -317,7 +317,12 @@ export async function saveSalesInvoice(input: SaveInput, actor: Actor, opts: Wri
       if (fr === null || fr < ZERO) throw new HttpError(400, `Line ${i + 1}: enter the rate in ${ex.currency}.`, "lines");
       return { ...l, foreignRate: fr, rate: fmt(mul(fr, ex.rate)) };
     });
-    const prepared = await resolveLines(tx, input.companyId, lineInputs, { allowZeroQty: false });
+    const invoiceControls = (await entryControlsOf(tx, input.companyId)).SALES_INVOICE;
+    const amountEditable = invoiceControls.lineBasicAmount.show && invoiceControls.lineBasicAmount.edit;
+    const hasManualAmount = input.lines.some((l) => l.basicAmount !== null && l.basicAmount !== undefined && String(l.basicAmount).trim() !== "");
+    if (hasManualAmount && !amountEditable) throw new HttpError(409, "Basic amount is read-only in Entry Control. Enable Edit for the Basic amount column to enter it directly.", "lines");
+    const prepared = await resolveLines(tx, input.companyId, lineInputs, { allowZeroQty: false, allowManualBasicAmount: amountEditable });
+    assertBasicAmountVariance(prepared, invoiceControls.lineAmountVariance, opts.acknowledge);
     if (prepared.some((l) => l.productType === "FIXED_ASSET" || l.productType === "BUNDLE")) throw new HttpError(400, "Direct sales invoices support stock, non-stock and service items only.", "lines");
     assertLinesMatchSalesType(salesType, prepared);
     const salesChallanId = input.salesChallanId ? Number(input.salesChallanId) : null;
@@ -345,11 +350,22 @@ export async function saveSalesInvoice(input: SaveInput, actor: Actor, opts: Wri
     let foreignTotal = ZERO;
     for (const [i, line] of prepared.entries()) {
       const fr = lineInputs[i].foreignRate as bigint | null;
-      if (fr !== null) foreignTotal += roundTo(mul(line.qty, fr), 2);
+      const typedForeignAmount = lineInputs[i].foreignAmount;
+      let savedForeignAmount: bigint | null = null;
+      if (fr !== null) {
+        if (typedForeignAmount !== null && typedForeignAmount !== undefined && String(typedForeignAmount).trim() !== "") {
+          assertDecimalPlaces(typedForeignAmount, 2, `Line ${line.lineNumber}: foreign amount can have at most 2 decimal places.`, "lines");
+          savedForeignAmount = toMicro(typedForeignAmount);
+          if (savedForeignAmount < ZERO) throw new HttpError(400, `Line ${line.lineNumber}: foreign amount cannot be negative.`, "lines");
+        } else savedForeignAmount = roundTo(mul(line.qty, fr), 2);
+        foreignTotal += savedForeignAmount;
+      } else if (typedForeignAmount !== null && typedForeignAmount !== undefined && String(typedForeignAmount).trim() !== "") {
+        throw new HttpError(400, `Line ${line.lineNumber}: foreign amount requires an export currency.`, "lines");
+      }
       const [created] = await tx.insert(S.salesInvoiceLine).values({
         salesInvoiceId: id, lineNumber: line.lineNumber, productId: line.productId, altQty: line.altQty === null ? null : fmt(line.altQty),
         altUnitId: line.altUnitId, qty: fmt(line.qty), unitId: line.unitId, rate: fmt(line.rate), basicAmount: fmt(line.basicAmount),
-        foreignRate: fr === null ? null : fmt(fr), foreignAmount: fr === null ? null : fmt(roundTo(mul(line.qty, fr), 2)),
+        foreignRate: fr === null ? null : fmt(fr), foreignAmount: fr === null ? null : fmt(savedForeignAmount!, 2),
         locationId: input.lines[i].locationId ?? null, batchNo: input.lines[i].batchNo?.trim() || null, expiryDate: optDate(input.lines[i].expiryDate, "expiryDate"),
         challanLineId: input.lines[i].challanLineId ? Number(input.lines[i].challanLineId) : null,
       }).returning({ id: S.salesInvoiceLine.id, lineNumber: S.salesInvoiceLine.lineNumber });

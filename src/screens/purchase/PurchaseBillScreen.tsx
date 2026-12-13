@@ -16,11 +16,12 @@ import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import { useTermsDialog } from "../../components/purchase/TermsDialog";
 import { PurchaseInvoiceTotals } from "../../components/purchase/PurchaseInvoiceTotals";
 import {
-  alwaysShowTerms, blankLine, copyBillForm, dateErr, dateOrderErr, defaultDate, effectiveQty, isBlankLine, isBlankTerm, lineAmount, lineFromDoc, lineToPayload, str, termFromDoc, termToPayload, trimDec, validateLines, validateTerms,
+  alwaysShowTerms, blankLine, calculatedLineAmount, copyBillForm, dateErr, dateOrderErr, defaultDate, effectiveQty, isBlankLine, isBlankTerm, lineAmount, lineFromDoc, lineToPayload, str, termFromDoc, termToPayload, trimDec, validateLines, validateTerms,
   type LineRow, type TermRow,
 } from "../../lib/purchaseForm";
 import { parseDec } from "../../../shared/decimal";
 import { fmt, toMicro } from "../../../shared/purchase-calculation";
+import { toPaise } from "../../lib/money";
 import { isForeign, nprRate } from "../../lib/foreignRate";
 import { adToBs } from "../../lib/nepaliDate";
 import { previewPurchase } from "../../../shared/purchase-preview";
@@ -86,7 +87,14 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         numberSeriesId: str(d.numberSeriesId), docNumber: str(d.invoiceNumber), invoiceDate: str(d.invoiceDate), invoiceType: d.invoiceType, purchaseType: str(d.purchaseType), vendorGLId: str(d.vendorGLId), subLedgerId: str(d.subLedgerId), agentId: str(d.agentId),
         vendorInvoiceNo: str(d.vendorInvoiceNo), vendorInvoiceDate: str(d.vendorInvoiceDate), dueDays: str(d.dueDays), dueDate: str(d.dueDate), remarks: str(d.remarks), tdsApplicable: !!d.tdsApplicable,
         purchaseChallanId: str(d.purchaseChallanId), purchaseOrderId: str(d.purchaseOrderId), importCostForBillId: str(d.importCostForBillId), importCostAllocationBasis: d.importCostAllocationBasis === "QUANTITY" ? "QUANTITY" : "VALUE", importCostTreatment: d.importCostTreatment === "LANDED_ONLY" ? "LANDED_ONLY" : "CIF", challanNo: str(d.challanNumber), orderNo: str(d.orderNumber),
-        lines: d.lines.length ? d.lines.map((l) => { const row = lineFromDoc(l, prods.get(str(l.productId))); return isForeign(imp.currencyCode) && l.foreignRate != null ? { ...row, rate: trimDec(l.foreignRate) } : row; }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc), imp,
+        lines: d.lines.length ? d.lines.map((l) => {
+          const row = lineFromDoc(l, prods.get(str(l.productId)));
+          if (!isForeign(imp.currencyCode) || l.foreignRate == null) return row;
+          const foreignRow = { ...row, rate: trimDec(l.foreignRate), basicAmount: trimDec(l.foreignAmount ?? ""), amountEdited: false };
+          const calculated = calculatedLineAmount(foreignRow, prods.get(str(l.productId)));
+          const amount = l.foreignAmount == null ? calculated : trimDec(l.foreignAmount);
+          return { ...foreignRow, basicAmount: amount, amountEdited: l.foreignAmount != null && toPaise(amount) !== toPaise(calculated) };
+        }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc), imp,
       };
     },
     toPayload: (f, doc) => {
@@ -102,7 +110,10 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         importCostForBillId: f.importCostForBillId ? Number(f.importCostForBillId) : null, importCostAllocationBasis: f.importCostAllocationBasis, importCostTreatment: f.importCostTreatment,
         lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
           const row = lineToPayload(l, prods.get(l.productId), "bill");
-          return f.invoiceType === "IMPORT" && isForeign(f.imp.currencyCode) && !(doc && doc.lines.some((x: any) => x.foreignRate == null)) ? { ...row, rate: null, foreignRate: row.rate } : row; // typed in the invoice currency; the server converts to NPR
+          if (f.invoiceType !== "IMPORT" || !isForeign(f.imp.currencyCode) || (doc && doc.lines.some((x: any) => x.foreignRate == null))) return row;
+          const foreignAmount = lineAmount(l, prods.get(l.productId));
+          return { ...row, rate: null, foreignRate: row.rate, foreignAmount: foreignAmount || null,
+            ...(l.amountEdited ? { basicAmount: nprRate(l.basicAmount, f.imp.exchangeRate) } : {}) }; // line amount is typed in document currency; the override is stored in NPR
         }),
         terms: f.terms.filter((t) => !isBlankTerm(t)).map((t) => termToPayload(t, masters.get(t.termId))),
         importDetail: f.invoiceType === "IMPORT" ? Object.fromEntries(IMPORT_FIELDS.map((k) => [k.key, nn(f.imp[k.key] ?? "")])) : null,
@@ -162,7 +173,10 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         incompleteLines = true;
         return [];
       }
-      const amount = lineAmount(foreignOn && isForeign(f.imp.currencyCode) ? { ...line, rate: nprRate(line.rate, f.imp.exchangeRate) } : line, product); // a foreign-currency bill is priced in NPR like the server does
+      const pricingLine = foreignOn && isForeign(f.imp.currencyCode)
+        ? { ...line, rate: nprRate(line.rate, f.imp.exchangeRate), ...(line.amountEdited ? { basicAmount: nprRate(line.basicAmount, f.imp.exchangeRate) } : {}) }
+        : line;
+      const amount = lineAmount(pricingLine, product); // a foreign-currency bill is priced in NPR like the server does
       if (!amount) {
         incompleteLines = true;
         return [];
@@ -635,7 +649,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           <div className="lg-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
           {/* the lines take whatever height is left */}
           <section aria-label="Lines" className="flex min-h-[240px] flex-1 flex-col [&>.lg-card]:min-h-0 [&>.lg-card]:flex-1 [&>.lg-card]:rounded-none">
-            <LinesGrid fill kind="bill" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineTerms").show && hasLineTerms ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} currency={foreignOn ? f.imp.currencyCode.trim().toUpperCase() : undefined} lines={f.lines} onChange={updateBillLines} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
+            <LinesGrid fill kind="bill" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineRate").show ? [] : ["r"]), ...(ec("lineBasicAmount").show ? [] : ["amt"]), ...(ec("lineTerms").show && hasLineTerms ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} rateEditable={ec("lineRate").edit} amountEditable={ec("lineBasicAmount").show && ec("lineBasicAmount").edit} amountVariance={{ ...ec("lineAmountVariance"), exchangeRate: foreignOn ? f.imp.exchangeRate : "1" }} currency={foreignOn ? f.imp.currencyCode.trim().toUpperCase() : undefined} lines={f.lines} onChange={updateBillLines} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
               onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />
           </section>
           <div className="shrink-0"><BillRemarksTable f={f} readOnly={ro} companyId={p.companyId} err={s.err} patch={s.patch} /></div>

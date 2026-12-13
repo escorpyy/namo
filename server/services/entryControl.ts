@@ -14,7 +14,7 @@ export async function entryControlsOf(tx: Tx | typeof db, companyId: number): Pr
     out[m.key] = {};
     for (const f of m.features) {
       const r = by.get(`${m.key}.${f.key}`);
-      out[m.key][f.key] = resolveEntry(f, r ? { show: r.isShown, edit: r.isEditable, mandatory: r.isMandatory, rule: r.ruleLevel as EntryValues["rule"] } : null);
+      out[m.key][f.key] = resolveEntry(f, r ? { show: r.isShown, edit: r.isEditable, mandatory: r.isMandatory, rule: r.ruleLevel as EntryValues["rule"], thresholdPercent: String(r.thresholdPercent), thresholdAmount: String(r.thresholdAmount) } : null);
     }
   }
   return out;

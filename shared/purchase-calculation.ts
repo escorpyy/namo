@@ -72,6 +72,13 @@ export const percentOf = (base: Micro, ratePercent: Micro): Micro => roundTo(div
 export const sum = (values: Micro[]): Micro => values.reduce((a, b) => a + b, ZERO);
 export const lineBasicAmount = (qty: Micro, rate: Micro): Micro => roundTo(mul(qty, rate), 2);
 
+/** True only when a manual Basic Amount differs from qty × rate by more than both configured tolerances. */
+export function basicAmountVarianceExceeds(calculated: Micro, entered: Micro, thresholdPercent: Micro, thresholdAmount: Micro): boolean {
+  const difference = entered >= calculated ? entered - calculated : calculated - entered;
+  const percentLimit = percentOf(calculated, thresholdPercent);
+  return difference > thresholdAmount && difference > percentLimit;
+}
+
 /** Allocate an amount in whole paisa, preserving its exact total; ties award the remainder to earlier lines. */
 export function allocateByWeights(amount: Micro, weights: Micro[]): Micro[] {
   if (weights.length === 0) throw new PurchaseCalculationError("There are no lines to distribute this term over.");

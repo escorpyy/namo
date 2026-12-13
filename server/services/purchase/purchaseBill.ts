@@ -4,13 +4,13 @@ import { withInitialPostedChildInsert } from "../../db/audit";
 import * as S from "../../db/schema";
 import { HttpError } from "../../routes/_util";
 import { guardPeriod, type LockOverride } from "../periodLock";
-import { type Actor, type Opts, type Tx, addDays, assertBranch, assertDateOrder, assertVendorLedger, idList, inActorTx, inTx, optDate, parseDate, resolveFiscalYear, today } from "./common";
+import { type Actor, type Opts, type Tx, addDays, assertBranch, assertDateOrder, assertDecimalPlaces, assertVendorLedger, idList, inActorTx, inTx, optDate, parseDate, resolveFiscalYear, today } from "./common";
 import { numberForSave } from "../numberSeries";
 import { assertMandatoryTerms, recalcTerms, saveTerms, type TermInput } from "./docTerms";
 import { assertLinesMatchPurchaseType } from "./billTypes";
 import { landed } from "./landed";
 import { importCostBasis } from "./importCostBasis";
-import { resolveLines, type LineInput } from "./lines";
+import { assertBasicAmountVariance, resolveLines, type LineInput } from "./lines";
 import { ZERO, fmt, mul, roundTo, toMicro, type Micro } from "./money";
 import { recordMovements, reverseMovements } from "../stockLedger";
 import { billedByChallanLine, billedByOrderLine, pending, withTolerance } from "./quantities";
@@ -32,6 +32,7 @@ import { assertGlEntryAllowed } from "../glEntryControl";
 
 export type BillLineInput = LineInput & {
   foreignRate?: string | number | null; // IMPORT bill in a foreign currency: the rate typed in that currency
+  foreignAmount?: string | number | null; // manual amount in the import currency, when supplied
   challanLineId?: number | null; // the challan line this bills
   purchaseOrderLineId?: number | null; // the order line this bills (reachable through the challan line too)
   locationId?: number | null;
@@ -299,9 +300,28 @@ export function savePurchaseBill(input: PurchaseBillInput, actor: Actor, opts: O
       if (fr === null || fr < ZERO) throw new HttpError(400, `Line ${i + 1}: enter the rate in ${cur}.`, "lines");
       return { ...l, foreignRate: fr, rate: fmt(mul(fr, xr)) };
     });
-    const lines = await resolveLines(tx, input.companyId, lineInputs, { allowZeroQty: false });
+    const billControls = (await entryControlsOf(tx, input.companyId)).PURCHASE_BILL;
+    const amountEditable = billControls.lineBasicAmount.show && billControls.lineBasicAmount.edit;
+    const hasManualAmount = input.lines.some((l) => l.basicAmount !== null && l.basicAmount !== undefined && String(l.basicAmount).trim() !== "");
+    if (hasManualAmount && !amountEditable) throw new HttpError(409, "Basic amount is read-only in Entry Control. Enable Edit for the Basic amount column to enter it directly.", "lines");
+    const lines = await resolveLines(tx, input.companyId, lineInputs, { allowZeroQty: false, allowManualBasicAmount: amountEditable });
+    assertBasicAmountVariance(lines, billControls.lineAmountVariance, opts.acknowledge);
     let foreignTotal = ZERO;
-    const foreignAmounts = lines.map((l, i) => { const fr = lineInputs[i].foreignRate; const a = fr === null ? null : roundTo(mul(l.qty, fr), 2); if (a !== null) foreignTotal += a; return a; });
+    const foreignAmounts = lines.map((l, i) => {
+      const fr = lineInputs[i].foreignRate;
+      if (fr === null) return null;
+      const typed = lineInputs[i].foreignAmount;
+      if (typed !== null && typed !== undefined && String(typed).trim() !== "") {
+        assertDecimalPlaces(typed, 2, `Line ${i + 1}: foreign amount can have at most 2 decimal places.`, "lines");
+        const a = toMicro(typed);
+        if (a < ZERO) throw new HttpError(400, `Line ${i + 1}: foreign amount cannot be negative.`, "lines");
+        foreignTotal += a;
+        return roundTo(a, 2);
+      }
+      const a = roundTo(mul(l.qty, fr), 2);
+      foreignTotal += a;
+      return a;
+    });
     if (!isAdditional) assertLinesMatchPurchaseType(purchaseType, lines);
     await checkBillQuantities(tx, existing?.id ?? 0, lines.map((l, i) => ({ lineNumber: l.lineNumber, qty: l.qty, challanLineId: input.lines[i].challanLineId ?? null, purchaseOrderLineId: input.lines[i].purchaseOrderLineId ?? null })), opts.tolerancePercent);
 

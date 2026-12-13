@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDaysIso, alwaysShowTerms, blankLine, blankTerm, copyBillForm, dialogTermRows, dialogTermsToApply, isHiddenTerm, isZeroTerm, pickableTerms, type Term } from "../src/lib/purchaseForm";
+import { addDaysIso, alwaysShowTerms, blankLine, blankTerm, copyBillForm, dialogTermRows, dialogTermsToApply, isHiddenTerm, isZeroTerm, lineAmount, lineFromDoc, lineToPayload, pickableTerms, type Term } from "../src/lib/purchaseForm";
 
 // Copying a bill keeps what is worth re-using and drops everything that identifies the original or links it to other documents.
 describe("copyBillForm", () => {
@@ -29,6 +29,22 @@ describe("copyBillForm", () => {
     expect(source.vendorInvoiceNo).toBe("INV-77");
     expect(source.lines[0].challanLineId).toBe("31");
     expect(source.imp.customsDeclarationNo).toBe("CUS-9");
+  });
+});
+
+describe("direct line Basic Amount", () => {
+  it("keeps a manually entered amount through hydration and uses it instead of quantity × rate", () => {
+    const line = lineFromDoc({ productId: 9, qty: "2", unitId: 1, rate: "100", basicAmount: "175.50" }, undefined);
+    expect(line.amountEdited).toBe(true);
+    expect(lineAmount(line, undefined)).toBe("175.5");
+  });
+
+  it("serializes manual Basic Amount only for purchase bills and sales invoices", () => {
+    const line = blankLine({ productId: "9", qty: "2", rate: "100", basicAmount: "175.50", amountEdited: true });
+    expect(lineToPayload(line, undefined, "bill")).toMatchObject({ rate: "100", basicAmount: "175.50" });
+    expect(lineToPayload(line, undefined, "sales")).toMatchObject({ rate: "100", basicAmount: "175.50" });
+    expect(lineToPayload(line, undefined, "order")).not.toHaveProperty("basicAmount");
+    expect(lineToPayload(line, undefined, "challan")).not.toHaveProperty("basicAmount");
   });
 });
 

@@ -1,0 +1,2 @@
+ALTER TABLE "EntryControl" ADD COLUMN "thresholdPercent" numeric(7, 2) DEFAULT '25.00' NOT NULL;--> statement-breakpoint
+ALTER TABLE "EntryControl" ADD COLUMN "thresholdAmount" numeric(18, 2) DEFAULT '1000.00' NOT NULL;

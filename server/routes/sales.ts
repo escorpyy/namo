@@ -9,7 +9,7 @@ import { whole, optWhole, q, companyOf, idOf, lockOverrideOf, acknowledgedOf, ac
 
 export const salesRouter = Router();
 const MAX_LINES = 500, MAX_TERMS = 100;
-const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", rate: "num", foreignRate: "num", locationId: "int", batchNo: "str", expiryDate: "date", challanLineId: "int" } as const satisfies Record<string, Kind>;
+const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", unitId: "int", rate: "num", foreignRate: "num", basicAmount: "num", foreignAmount: "num", locationId: "int", batchNo: "str", expiryDate: "date", challanLineId: "int" } as const satisfies Record<string, Kind>;
 const TERM = { termId: "int", lineNumber: "int", calcType: ["PERCENT", "AMOUNT"], rate: "num", inputAmount: "num", isOverridden: "bool", overrideAmount: "num" } as const satisfies Record<string, Kind>;
 const HEAD = { invoiceNumber: "str", numberSeriesId: "int", invoiceDate: "date", invoiceType: ["LOCAL", "EXPORT"], salesType: ["GOODS_SALES", "SERVICE_SALES"], fiscalYear: "str", customerGLId: "int", subLedgerId: "int", agentId: "int", dueDays: "int", dueDate: "date", remarks: "str", salesChallanId: "int" } as const satisfies Record<string, Kind>;
 

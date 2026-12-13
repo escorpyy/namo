@@ -308,7 +308,7 @@ export function getPurchaseBill(id: number, companyId: number) {
         challanLineId: l.challanLineId, challanLineNumber: l.challanLineId ? clNo.get(l.challanLineId) ?? null : null,
         purchaseOrderLineId: l.purchaseOrderLineId, orderLineNumber: l.purchaseOrderLineId ? olNo.get(l.purchaseOrderLineId) ?? null : null,
         altQty: l.altQty, altUnitId: l.altUnitId, altUnitCode: l.altUnitId ? units.get(l.altUnitId) ?? null : null,
-        qty: l.qty, unitId: l.unitId, unitCode: units.get(l.unitId) ?? null, rate: l.rate, basicAmount: amt(l.basicAmount),
+        qty: l.qty, unitId: l.unitId, unitCode: units.get(l.unitId) ?? null, rate: l.rate, basicAmount: amt(l.basicAmount), foreignRate: l.foreignRate, foreignAmount: l.foreignAmount == null ? null : amt(l.foreignAmount),
         allocatedTermAmount: amt(l.allocatedTermAmount), landedAmount: amt(l.landedAmount), landedRate: l.landedRate,
         returnedQty: fmt(returnedQty.get(l.id) ?? 0n), returnableQty: fmt(toMicro(l.qty) - (returnedQty.get(l.id) ?? 0n)),
         locationId: l.locationId, locationCode: l.locationId ? locs.get(l.locationId) ?? null : null,

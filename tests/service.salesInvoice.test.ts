@@ -289,6 +289,23 @@ describe.skipIf(!DB_READY)("sales invoice service layer", () => {
     });
   });
 
+  it("manual Basic Amount: Entry Control, both variance thresholds, warning acknowledgement, and saved line value", async () => {
+    await run(async (tx, w) => {
+      const input = (amount: string) => draftInput(w, { lines: [{ productId: w.productId, qty: 1, unitId: w.unitId, rate: 100, basicAmount: amount }] });
+      await expect(svc.saveSalesInvoice(input("1500"), ACTOR, { tx })).rejects.toMatchObject({ status: 409 }); // disabled by default
+      await ins(tx, "EntryControl", { companyId: w.companyId, module: "SALES_INVOICE", feature: "lineBasicAmount", isShown: true, isEditable: true, isMandatory: false, ruleLevel: "WARN", updatedAt: NOW });
+      await ins(tx, "EntryControl", { companyId: w.companyId, module: "SALES_INVOICE", feature: "lineAmountVariance", isShown: true, isEditable: true, isMandatory: false, ruleLevel: "WARN", thresholdPercent: "25.00", thresholdAmount: "1000.00", updatedAt: NOW });
+
+      const belowMinimum = await svc.saveSalesInvoice(input("1500"), ACTOR, { tx }); // >25%, but the absolute difference is below NPR 1,000
+      expect(belowMinimum.basicAmount).toBe("1500.00");
+      await expect(svc.saveSalesInvoice(input("3000"), ACTOR, { tx })).rejects.toMatchObject({ status: 409, code: "ENTRY_WARNING" });
+      const saved = await svc.saveSalesInvoice(input("3000"), ACTOR, { tx, acknowledge: true });
+      const [line] = await rows(tx, sql`select "basicAmount" from "SalesInvoiceLine" where "salesInvoiceId" = ${saved.id}`);
+      expect(Number(line.basicAmount)).toBe(3000);
+      expect(saved.basicAmount).toBe("3000.00");
+    });
+  });
+
   it("challan: confirming takes the goods out once, and an invoice that bills it takes nothing out again", async () => {
     await run(async (tx, w) => {
       const ch = await import("../server/services/salesChallan");
