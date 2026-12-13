@@ -27,6 +27,7 @@ export const DOCUMENT_TYPES = [
   { key: "STOCK_CONSUMPTION", label: "Stock Consumption", module: "Inventory" },
   { key: "STOCK_ISSUE_RETURN", label: "Stock Issue Return", module: "Inventory" },
   { key: "STOCK_FINISHED_GOODS", label: "Finished Goods Receipt", module: "Inventory" },
+  { key: "STOCK_PHYSICAL", label: "Physical Stock", module: "Inventory" },
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number]["key"];
 export const documentType = (key: string) => DOCUMENT_TYPES.find((d) => d.key === key);

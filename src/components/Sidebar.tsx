@@ -35,6 +35,7 @@ import {
     "stock-issue-return",
     "stock-consumption",
     "stock-finished-goods",
+    "physical-stock",
     "sales-invoices",
     "purchase-returns",
     "sales-returns",

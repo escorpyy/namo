@@ -129,7 +129,7 @@ export function termToPayload(t: TermRow, m: Term | undefined) {
 }
 
 // ---- quick checks (the server checks everything again) ----
-export function validateLines(lines: LineRow[], products: Map<string, Product>, opts: { rate: "required" | "optional"; tracking: boolean; units?: Map<number, { code: string; decimalPlaces: number }> }): Record<string, string> {
+export function validateLines(lines: LineRow[], products: Map<string, Product>, opts: { rate: "required" | "optional"; tracking: boolean; counted?: boolean; units?: Map<number, { code: string; decimalPlaces: number }> }): Record<string, string> {
   const e: Record<string, string> = {};
   const live = lines.map((l, i) => ({ l, i })).filter(({ l }) => !isBlankLine(l));
   if (!live.length) { e.lines = "Add at least one line."; return e; }
@@ -140,7 +140,8 @@ export function validateLines(lines: LineRow[], products: Map<string, Product>, 
     if (l.altQty && !l.altUnitId) set("au", "an alternate quantity needs its unit.");
     if (l.altUnitId && !l.altQty && !l.qty) set("aq", "an alternate unit needs its quantity.");
     const q = effectiveQty(l, p);
-    if (!q || !(Number(q) > 0)) set(l.altQty ? "aq" : "q", "quantity must be greater than zero.");
+    if (opts.counted && !q) set(l.altQty ? "aq" : "q", "enter the counted quantity (0 if none was found).");
+    else if (!q || (!opts.counted && !(Number(q) > 0))) set(l.altQty ? "aq" : "q", "quantity must be greater than zero.");
     else if (!parseDec(q)) set("q", "quantity is not a valid number.");
     const quantityUnitId = l.altQty ? Number(l.altUnitId) : p.baseUnitId ?? (l.unitId ? Number(l.unitId) : 0);
     const quantityPrecisionError = quantityPrecisionErr(l.altQty || l.qty, opts.units?.get(quantityUnitId), l.altQty ? "Alternate quantity" : "Quantity");

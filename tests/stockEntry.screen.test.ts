@@ -140,4 +140,16 @@ describe("stock entry screens", () => {
     const form = cfg.toForm({ id: 3, entryNumber: "FG-1", entryDate: "2026-01-10", issueEntryId: 7, lines: [], costs: [{ generalLedgerId: 4, amount: "150.50", remarks: null }] } as unknown as PDoc, lookups);
     expect(form.costs).toEqual([{ generalLedgerId: "4", amount: "150.5", remarks: "", purchaseBillId: "", billLabel: "" }]);
   });
+
+  it("a physical count accepts zero, asks for every counted quantity and sends no direction or reason", () => {
+    const cfg = stockEntryConfig("PHYSICAL", "2082/83", api, () => lookups);
+    const head = { ...cfg.emptyForm(lookups), entryDate: "2026-01-10", locationId: "1" };
+    expect(Object.values(cfg.validate({ ...head, lines: [line({ productId: "10", qty: "0" })] }, lookups)).filter(Boolean)).toEqual([]);
+    expect(cfg.validate({ ...head, lines: [line({ productId: "10", qty: "" })] }, lookups)["L.0.q"]).toMatch(/counted quantity/);
+    const body = cfg.toPayload({ ...head, lines: [line({ productId: "10", qty: "0" })] }, undefined) as any;
+    expect(body).toMatchObject({ locationId: 1 });
+    expect(body.lines[0].qty).toBe("0");
+    for (const k of ["direction", "reason", "toLocationId", "issuedTo"]) expect(k in body).toBe(false);
+    expect(TYPE_TEXT.PHYSICAL.docType).toBe("STOCK_PHYSICAL");
+  });
 });

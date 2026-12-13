@@ -19,7 +19,7 @@ export type EntryFeature = {
 export type EntryValues = { show: boolean; edit: boolean; mandatory: boolean; rule: EntryRuleLevel };
 export const ENTRY_DEFAULTS: EntryValues = { show: true, edit: true, mandatory: false, rule: "WARN" };
 
-export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT" | "STOCK_ISSUE" | "STOCK_CONSUMPTION" | "STOCK_ISSUE_RETURN" | "STOCK_FINISHED_GOODS";
+export type EntryModuleKey = "CASH_BANK_VOUCHER" | "JOURNAL_VOUCHER" | "SALES_INVOICE" | "PURCHASE_BILL" | "SALES_CHALLAN" | "PURCHASE_CHALLAN" | "PURCHASE_RETURN" | "SALES_RETURN" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT" | "STOCK_ISSUE" | "STOCK_CONSUMPTION" | "STOCK_ISSUE_RETURN" | "STOCK_FINISHED_GOODS" | "STOCK_PHYSICAL";
 export type EntryModule = { key: EntryModuleKey; label: string; features: EntryFeature[] };
 
 export const ENTRY_MODULES: EntryModule[] = [
@@ -148,6 +148,14 @@ ENTRY_MODULES.push({
   features: [
     { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
     { key: "zeroStock", label: "Reversing a receipt whose stock is no longer on hand", hint: "Checked when a confirmed receipt is reversed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
+  ],
+});
+
+ENTRY_MODULES.push({
+  key: "STOCK_PHYSICAL", label: "Physical Stock",
+  features: [
+    { key: "remarks", label: "Remarks", group: "Header", controls: ["show", "mandatory"] },
+    { key: "zeroStock", label: "A shortage larger than the stock now on hand", hint: "Checked when the count is confirmed, and when it is reversed. Ignore lets the stock go negative.", group: "Rules", controls: ["rule"], defaults: { rule: "BLOCK" } },
   ],
 });
 

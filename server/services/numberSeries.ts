@@ -21,6 +21,7 @@ export const DOC_TABLE: Record<DocumentType, { table: "PurchaseOrder" | "Purchas
   STOCK_CONSUMPTION: { table: "StockEntry", col: "entryNumber" },
   STOCK_ISSUE_RETURN: { table: "StockEntry", col: "entryNumber" },
   STOCK_FINISHED_GOODS: { table: "StockEntry", col: "entryNumber" },
+  STOCK_PHYSICAL: { table: "StockEntry", col: "entryNumber" },
 };
 
 export type SeriesRecord = typeof S.numberSeries.$inferSelect;

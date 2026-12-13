@@ -25,6 +25,9 @@ import { purchaseBill } from "./purchaseBill";
 //   ADJUSTMENT  corrects the quantity at `locationId`: `direction` DECREASE takes stock out (damage, expiry, wastage, loss, count shortage),
 //               INCREASE puts it in (found goods, count surplus). `reason` says why.
 //
+//   PHYSICAL    a physical count of `locationId`: `qty` on a line is what was counted (zero allowed), `bookQty` what the books held on the count date.
+//               Confirm moves only the difference: surplus in, shortage out.
+//
 // draft ──confirm──▶ confirmed (stock has moved; the entry is now immutable) ──reverse──▶ reversed (the opposite rows were written).
 // Not here on purpose: bills of materials, by-products.
 // ============================================================
@@ -76,7 +79,8 @@ export const stockEntry = pgTable(
     check("StockEntry_type_check", sql`(${t.entryType} = 'TRANSFER' AND ${t.toLocationId} IS NOT NULL AND ${t.locationId} IS DISTINCT FROM ${t.toLocationId} AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
       OR (${t.entryType} = 'ADJUSTMENT' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NOT NULL AND ${t.reason} IS NOT NULL)
       OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
-      OR (${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)`),
+      OR (${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)
+      OR (${t.entryType} = 'PHYSICAL' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)`),
     check("StockEntry_issue_link_check", sql`${t.issueEntryId} IS NULL OR ${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS')`),
     uniqueIndex("StockEntry_one_receipt_per_issue_key").on(t.issueEntryId).where(sql`${t.entryType} = 'FINISHED_GOODS' AND ${t.reversedAt} IS NULL`),
   ],
@@ -102,6 +106,8 @@ export const stockEntryLine = pgTable(
     unitCost: money(),
     // Issue only, written at confirm: the cost of one unit of the stock unit the goods were taken at (null when no cost was on record). Not `unitCost`: that marks a receipt.
     consumedRate: money(),
+    // Physical count only: the book quantity (stock unit) the count is compared with; written at save and again at confirm.
+    bookQty: money(),
 
     createdAt: createdAt(),
   },
@@ -111,7 +117,7 @@ export const stockEntryLine = pgTable(
     index("StockEntryLine_altUnitId_idx").on(t.altUnitId),
     index("StockEntryLine_unitId_idx").on(t.unitId),
     check("StockEntryLine_lineNumber_check", sql`${t.lineNumber} > 0`),
-    check("StockEntryLine_qty_check", sql`${t.qty} > 0`),
+    check("StockEntryLine_qty_check", sql`${t.qty} > 0 OR (${t.bookQty} IS NOT NULL AND ${t.qty} = 0)`),
     check("StockEntryLine_unitCost_check", sql`${t.unitCost} IS NULL OR ${t.unitCost} >= 0`),
     check("StockEntryLine_consumedRate_check", sql`${t.consumedRate} IS NULL OR ${t.consumedRate} >= 0`),
     check("StockEntryLine_alt_pair_check", sql`(${t.altQty} IS NULL) = (${t.altUnitId} IS NULL)`),

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { PLookups } from "../../api";
-import { blankLine, dateOrderErr, derivedQty, isBlankLine, lineAmount, quantityPrecisionErr, trimDec, type LineKind, type LineRow, type Product } from "../../lib/purchaseForm";
+import { blankLine, dateOrderErr, derivedQty, effectiveQty, isBlankLine, lineAmount, quantityPrecisionErr, trimDec, type LineKind, type LineRow, type Product } from "../../lib/purchaseForm";
 import { toPaise } from "../../lib/money";
 import { fillDownRows } from "../../lib/tableKinds";
 import { useGridRows } from "../table/useGridRows";
@@ -14,20 +14,22 @@ type Errs = Record<string, string | undefined>;
 const decOnly = (re: RegExp, set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => { if (re.test(e.target.value)) set(e.target.value); };
 const QTY = /^\d{0,12}(\.\d{0,6})?$/, RATE = /^\d{0,12}(\.\d{0,6})?$/;
 
-export type ColKey = "n" | "p" | "aq" | "au" | "q" | "u" | "r" | "amt" | "terms" | "net" | "more" | "xd" | "lc" | "b" | "mf" | "ex" | "link" | "rm";
+export type ColKey = "n" | "p" | "aq" | "au" | "q" | "u" | "r" | "amt" | "bk" | "df" | "terms" | "net" | "more" | "xd" | "lc" | "b" | "mf" | "ex" | "link" | "rm";
 const COL_SIZE: Record<ColKey, string> = {
-  n: "24px", p: "minmax(150px,1.6fr)", aq: "64px", au: "104px", q: "78px", u: "88px", r: "84px", amt: "100px",
+  n: "24px", p: "minmax(150px,1.6fr)", aq: "64px", au: "104px", q: "78px", u: "88px", r: "84px", amt: "100px", bk: "96px", df: "96px",
   terms: "92px", net: "104px", more: "190px",
   xd: "132px", lc: "120px", b: "112px", mf: "128px", ex: "128px", link: "minmax(130px,1fr)", rm: "30px",
 };
+// a physical count carries two extra columns, so the others are tighter to keep the difference on screen
+const COUNT_SIZE: Partial<Record<ColKey, string>> = { p: "minmax(140px,1.6fr)", more: "112px", aq: "60px", au: "92px", q: "76px", u: "48px", bk: "76px", df: "76px" };
 const COL_HEAD: Record<ColKey, string> = {
-  n: "#", p: "Product", aq: "Alt Qty", au: "Alt Unit", q: "Quantity", u: "Unit", r: "Rate", amt: "Amount",
+  n: "#", p: "Product", aq: "Alt Qty", au: "Alt Unit", q: "Quantity", u: "Unit", r: "Rate", amt: "Amount", bk: "Book Qty", df: "Difference",
   terms: "Term Amount", net: "Net Amount", more: "More",
   xd: "Expected", lc: "Location", b: "Batch", mf: "Mfg Date", ex: "Expiry", link: "Linked to", rm: "",
 };
 const CENTER_HEAD = new Set(["Batch"]);
 const isRightHead = (h: string) => RIGHT_HEAD.has(h) || h.startsWith("Rate (") || h.startsWith("Amount (");
-const RIGHT_HEAD = new Set(["Alt Qty", "Quantity", "Rate", "Amount", "Term Amount", "Net Amount", "Expected", "Mfg Date", "Expiry"]);
+const RIGHT_HEAD = new Set(["Alt Qty", "Quantity", "Rate", "Amount", "Term Amount", "Net Amount", "Expected", "Mfg Date", "Expiry", "Book Qty", "Difference", "Counted", "Book", "Diff."]);
 const FILL_FIELDS: (keyof LineRow)[] = ["productId", "altQty", "altUnitId", "qty", "unitId", "rate", "locationId", "batchNo", "manufactureDate", "expiryDate", "expectedDate"];
 const LOCKED_FILL_FIELDS: (keyof LineRow)[] = ["rate"];
 const FIELD_OF: Partial<Record<string, keyof LineRow>> = { p: "productId", aq: "altQty", au: "altUnitId", q: "qty", u: "unitId", r: "rate", xd: "expectedDate", lc: "locationId", b: "batchNo", mf: "manufactureDate", ex: "expiryDate" };
@@ -89,9 +91,11 @@ interface Props {
   hideCols?: ColKey[];
   /** Inventory entries keep location in the header and group tracked batch/expiry fields in the More dialog. */
   compactTracking?: boolean;
+  /** physical count: the quantity typed is what was counted; adds the book quantity (stock unit, null while unknown) and the difference */
+  bookQty?: (line: LineRow) => number | null;
 }
 
-export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, errors, calendar, clearError, contextKey, lockProducts, minimumExpectedDate, onOpenTerms, termSummary, fill, currency, defaultMoreOpen, hideCols, compactTracking }: Props) {
+export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, errors, calendar, clearError, contextKey, lockProducts, minimumExpectedDate, onOpenTerms, termSummary, fill, currency, defaultMoreOpen, hideCols, compactTracking, bookQty }: Props) {
   const unitCode = useMemo(() => new Map(lookups.units.map((u) => [u.id, kind === "bill" ? u.name : u.code])), [lookups.units, kind]); // the bill shows unit names
   const productOpts = useMemo<ReferenceOption[]>(() => lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} — ${p.description}`, code: p.code, name: p.description, detail: p.type.replaceAll("_", " "), searchText: `${p.type} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive, badge: p.type === "STOCK" ? undefined : p.type.replace("_", " ").toLowerCase() })), [lookups.products]);
   const locOpts = useMemo<ReferenceOption[]>(() => lookups.locations.map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, isActive: l.isActive })), [lookups.locations]);
@@ -129,8 +133,9 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
     }
     if (stockish && lines.some((row) => row.link)) showLink = true;
     const cols = lineColumns(kind, showAlt, showLoc, showBatch, showExpiry, showLink, hasTerms, kind === "sales" || moreOpen, showMore, !!compactTracking).filter((c) => !hideCols?.includes(c));
-    return { cols, showAlt, showLoc, showBatch, showExpiry, showLink, template: cols.map((c) => COL_SIZE[c]).join(" "), heads: cols.map((c) => (currency && (c === "r" || c === "amt") ? `${COL_HEAD[c]} (${currency})` : kind === "bill" && c === "net" ? "Basic Amount" : COL_HEAD[c])) };
-  }, [kind, lines, products, onOpenTerms, currency, moreOpen, showMore, hideCols, compactTracking]);
+    if (bookQty) cols.splice(cols.indexOf("u") + 1, 0, "bk", "df");
+    return { cols, showAlt, showLoc, showBatch, showExpiry, showLink, template: cols.map((c) => (bookQty && COUNT_SIZE[c]) || COL_SIZE[c]).join(" "), heads: cols.map((c) => (currency && (c === "r" || c === "amt") ? `${COL_HEAD[c]} (${currency})` : kind === "bill" && c === "net" ? "Basic Amount" : bookQty && c === "q" ? "Counted" : bookQty && c === "bk" ? "Book" : bookQty && c === "df" ? "Diff." : COL_HEAD[c])) };
+  }, [kind, lines, products, onOpenTerms, currency, moreOpen, showMore, hideCols, compactTracking, !!bookQty]);
 
   const patch = (i: number, p: Partial<LineRow>) => { onChange(lines.map((l, k) => (k === i ? { ...l, ...p } : l))); clearError(...Object.keys(errors).filter((k) => k.startsWith(`L.${i}.`)), "lines"); };
   const pick = (i: number, id: string) => {
@@ -277,8 +282,16 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                   {p && !p.baseUnitId
                     ? <MasterReferencePicker fieldName={`L.${i}.u`} label="Unit" required scopeKey="product-units" createMaster={{ key: "product-units" }} contextKey={contextKey} placeholder="Choose unit" value={l.unitId} hasError={bad("u")} options={unitOpts} disabled={off} onChange={(v) => patch(i, { unitId: v })} onCommit={afterCombo} />
                     : <span data-readonly="true" className="text-[12px] text-slate-600" title="Base unit">{p?.baseUnitId ? unitCode.get(p.baseUnitId) : ""}</span>}
-                  <input data-field={`L.${i}.r`} disabled={off || !p} inputMode="decimal" autoComplete="off" value={l.rate} placeholder="0.00" onChange={decOnly(RATE, (v) => patch(i, { rate: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("r", "text-right tabular-nums")} aria-label="Rate" />
-                  <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title="Calculated amount">{money(lineAmount(l, p))}</span>
+                  {bookQty && (() => {
+                    const book = p ? bookQty(l) : null, counted = effectiveQty(l, p);
+                    const diff = book === null || counted === "" ? null : Number((Number(counted) - book).toFixed(6));
+                    return (<>
+                      <span data-readonly="true" className="text-right tabular-nums text-slate-600" title="Quantity as per books on the count date">{book ?? ""}</span>
+                      <span data-readonly="true" className={`text-right tabular-nums font-semibold ${diff === null || diff === 0 ? "text-slate-500" : diff < 0 ? "text-rose-700" : "text-emerald-700"}`} title={diff === null ? "" : diff < 0 ? "Short" : diff > 0 ? "Excess" : "Matches"}>{diff === null ? "" : diff > 0 ? `+${diff}` : diff}</span>
+                    </>);
+                  })()}
+                  {layout.cols.includes("r") && <input data-field={`L.${i}.r`} disabled={off || !p} inputMode="decimal" autoComplete="off" value={l.rate} placeholder="0.00" onChange={decOnly(RATE, (v) => patch(i, { rate: v }))} onFocus={(e) => e.currentTarget.select()} className={cls("r", "text-right tabular-nums")} aria-label="Rate" />}
+                  {layout.cols.includes("amt") && <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title="Calculated amount">{money(lineAmount(l, p))}</span>}
                   {hasTerms && onOpenTerms && (() => {
                     const summary = termSummary?.(i) ?? { amount: "0.00", count: 0 };
                     return <button type="button" data-field={`L.${i}.terms`} data-nav={`line-terms-${i}`} disabled={!l.productId} onClick={(event) => { const trigger = event.currentTarget; onOpenTerms(i, () => gridRows.stepFrom(trigger, 1)); }} title={`Edit terms for line ${i + 1}${summary.count ? ` · ${summary.count} term${summary.count === 1 ? "" : "s"}` : ""}`} className={`${kind === "bill" ? "h-7" : "h-8"} w-full px-1 text-right tabular-nums text-cobalt-700 underline decoration-cobalt-200 underline-offset-4 hover:bg-cobalt-50 disabled:text-slate-500 disabled:no-underline focus-visible:outline-2 focus-visible:outline-cobalt-700`}>{summary.amount.startsWith("-") ? `− ${money(summary.amount.slice(1))}` : money(summary.amount || "0")}{summary.count > 0 && <span className="ml-1 text-[10px] text-slate-500 no-underline">({summary.count})</span>}</button>;

@@ -491,4 +491,38 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
       await expect(tx.transaction((n: any) => ins(n, "StockEntry", { ...head, entryType: "FINISHED_GOODS", locationId: w.store, reason: "FOUND" }))).rejects.toThrow();
     });
   });
+
+  const count = (w: W, lines: { productId: number; qty: number; batchNo?: string; expiryDate?: string }[], over: Record<string, unknown> = {}) => ({
+    companyId: w.companyId, branchId: w.branchId, entryType: "PHYSICAL" as const, entryDate: DATE, fiscalYear: "2082/83", locationId: w.store,
+    lines: lines.map((l) => ({ unitId: w.unitId, ...l })), ...over,
+  });
+
+  it("a physical count moves only the difference, zero included, and reversing puts the books back", () => run(async (tx, w) => {
+    const c = await svc.saveStockEntry(count(w, [{ productId: w.rice, qty: 90 }, { productId: w.medicine, qty: 0, batchNo: "B1", expiryDate: "2027-01-01" }]), ACTOR, { tx });
+    expect((await svc.getStockEntry(c.id, w.companyId, { tx })).lines.map((l) => Number(l.bookQty))).toEqual([100, 20]);
+    expect(await on(tx, w, w.rice, w.store)).toBe(100); // a draft moves nothing
+    await svc.confirmStockEntry(c.id, ACTOR, { tx });
+    expect(await on(tx, w, w.rice, w.store)).toBe(90);
+    expect(await on(tx, w, w.medicine, w.store, "B1")).toBe(0);
+    await svc.reverseStockEntry(c.id, ACTOR, { reason: "counted again" }, { tx });
+    expect(await on(tx, w, w.rice, w.store)).toBe(100);
+    expect(await on(tx, w, w.medicine, w.store, "B1")).toBe(20);
+  }));
+
+  it("a surplus comes in, and the book quantity is taken again at confirm", () => run(async (tx, w) => {
+    const c = await svc.saveStockEntry(count(w, [{ productId: w.rice, qty: 108 }]), ACTOR, { tx });
+    const t = await svc.saveStockEntry(transfer(w), ACTOR, { tx }); // 30 leave the store after the draft was saved
+    await svc.confirmStockEntry(t.id, ACTOR, { tx });
+    await svc.confirmStockEntry(c.id, ACTOR, { tx });
+    expect(await on(tx, w, w.rice, w.store)).toBe(108);
+    expect(Number((await svc.getStockEntry(c.id, w.companyId, { tx })).lines[0].bookQty)).toBe(70);
+  }));
+
+  it("the count sheet lists what the location holds on the date; the same item cannot be counted twice", () => run(async (tx, w) => {
+    const sheet = await svc.countSheet(w.companyId, w.branchId, w.store, DATE, { tx });
+    expect(sheet.map((r) => [r.productId, r.batchNo, Number(r.qty)])).toEqual([[w.rice, null, 100], [w.medicine, "B1", 20]]);
+    expect(await svc.countSheet(w.companyId, w.branchId, w.shop, DATE, { tx })).toEqual([]);
+    expect(await svc.countSheet(w.companyId, w.branchId, w.store, "2025-07-16", { tx })).toEqual([]);
+    await fails(svc.saveStockEntry(count(w, [{ productId: w.rice, qty: 1 }, { productId: w.rice, qty: 2 }]), ACTOR, { tx }), 400, /already counted on line 1/);
+  }));
 });

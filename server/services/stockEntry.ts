@@ -13,10 +13,11 @@ import { guardPeriod, type LockOverride } from "./periodLock";
 // STOCK ENTRY: Transfer (location to location), Adjustment (quantity corrected up or down with a reason), Issue (goods handed out to someone), Consumption (goods used up),
 // Issue Return (goods back from an issue) and Finished Goods Receipt (made goods received out of an issue, costed from the materials plus the factory costs). See schema/stockEntry.ts.
 //   draft ──confirm──▶ confirmed (stock has moved; immutable) ──reverse──▶ reversed (the opposite movements were written)
+// Physical Stock is a count of one location: each line carries the counted quantity, and confirming moves only the difference from the book quantity.
 // Nothing is posted to the ledger: the books are periodic and the closing stock value comes from the stock valuation.
 
-export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION" | "ISSUE_RETURN" | "FINISHED_GOODS";
-export const STOCK_ENTRY_TYPES: readonly StockEntryType[] = ["TRANSFER", "ADJUSTMENT", "ISSUE", "CONSUMPTION", "ISSUE_RETURN", "FINISHED_GOODS"];
+export type StockEntryType = "TRANSFER" | "ADJUSTMENT" | "ISSUE" | "CONSUMPTION" | "ISSUE_RETURN" | "FINISHED_GOODS" | "PHYSICAL";
+export const STOCK_ENTRY_TYPES: readonly StockEntryType[] = ["TRANSFER", "ADJUSTMENT", "ISSUE", "CONSUMPTION", "ISSUE_RETURN", "FINISHED_GOODS", "PHYSICAL"];
 export const ADJUSTMENT_REASONS = ["PHYSICAL_COUNT", "DAMAGED", "EXPIRED", "WASTAGE", "LOST_OR_STOLEN", "FOUND", "OTHER"] as const;
 export type AdjustmentReason = (typeof ADJUSTMENT_REASONS)[number];
 export type StockEntryCostInput = { generalLedgerId: number; purchaseBillId?: number | null; amount: string | number; remarks?: string | null };
@@ -31,9 +32,9 @@ export type StockEntryOpts = Opts & { lockOverride?: LockOverride };
 
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const like = (s: string) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
-const DOC_TYPE = { TRANSFER: "STOCK_TRANSFER", ADJUSTMENT: "STOCK_ADJUSTMENT", ISSUE: "STOCK_ISSUE", CONSUMPTION: "STOCK_CONSUMPTION", ISSUE_RETURN: "STOCK_ISSUE_RETURN", FINISHED_GOODS: "STOCK_FINISHED_GOODS" } as const;
+const DOC_TYPE = { TRANSFER: "STOCK_TRANSFER", ADJUSTMENT: "STOCK_ADJUSTMENT", ISSUE: "STOCK_ISSUE", CONSUMPTION: "STOCK_CONSUMPTION", ISSUE_RETURN: "STOCK_ISSUE_RETURN", FINISHED_GOODS: "STOCK_FINISHED_GOODS", PHYSICAL: "STOCK_PHYSICAL" } as const;
 export const entryDocType = (t: StockEntryType) => DOC_TYPE[t];
-const WORD = { TRANSFER: "transfer", ADJUSTMENT: "adjustment", ISSUE: "issue", CONSUMPTION: "consumption", ISSUE_RETURN: "issue return", FINISHED_GOODS: "finished goods receipt" } as const;
+const WORD = { TRANSFER: "transfer", ADJUSTMENT: "adjustment", ISSUE: "issue", CONSUMPTION: "consumption", ISSUE_RETURN: "issue return", FINISHED_GOODS: "finished goods receipt", PHYSICAL: "physical count" } as const;
 const word = (t: StockEntryType) => WORD[t];
 const stateOf = (e: { isConfirmed: boolean; reversedAt: Date | null }) => (e.reversedAt ? "REVERSED" : e.isConfirmed ? "CONFIRMED" : "DRAFT");
 
@@ -48,6 +49,27 @@ async function assertLocation(tx: Tx, companyId: number, id: number | null | und
   const [l] = await tx.select({ isActive: S.location.isActive, code: S.location.code }).from(S.location).where(and(eq(S.location.id, id), eq(S.location.companyId, companyId)));
   if (!l) throw new HttpError(404, `${label} not found in this company.`, field);
   if (!l.isActive) throw new HttpError(409, `Location ${l.code} is not active.`, field);
+}
+
+// What the books held in one location on a date, per product and batch (the bucket the count is taken against).
+// A null location means the stock that was received with no location.
+async function bookStock(tx: Tx, h: { companyId: number; branchId: number; locationId: number | null; asOf: Date }, productIds?: number[]) {
+  const m = S.stockMovement;
+  const rows = await tx.select({ productId: m.productId, batchNo: m.batchNo, expiryDate: sql<string | null>`max(${m.expiryDate})::text`, qty: sql<string>`sum(${m.qty})` }).from(m)
+    .where(and(eq(m.companyId, h.companyId), eq(m.branchId, h.branchId), h.locationId === null ? sql`${m.locationId} is null` : eq(m.locationId, h.locationId),
+      sql`${m.movementDate} <= ${iso(h.asOf)}`, productIds ? inArray(m.productId, productIds) : sql`true`))
+    .groupBy(m.productId, m.batchNo);
+  return new Map(rows.map((r) => [`${r.productId}|${r.batchNo ?? ""}`, { ...r, qty: toMicro(r.qty) }]));
+}
+
+// The sheet a physical count starts from: everything the books say is in the location on that date.
+export function countSheet(companyId: number, branchId: number, locationId: number | null, date: string | Date, opts: Opts = {}) {
+  return inTx(opts.tx, async (tx) => {
+    const rows = [...(await bookStock(tx, { companyId, branchId, locationId, asOf: parseDate(date, "date") })).values()];
+    return rows.filter((r) => r.qty !== ZERO)
+      .sort((a, b) => a.productId - b.productId || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""))
+      .map((r) => ({ productId: r.productId, batchNo: r.batchNo, expiryDate: r.expiryDate, qty: fmt(r.qty) }));
+  });
 }
 
 // What an issue handed out and what has come back: per product and batch. Only confirmed, not reversed returns count; `exceptId` leaves one return out (the one being checked).
@@ -142,7 +164,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
   return inActorTx(actor, opts.tx, async (tx) => {
     const entryDate = parseDate(input.entryDate, "entryDate");
     const type = input.entryType;
-    if (!STOCK_ENTRY_TYPES.includes(type)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE, CONSUMPTION, ISSUE_RETURN or FINISHED_GOODS.", "entryType");
+    if (!STOCK_ENTRY_TYPES.includes(type)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE, CONSUMPTION, ISSUE_RETURN, FINISHED_GOODS or PHYSICAL.", "entryType");
     if (!input.lines?.length) throw new HttpError(400, `A stock ${word(type)} needs at least one line.`, "lines");
     let existing: Awaited<ReturnType<typeof lockEntry>> | null = null;
     if (input.id) {
@@ -181,6 +203,9 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
           if (used) throw new HttpError(409, `Issue ${iss.entryNumber} was used up by finished goods receipt ${used.n}; goods cannot be returned to it.`, "issueEntryId");
         }
       }
+    } else if (type === "PHYSICAL") {
+      if (toLocationId) throw new HttpError(400, "A physical count has no destination location.", "toLocationId");
+      if (input.direction || input.reason) throw new HttpError(400, "A physical count has no direction or reason.", "direction");
     } else {
       if (toLocationId) throw new HttpError(400, "An adjustment has no destination location.", "toLocationId");
       if (input.direction !== "INCREASE" && input.direction !== "DECREASE") throw new HttpError(400, "Say whether the adjustment increases or decreases stock.", "direction");
@@ -190,7 +215,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
     await assertLocation(tx, input.companyId, toLocationId, "toLocationId", "To location");
 
     const fy = await resolveFiscalYear(tx, input.companyId, entryDate, input.fiscalYear ?? null);
-    const lines = await resolveLines(tx, input.companyId, input.lines);
+    const lines = await resolveLines(tx, input.companyId, input.lines, { allowZeroQty: type === "PHYSICAL" });
     if (lines.some((l) => l.productType !== "STOCK")) throw new HttpError(400, `A stock ${word(type)} carries stock items only.`, "lines");
     let costs = input.costs ?? [];
     if (costs.length && type !== "FINISHED_GOODS") throw new HttpError(400, "Only a finished goods receipt has factory costs.", "costs");
@@ -210,6 +235,16 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       });
     }
     if (type === "ISSUE_RETURN") await assertReturnable(tx, input.issueEntryId!, existing?.id ?? null, lines.map((l, i) => ({ lineNumber: l.lineNumber, productId: l.productId, qty: fmt(l.qty), batchNo: input.lines[i].batchNo?.trim() || null })));
+    let book: Awaited<ReturnType<typeof bookStock>> | null = null;
+    if (type === "PHYSICAL") {
+      const seen = new Map<string, number>();
+      lines.forEach((l, i) => {
+        const k = `${l.productId}|${input.lines[i].batchNo?.trim() ?? ""}`, first = seen.get(k);
+        if (first) throw new HttpError(400, `Line ${l.lineNumber}: this product${input.lines[i].batchNo?.trim() ? " and batch" : ""} is already counted on line ${first}; enter one total.`, "lines");
+        seen.set(k, l.lineNumber);
+      });
+      book = await bookStock(tx, { companyId: input.companyId, branchId: input.branchId, locationId, asOf: entryDate }, lines.map((l) => l.productId));
+    }
     const numbered = await numberForSave(tx, {
       companyId: input.companyId, userId: actor.userId, documentType: entryDocType(type), seriesId: input.numberSeriesId, typed: input.entryNumber,
       branchId: input.branchId, fiscalYear: fy.code, existing: existing ? { number: existing.entryNumber, numberSeriesId: existing.numberSeriesId } : null,
@@ -235,6 +270,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       await tx.insert(S.stockEntryLine).values({
         stockEntryId: id, lineNumber: l.lineNumber, productId: l.productId, altQty: l.altQty === null ? null : fmt(l.altQty), altUnitId: l.altUnitId,
         qty: fmt(l.qty), unitId: l.unitId, batchNo: src.batchNo?.trim() || null, expiryDate: optDate(src.expiryDate, "expiryDate"),
+        bookQty: book ? fmt(book.get(`${l.productId}|${src.batchNo?.trim() ?? ""}`)?.qty ?? ZERO) : null,
       });
     }
     for (let i = 0; i < costs.length; i++) {
@@ -250,6 +286,12 @@ type LineRowDb = typeof S.stockEntryLine.$inferSelect;
 // The stock lines a confirmed entry takes out, and the ones it puts in, as the ledger needs them.
 function legs(e: EntryRow, lines: LineRowDb[]) {
   const asLine = (l: LineRowDb, locationId: number | null) => ({ id: l.id, lineNumber: l.lineNumber, productId: l.productId, qty: l.qty, locationId, batchNo: l.batchNo, expiryDate: l.expiryDate });
+  if (e.entryType === "PHYSICAL") {
+    // only the difference moves: a surplus comes in, a shortage goes out
+    const diff = lines.map((l) => ({ l, d: toMicro(l.qty) - toMicro(l.bookQty ?? "0") }));
+    const side = (up: boolean) => diff.filter((x) => (up ? x.d > ZERO : x.d < ZERO)).map((x) => ({ ...asLine(x.l, e.locationId), qty: fmt(up ? x.d : -x.d) }));
+    return { out: side(false), in: side(true) };
+  }
   if (e.entryType === "TRANSFER") return { out: lines.map((l) => asLine(l, e.locationId)), in: lines.map((l) => asLine(l, e.toLocationId)) };
   if (e.entryType === "ISSUE_RETURN" || e.entryType === "FINISHED_GOODS") return { out: [], in: lines.map((l) => asLine(l, e.locationId)) }; // goods come into the location
   if (e.entryType !== "ADJUSTMENT") return { out: lines.map((l) => asLine(l, e.locationId)), in: [] }; // issue and consumption: goods leave the location
@@ -304,10 +346,18 @@ export function confirmStockEntry(id: number, actor: Actor, opts: StockEntryOpts
       for (const l of lines) await tx.update(S.stockEntryLine).set({ consumedRate: rates.get(l.productId) ?? null }).where(eq(S.stockEntryLine.id, l.id));
     }
     if (costed) for (const l of lines) await tx.update(S.stockEntryLine).set({ unitCost: fmt(costed.unitCost!, 6) }).where(eq(S.stockEntryLine.id, l.id));
+    if (e.entryType === "PHYSICAL") {
+      // the books may have changed since the draft was saved: compare with what they hold now, as on the count date
+      const book = await bookStock(tx, { companyId: e.companyId, branchId: e.branchId, locationId: e.locationId, asOf: e.entryDate }, lines.map((l) => l.productId));
+      for (const l of lines) {
+        l.bookQty = fmt(book.get(`${l.productId}|${l.batchNo ?? ""}`)?.qty ?? ZERO);
+        await tx.update(S.stockEntryLine).set({ bookQty: l.bookQty }).where(eq(S.stockEntryLine.id, l.id));
+      }
+    }
     const g = legs(e, lines);
     if (g.out.length) {
       const rule = (await entryControlsOf(tx, e.companyId))[entryDocType(e.entryType)].zeroStock.rule;
-      await assertStockCovers(tx, { companyId: e.companyId, branchId: e.branchId }, lines.map((l) => ({ ...l, locationId: e.locationId })), (message) => ruleOutcome(rule, opts.acknowledge, message, "lines"));
+      await assertStockCovers(tx, { companyId: e.companyId, branchId: e.branchId }, g.out, (message) => ruleOutcome(rule, opts.acknowledge, message, "lines"));
     }
     await tx.update(S.stockEntry).set({ isConfirmed: true, confirmedAt: new Date(), confirmedBy: actor.userId, updatedAt: new Date() }).where(eq(S.stockEntry.id, id));
     const h = { companyId: e.companyId, branchId: e.branchId, date: e.entryDate, source: "STOCK_ENTRY" as const, sourceId: id };

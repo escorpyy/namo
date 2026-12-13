@@ -9,7 +9,8 @@ import { HttpError, wrap } from "./_util";
 import { whole, optWhole, q, companyOf, idOf, lockOverrideOf, acknowledgedOf, actorOf, pick, rows, type Kind } from "./_input";
 
 // Stock entries: GET /lookups, GET /, GET /:id, POST /, PUT /:id, DELETE /:id, POST /:id/confirm, POST /:id/reverse
-// One family for Transfer and Adjustment; the type is part of the document and cannot be changed once saved.
+// GET /count-sheet (physical count: book stock of a location on a date)
+// One family for Transfer, Adjustment and the rest; the type is part of the document and cannot be changed once saved.
 export const stockEntryRouter = Router();
 const MAX_LINES = 500;
 const TYPES = SE.STOCK_ENTRY_TYPES;
@@ -22,7 +23,7 @@ const HEAD = {
 
 const typeOf = (v: string | undefined): SE.StockEntryType | undefined => {
   if (v === undefined || v === "") return undefined;
-  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE, CONSUMPTION, ISSUE_RETURN or FINISHED_GOODS.", "entryType");
+  if (!(TYPES as readonly string[]).includes(v)) throw new HttpError(400, "entryType must be TRANSFER, ADJUSTMENT, ISSUE, CONSUMPTION, ISSUE_RETURN, FINISHED_GOODS or PHYSICAL.", "entryType");
   return v as SE.StockEntryType;
 };
 const input = (body: any, base: { companyId: number; branchId: number; id?: number }) =>
@@ -44,6 +45,9 @@ stockEntryRouter.get("/lookups", wrap(async (req, res) => {
 stockEntryRouter.get("/open-issues", wrap(async (req, res) => {
   const companyId = companyOf(req), branchId = whole(q(req, "branchId"), "branchId");
   res.json(q(req, "for") === "receipt" ? await SE.listIssuesForReceipt(companyId, branchId, optWhole(q(req, "exceptId"), "exceptId") ?? null) : await SE.listOpenIssues(companyId, branchId));
+}));
+stockEntryRouter.get("/count-sheet", wrap(async (req, res) => {
+  res.json(await SE.countSheet(companyOf(req), whole(q(req, "branchId"), "branchId"), optWhole(q(req, "locationId"), "locationId") ?? null, q(req, "date") ?? ""));
 }));
 stockEntryRouter.get("/cost-bills", wrap(async (req, res) => { res.json(await SE.listCostBills(companyOf(req), whole(q(req, "branchId"), "branchId"), optWhole(q(req, "exceptId"), "exceptId") ?? null)); }));
 stockEntryRouter.get("/cost-ledgers", wrap(async (req, res) => { res.json(await SE.listCostLedgers(companyOf(req))); }));
