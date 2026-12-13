@@ -317,10 +317,13 @@ export interface JDoc {
   totalDebit: string; totalCredit: string; editable: boolean; deletable: boolean; reversible: boolean; lines: JDocLine[]; settlements?: CbSettlement[];
 }
 export interface JListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; totalAmount: string }
+export interface JRegisterRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; remarks: string | null; state: JState; lineCount: number; debitAmount: string; creditAmount: string }
+export interface JRegisterResult { total: number; limit: number; offset: number; summary: { debitAmount: string; creditAmount: string }; rows: JRegisterRow[] }
 export interface JWrite { result: Record<string, any>; document: JDoc }
 export const journalApi = {
   lookups: (companyId: number) => req<JLookups>(`/api/journal-vouchers/lookups?companyId=${companyId}`),
   list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: JListRow[] }>(`/api/journal-vouchers?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<JRegisterResult>(`/api/journal-vouchers/register?${qstr(p)}`),
   get: (id: number, companyId: number) => req<JDoc>(`/api/journal-vouchers/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers`, { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),

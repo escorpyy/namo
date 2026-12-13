@@ -366,6 +366,66 @@ export async function listJournalVouchers(f: JvListFilter) {
   });
 }
 
+export type JournalRegisterFilter = {
+  companyId: number; branchId?: number; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number;
+  status?: string; search?: string; limit?: number; offset?: number;
+};
+
+// The register is intentionally limited to manual journals, just like the Journal Voucher workspace. Filters on ledgers,
+// sub-ledgers and agents select documents containing a matching line; the displayed debit/credit totals remain document totals.
+export async function journalVoucherRegister(f: JournalRegisterFilter) {
+  const V = S.journalVoucher;
+  const vid = sql.raw('"JournalVoucher"."id"');
+  const reversedExists = sql`exists (select 1 from "JournalVoucher" r where r."reversalOfId" = ${vid} and r."isPosted")`;
+  const where: (SQL | undefined)[] = [eq(V.companyId, f.companyId), sql`not exists (select 1 from ${voucherSourceSql(vid)} owner)`];
+  if (f.branchId) where.push(eq(V.branchId, f.branchId));
+  if (f.from) where.push(sql`${V.voucherDate} >= ${f.from}::date`);
+  if (f.to) where.push(sql`${V.voucherDate} <= ${f.to}::date`);
+  if (f.status) {
+    if (!(JV_STATES as readonly string[]).includes(f.status)) throw new HttpError(400, `Unknown voucher status ${f.status}.`, "status");
+    if (f.status === "DRAFT") where.push(eq(V.isPosted, false));
+    else if (f.status === "REVERSAL") where.push(sql`${V.reversalOfId} is not null`);
+    else if (f.status === "REVERSED") where.push(and(eq(V.isPosted, true), sql`${V.reversalOfId} is null`, reversedExists));
+    else where.push(and(eq(V.isPosted, true), sql`${V.reversalOfId} is null`, sql`not ${reversedExists}`));
+  }
+  const lineFilters: SQL[] = [];
+  if (f.generalLedgerId) lineFilters.push(sql`fl."generalLedgerId" = ${f.generalLedgerId}`);
+  if (f.subLedgerId) lineFilters.push(sql`fl."subLedgerId" = ${f.subLedgerId}`);
+  if (f.agentId) lineFilters.push(sql`fl."agentId" = ${f.agentId}`);
+  if (lineFilters.length) where.push(sql`exists (select 1 from "JournalVoucherLine" fl where fl."journalVoucherId" = ${vid} and ${sql.join(lineFilters, sql` and `)})`);
+  if (f.search?.trim()) {
+    const s = like(f.search.trim());
+    where.push(or(ilike(V.voucherNumber, s), ilike(V.remarks, s), sql`exists (select 1 from "JournalVoucherLine" l where l."journalVoucherId" = ${vid} and l.narration ilike ${s})`));
+  }
+  const limit = Math.min(Math.max(Math.trunc(f.limit ?? 100), 1), 500);
+  const offset = Math.min(Math.max(Math.trunc(f.offset ?? 0), 0), 1_000_000_000);
+  return snapshot(async (tx) => {
+    const condition = and(...where);
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(V).where(condition);
+    const [summary] = await tx.select({
+      debitAmount: sql<string>`coalesce(sum((select coalesce(sum(l.debit), 0) from "JournalVoucherLine" l where l."journalVoucherId" = ${vid})), 0)::text`,
+      creditAmount: sql<string>`coalesce(sum((select coalesce(sum(l.credit), 0) from "JournalVoucherLine" l where l."journalVoucherId" = ${vid})), 0)::text`,
+    }).from(V).where(condition);
+    const rows = await tx.select({
+      id: V.id, branchId: V.branchId, voucherNumber: V.voucherNumber, voucherDate: V.voucherDate, fiscalYear: V.fiscalYear, remarks: V.remarks,
+      isPosted: V.isPosted, reversalOfId: V.reversalOfId,
+      lineCount: sql<number>`(select count(*)::int from "JournalVoucherLine" l where l."journalVoucherId" = ${vid})`,
+      totalDebit: sql<string>`coalesce((select sum(l.debit) from "JournalVoucherLine" l where l."journalVoucherId" = ${vid}), 0)::text`,
+      totalCredit: sql<string>`coalesce((select sum(l.credit) from "JournalVoucherLine" l where l."journalVoucherId" = ${vid}), 0)::text`,
+      reversed: sql<boolean>`${reversedExists}`,
+    }).from(V).where(condition).orderBy(desc(V.voucherDate), desc(V.id)).limit(limit).offset(offset);
+    return {
+      total: n, limit, offset,
+      summary: { debitAmount: money(summary?.debitAmount), creditAmount: money(summary?.creditAmount) },
+      rows: rows.map((r) => ({
+        id: r.id, branchId: r.branchId, voucherNumber: r.voucherNumber, voucherDate: iso(r.voucherDate), fiscalYear: r.fiscalYear, remarks: r.remarks,
+        state: !r.isPosted ? "DRAFT" : r.reversalOfId ? "REVERSAL" : r.reversed ? "REVERSED" : "POSTED",
+        lineCount: r.lineCount, debitAmount: money(r.totalDebit), creditAmount: money(r.totalCredit),
+      })),
+    };
+  });
+}
+
 export async function getJournalVoucher(id: number, companyId: number, existingTx?: Tx) {
   const read = async (tx: Tx) => {
     const [v] = await tx.select().from(S.journalVoucher).where(and(eq(S.journalVoucher.id, id), eq(S.journalVoucher.companyId, companyId)));

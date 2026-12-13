@@ -118,6 +118,23 @@ journalVoucherRouter.get("/", wrap(async (req, res) => {
   }));
 }));
 
+journalVoucherRouter.get("/register", wrap(async (req, res) => {
+  const dateParam = (name: string) => {
+    const value = q(req, name);
+    if (value !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new HttpError(400, `${name} must be a YYYY-MM-DD date.`, name);
+    return value;
+  };
+  const rawOffset = q(req, "offset");
+  const offset = rawOffset === undefined ? undefined : /^\d{1,10}$/.test(rawOffset) && Number(rawOffset) <= 1_000_000_000
+    ? Number(rawOffset) : (() => { throw new HttpError(400, "offset must be a non-negative integer.", "offset"); })();
+  res.json(await J.journalVoucherRegister({
+    companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), from: dateParam("from"), to: dateParam("to"),
+    generalLedgerId: optWhole(q(req, "generalLedgerId"), "generalLedgerId"), subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"),
+    agentId: optWhole(q(req, "agentId"), "agentId"), status: q(req, "status"), search: q(req, "search")?.slice(0, 60),
+    limit: optWhole(q(req, "limit"), "limit"), offset,
+  }));
+}));
+
 journalVoucherRouter.get("/:id", wrap(async (req, res) => { res.json(await J.getJournalVoucher(idOf(req), companyOf(req))); }));
 
 journalVoucherRouter.post("/", wrap(async (req, res) => {

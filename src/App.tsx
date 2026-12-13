@@ -30,6 +30,7 @@ import BankReconciliationScreen from "./screens/reports/BankReconciliationScreen
 import PurchaseRegisterScreen from "./screens/reports/PurchaseRegisterScreen";
 import SalesRegisterScreen from "./screens/reports/SalesRegisterScreen";
 import ReturnRegisterScreen from "./screens/reports/ReturnRegisterScreen";
+import JournalRegisterScreen from "./screens/reports/JournalRegisterScreen";
 import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
@@ -282,6 +283,13 @@ export default function App() {
           />
         ) : screen === "rpt-purchase" ? (
           <PurchaseRegisterScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
+        ) : screen === "rpt-journal" ? (
+          <JournalRegisterScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
