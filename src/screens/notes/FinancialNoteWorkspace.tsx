@@ -5,6 +5,7 @@ import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
 import { ContextChips, money, Pill } from "../../components/purchase/Bits";
 import { defaultDate } from "../../lib/purchaseForm";
+import { useOpenRequest, type OpenRequest } from "../../lib/openRequest";
 
 type NoteKind = "CREDIT" | "DEBIT";
 type NoteState = "POSTED" | "REVERSED" | string;
@@ -32,6 +33,7 @@ type Props = {
   calendar: "BS" | "AD";
   setStatus: (x: any) => void;
   dirtyRef: MutableRefObject<boolean>;
+  openRequest?: OpenRequest | null;
 };
 
 const moneyCents = (cents: number) => money((cents / 100).toFixed(2));
@@ -153,6 +155,7 @@ export default function FinancialNoteWorkspace(p: FinancialNoteWorkspaceProps) {
       setReverseDate(today() < doc.noteDate ? doc.noteDate : today());
     } catch (error) { void dlg.error((error as Error).message); }
   };
+  useOpenRequest(p.openRequest, (id) => { void selectRow(id); });
 
   const save = async () => {
     if (!party) return void dlg.warning(`Choose an active ${partyLabel.toLowerCase()}.`);

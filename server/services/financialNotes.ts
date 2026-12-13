@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
@@ -155,6 +155,69 @@ export async function listFinancialNotes(f: { companyId: number; branchId?: numb
       state: r.reversed ? "REVERSED" as const : "POSTED" as const,
     };
   });
+}
+
+export type FinancialNoteRegisterFilter = {
+  companyId: number; branchId: number; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number;
+  adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number;
+};
+
+export async function financialNoteRegister(f: FinancialNoteRegisterFilter) {
+  const N = S.financialNote;
+  const reversed = sql<boolean>`exists (select 1 from "JournalVoucher" r where r."reversalOfId" = ${N.journalVoucherId} and r."isPosted")`;
+  const applied = sql<string>`coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."journalVoucherId" = ${N.journalVoucherId}), 0)::text`;
+  const where: (SQL | undefined)[] = [eq(N.companyId, f.companyId), eq(N.branchId, f.branchId), eq(N.kind, f.kind)];
+  if (f.from) where.push(sql`${N.noteDate} >= ${f.from}::date`);
+  if (f.to) where.push(sql`${N.noteDate} <= ${f.to}::date`);
+  if (f.partyGLId) where.push(eq(N.partyGLId, f.partyGLId));
+  if (f.subLedgerId) where.push(eq(N.subLedgerId, f.subLedgerId));
+  if (f.adjustmentGLId) where.push(sql`exists (select 1 from "JournalVoucherLine" l where l."journalVoucherId" = ${N.journalVoucherId} and l."generalLedgerId" = ${f.adjustmentGLId} and l."generalLedgerId" <> ${N.partyGLId})`);
+  if (f.status) {
+    if (f.status === "REVERSED") where.push(reversed);
+    else if (f.status === "POSTED") where.push(sql`not ${reversed}`);
+    else throw new HttpError(400, `Unknown financial note status ${f.status}.`, "status");
+  }
+  if (f.search?.trim()) {
+    const value = `%${f.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    where.push(or(ilike(N.noteNumber, value), ilike(N.partyReferenceNo, value), ilike(N.reason, value), ilike(S.journalVoucher.voucherNumber, value)));
+  }
+  const limit = Math.min(Math.max(Math.trunc(f.limit ?? 100), 1), 500);
+  const offset = Math.min(Math.max(Math.trunc(f.offset ?? 0), 0), 1_000_000_000);
+  return db.transaction(async (tx) => {
+    const condition = and(...where);
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(N)
+      .innerJoin(S.generalLedger, eq(S.generalLedger.id, N.partyGLId))
+      .leftJoin(S.subLedger, eq(S.subLedger.id, N.subLedgerId))
+      .innerJoin(S.journalVoucher, eq(S.journalVoucher.id, N.journalVoucherId)).where(condition);
+    const [totals] = await tx.select({
+      totalAmount: sql<string>`coalesce(sum(${N.totalAmount}), 0)::text`,
+      appliedAmount: sql<string>`coalesce(sum(${applied}), 0)::text`,
+    }).from(N).innerJoin(S.generalLedger, eq(S.generalLedger.id, N.partyGLId))
+      .leftJoin(S.subLedger, eq(S.subLedger.id, N.subLedgerId))
+      .innerJoin(S.journalVoucher, eq(S.journalVoucher.id, N.journalVoucherId)).where(condition);
+    const rows = await tx.select({
+      id: N.id, kind: N.kind, noteNumber: N.noteNumber, noteDate: N.noteDate, fiscalYear: N.fiscalYear, partyGLId: N.partyGLId,
+      partyCode: S.generalLedger.code, partyName: S.generalLedger.name, subLedgerId: N.subLedgerId,
+      subLedgerCode: S.subLedger.code, subLedgerName: S.subLedger.name, partyReferenceNo: N.partyReferenceNo, reason: N.reason,
+      totalAmount: N.totalAmount, voucherNumber: S.journalVoucher.voucherNumber, journalVoucherId: N.journalVoucherId,
+      appliedAmount: applied, reversed,
+    }).from(N).innerJoin(S.generalLedger, eq(S.generalLedger.id, N.partyGLId))
+      .leftJoin(S.subLedger, eq(S.subLedger.id, N.subLedgerId))
+      .innerJoin(S.journalVoucher, eq(S.journalVoucher.id, N.journalVoucherId)).where(condition)
+      .orderBy(desc(N.noteDate), desc(N.id)).limit(limit).offset(offset);
+    const totalAmount = toMicro(totals?.totalAmount), appliedAmount = toMicro(totals?.appliedAmount);
+    return {
+      total: n, limit, offset,
+      summary: { totalAmount: fmt(totalAmount, 2), appliedAmount: fmt(appliedAmount, 2), availableAmount: fmt(totalAmount > appliedAmount ? totalAmount - appliedAmount : ZERO, 2) },
+      rows: rows.map((r) => {
+        const total = toMicro(r.totalAmount), paid = toMicro(r.appliedAmount);
+        return {
+          ...r, noteDate: iso(r.noteDate), totalAmount: fmt(total, 2), appliedAmount: fmt(paid, 2),
+          availableAmount: fmt(total > paid ? total - paid : ZERO, 2), state: r.reversed ? "REVERSED" as const : "POSTED" as const,
+        };
+      }),
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 export async function getFinancialNote(id: number, companyId: number) {

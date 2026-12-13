@@ -59,6 +59,11 @@ export interface FinancialNoteRow {
   subLedgerId: number | null; subLedgerName: string | null; partyReferenceNo: string | null; reason: string; totalAmount: string; appliedAmount: string;
   availableAmount: string; journalVoucherId: number; voucherNumber: string | null; reversed: boolean; state: "POSTED" | "REVERSED";
 }
+export interface FinancialNoteRegisterRow extends FinancialNoteRow { subLedgerCode: string | null }
+export interface FinancialNoteRegisterResult {
+  total: number; limit: number; offset: number; summary: { totalAmount: string; appliedAmount: string; availableAmount: string };
+  rows: FinancialNoteRegisterRow[];
+}
 export interface FinancialNoteDocument extends FinancialNoteRow {
   companyId: number; branchId: number; subLedgerCode: string | null; reversedBy: { id: number; voucherNumber: string } | null;
   reversible: boolean; allocations: { id: number; kind: "SALES_INVOICE" | "PURCHASE_BILL"; documentId: number; number: string; date: string; generalLedgerId: number; amount: string }[];
@@ -69,6 +74,7 @@ export const financialNoteApi = {
   openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null }) =>
     req<{ rows: OpenDocument[] }>(`/api/financial-notes/open-documents?${qstr(p)}`),
   list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<FinancialNoteRegisterResult>(`/api/financial-notes/register?${qstr(p)}`),
   get: (id: number, companyId: number) => req<FinancialNoteDocument>(`/api/financial-notes/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ result: { id: number; noteNumber: string; totalAmount: string; voucherNumber: string }; document: FinancialNoteDocument }>("/api/financial-notes", { method: "POST", body: JSON.stringify(body) }),
   apply: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/apply?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),

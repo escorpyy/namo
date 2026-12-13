@@ -91,6 +91,22 @@ financialNotesRouter.get("/open-documents", wrap(async (req, res) => {
   );
   res.json({ rows });
 }));
+financialNotesRouter.get("/register", wrap(async (req, res) => {
+  const dateParam = (name: string) => {
+    const value = q(req, name);
+    if (value !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new HttpError(400, `${name} must be a YYYY-MM-DD date.`, name);
+    return value;
+  };
+  const rawOffset = q(req, "offset");
+  const offset = rawOffset === undefined ? undefined : /^\d{1,10}$/.test(rawOffset) && Number(rawOffset) <= 1_000_000_000
+    ? Number(rawOffset) : (() => { throw new HttpError(400, "offset must be a non-negative integer.", "offset"); })();
+  res.json(await F.financialNoteRegister({
+    companyId: whole(q(req, "companyId"), "companyId"), branchId: whole(q(req, "branchId"), "branchId"), kind: kindOf(q(req, "kind")),
+    from: dateParam("from"), to: dateParam("to"), partyGLId: optWhole(q(req, "partyGLId"), "partyGLId"),
+    subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), adjustmentGLId: optWhole(q(req, "adjustmentGLId"), "adjustmentGLId"),
+    status: q(req, "status"), search: q(req, "search")?.slice(0, 60), limit: optWhole(q(req, "limit"), "limit"), offset,
+  }));
+}));
 financialNotesRouter.get("/:id", wrap(async (req, res) => res.json(await F.getFinancialNote(whole(req.params.id, "id"), whole(q(req, "companyId"), "companyId")))));
 financialNotesRouter.post("/", wrap(async (req, res) => {
   const result = await F.createFinancialNote(inputOf(req), await actorOf(req), { lockOverride: lockOverrideOf(req) });

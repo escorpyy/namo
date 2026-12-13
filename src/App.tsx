@@ -31,6 +31,7 @@ import PurchaseRegisterScreen from "./screens/reports/PurchaseRegisterScreen";
 import SalesRegisterScreen from "./screens/reports/SalesRegisterScreen";
 import ReturnRegisterScreen from "./screens/reports/ReturnRegisterScreen";
 import JournalRegisterScreen from "./screens/reports/JournalRegisterScreen";
+import FinancialNoteRegisterScreen from "./screens/reports/FinancialNoteRegisterScreen";
 import NfrsSmeReportingScreen from "./screens/reports/NfrsSmeReportingScreen";
 import StatementTemplatesScreen from "./screens/reports/StatementTemplatesScreen";
 import SalesInvoiceWorkspace from "./screens/sales/SalesInvoiceWorkspace";
@@ -242,7 +243,7 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "credit-note" ? "CREDIT" : "DEBIT"}
             companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
-            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} openRequest={openRequest}
           />
         ) : screen === "sales-returns" || screen === "purchase-returns" ? (
           (() => {
@@ -287,6 +288,13 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
+        ) : screen === "rpt-debit-note" || screen === "rpt-credit-note" ? (
+          <FinancialNoteRegisterScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "rpt-credit-note" ? "CREDIT" : "DEBIT"}
+            companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
+            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-journal" ? (
           <JournalRegisterScreen
