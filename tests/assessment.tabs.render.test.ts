@@ -72,7 +72,8 @@ describe("tab rendering", () => {
     const totals = { goods: 100000, services: 5000, earlier: 0, assessed: 13000, landed: 118000, lineLanded: 118000, lineAssessed: 13000 };
     const result = ledgerCheck(terms, ledgers, alloc, totals);
     const html = renderToStaticMarkup(createElement(LedgerTab, { result, ready: true, voucherNumber: "CA-2082-0001" }));
-    expect(html).toContain("DUTYEXP — Duty ledger");
+    expect(html).toContain("Duty ledger");
+    expect(html).not.toContain("DUTYEXP");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("against CUSTOMS"); // the charge-wise detail is folded away
     expect(html).toContain("CA-2082-0001");
@@ -85,7 +86,7 @@ describe("tab rendering", () => {
     const result = ledgerCheck([{ ...terms[0], againstLedgerId: null }], [{ id: 1, code: "DUTYEXP", name: "Duty ledger", requiresSubLedger: false }], alloc, null);
     const html = renderToStaticMarkup(createElement(LedgerTab, { result, ready: true }));
     expect(html).toContain("Every charge has both ledgers");
-    expect(html).toContain("Ledger missing: DUTY");
+    expect(html).toContain("Ledger missing: Customs duty");
     expect(html).toContain('aria-label="failed"');
   });
 });

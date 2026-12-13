@@ -107,15 +107,15 @@ describe("ledgerCheck", () => {
     const r = ledgerCheck([withLedgers(duty, 1, null), withLedgers(rebate, 2, 10)], ledgers, alloc, totals);
     const set = r.checks.find((c) => c.id === "ledger-set")!;
     expect(set.ok).toBe(false);
-    expect(set.detail).toContain("DUTY");
-    expect(set.detail).toContain("REB");
+    expect(set.detail).toContain("Customs duty");
+    expect(set.detail).toContain("Rebate");
   });
   it("flags a stock charge whose product amounts do not add up", () => {
     const short = { ...duty, amount: 16000 };
     const r = ledgerCheck([withLedgers(short, 1, 9)], ledgers, alloc, totals);
     const c = r.checks.find((x) => x.id === "ledger-split")!;
     expect(c.ok).toBe(false);
-    expect(c.detail).toBe("DUTY");
+    expect(c.detail).toBe("Customs duty");
   });
   it("flags landed value that does not tie to its parts", () => {
     const r = ledgerCheck([withLedgers(duty, 1, 9)], ledgers, alloc, { ...totals, landed: 117999 });

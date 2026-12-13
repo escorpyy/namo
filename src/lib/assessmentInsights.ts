@@ -39,7 +39,7 @@ export function productImpact(lines: PreviewLike["lines"]): ProductImpact[] {
   return (lines ?? []).map((l) => {
     const goods = num(l.goodsValue), landed = num(l.landedValue);
     return {
-      key: String(l.key ?? l.id ?? l.lineNumber), label: `${l.lineNumber}. ${l.productCode ?? l.description ?? `Product line ${l.lineNumber}`}`,
+      key: String(l.key ?? l.id ?? l.lineNumber), label: `${l.lineNumber}. ${l.description || l.productCode || `Product line ${l.lineNumber}`}`,
       goods, landed, upliftPct: goods > 0 ? round2(((landed - goods) / goods) * 100) : null, landedRate: String(l.landedRate ?? ""),
     };
   }).sort((a, b) => (b.upliftPct ?? -Infinity) - (a.upliftPct ?? -Infinity) || a.label.localeCompare(b.label, undefined, { numeric: true }));
@@ -96,7 +96,7 @@ export function allocationCsv(lines: GridLine[], isImport = false): string {
   const head = ["Line", "Product", "Qty", "Goods value", isImport ? "Customs value" : "Assessable value", "Invoiced services", "Bill terms", "Assessed costs", "Landed value", "Landed unit cost", "Uplift %"];
   const body = lines.map((l) => {
     const goods = num(l.goodsValue), landed = num(l.landedValue);
-    return [l.lineNumber, l.productCode ?? l.description ?? "", l.quantity ?? "", l.goodsValue, l.customsValue, l.capitalizedSources, l.existingPurchaseTermCosts, l.capitalizedAssessments, l.landedValue, l.landedRate, goods > 0 ? round2(((landed - goods) / goods) * 100) : ""];
+    return [l.lineNumber, l.description || l.productCode || "", l.quantity ?? "", l.goodsValue, l.customsValue, l.capitalizedSources, l.existingPurchaseTermCosts, l.capitalizedAssessments, l.landedValue, l.landedRate, goods > 0 ? round2(((landed - goods) / goods) * 100) : ""];
   });
   const sum = (pick: (l: GridLine) => string) => round2(lines.reduce((a, l) => a + num(pick(l)), 0));
   const goods = sum((l) => l.goodsValue), landed = sum((l) => l.landedValue);

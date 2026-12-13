@@ -9,7 +9,7 @@ import { Field, focusStep } from "./Bits";
 type Errs = Record<string, string | undefined>;
 
 // Ctrl+M on the Vendor field: a vendor is a Party of type VENDOR, and the option value is its ledger, not the party row.
-const VENDOR_PARTY: CreateMasterSpec = { key: "party", defaults: { glType: "VENDOR" }, valueFrom: (r) => String(r.generalLedgerId ?? r.id) };
+export const VENDOR_PARTY: CreateMasterSpec = { key: "party", defaults: { glType: "VENDOR" }, valueFrom: (r) => String(r.generalLedgerId ?? r.id) };
 
 export type VendorChange = { vendorGLId?: string; subLedgerId?: string; agentId?: string };
 

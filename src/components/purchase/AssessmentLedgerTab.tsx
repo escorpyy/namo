@@ -51,7 +51,7 @@ export function LedgerTab({ result, ready, voucherNumber, reversalVoucherNumber 
                 </tr>
                 {isOpen && r.lines.map((l, i) => (
                   <tr key={i} className="bg-slate-50 text-slate-600">
-                    <td className="py-1.5 pl-11 pr-3"><span className="font-medium">{l.termCode}</span> <span className="text-slate-500">{l.termName}</span> <span className="text-slate-400">· against {l.counter}</span></td>
+                    <td className="py-1.5 pl-11 pr-3"><span className="font-medium">{l.termName || l.termCode}</span> <span className="text-slate-400">· against {l.counter}</span></td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.dr ? fmtC(l.dr) : ""}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.cr ? fmtC(l.cr) : ""}</td>
                   </tr>

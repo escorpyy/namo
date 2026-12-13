@@ -1,4 +1,4 @@
-import type { Matrix } from "../../lib/assessmentTabs";
+import { termLabel, type Matrix } from "../../lib/assessmentTabs";
 import { NatureChip, fmtC, natureClass, signedC } from "./AssessmentBits";
 import { money } from "./Bits";
 
@@ -19,11 +19,11 @@ export function MatrixTab({ matrix, ready }: { matrix: Matrix; ready: boolean })
               <th className={`${stick} px-2.5 py-2 text-left`}>Product</th>
               <th className={th}>Qty</th>
               <th className={th}>Goods value</th>
-              {stockTerms.map((t) => <th key={t.formKey} className="px-1.5 py-1.5 text-right" title={`${t.name} · ${t.nature === "DEDUCTIVE" ? "deduction" : "addition"}`}><NatureChip nature={t.nature}>{t.code}</NatureChip></th>)}
+              {stockTerms.map((t) => <th key={t.formKey} className="px-1.5 py-1.5 text-right" title={`${termLabel(t)} · ${t.nature === "DEDUCTIVE" ? "deduction" : "addition"}`}><NatureChip nature={t.nature}>{termLabel(t)}</NatureChip></th>)}
               {hasLinked && <th className={th} title="Invoiced service costs and earlier bill costs">Linked costs</th>}
               <th className={th}>Landed value</th>
               <th className={th}>Landed unit cost</th>
-              {otherTerms.map((t) => <th key={t.formKey} className="bg-slate-100 px-2 py-2 text-right text-slate-500" title="Posted to the ledgers, not part of landed cost">{t.code}<span className="block text-[10px] font-normal">not in stock</span></th>)}
+              {otherTerms.map((t) => <th key={t.formKey} className="bg-slate-100 px-2 py-2 text-right text-slate-500" title="Posted to the ledgers, not part of landed cost">{termLabel(t)}<span className="block text-[10px] font-normal">not in stock</span></th>)}
             </tr>
           </thead>
           <tbody>

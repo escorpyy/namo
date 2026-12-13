@@ -19,6 +19,7 @@ import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import { adToBs } from "../../lib/nepaliDate";
 import { EmptyPanel, usePanelState } from "../../components/purchase/BillPanels";
 import { focusStep, money, Pill } from "../../components/purchase/Bits";
+import { VENDOR_PARTY } from "../../components/purchase/HeadFields";
 import { allocationCsv, openAssessmentsFor, readiness } from "../../lib/assessmentInsights";
 import {
   allocationsByTerm, buildMatrix, cents, ledgerCheck, lineId, manualGapCents, manualSeed,
@@ -165,18 +166,28 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const termById = useMemo(() => new Map(masters.map((t) => [String(t.id), t])), [masters]);
   const termOptions: ReferenceOption[] = useMemo(
     () => masters.filter((t: any) => t.category === "COSTING").map((t: any) => ({
-      value: String(t.id), label: `${t.code} — ${t.name}`, code: t.code, name: t.name,
+      value: String(t.id), label: t.name, code: t.code, name: t.name,
       detail: `${t.category} · ${t.nature ?? "charge"}${t.distributeToLines ? " · normally capitalized" : ""}`, isActive: t.isActive,
     })),
     [masters],
   );
   const importOptions: ReferenceOption[] = useMemo(
-    () => imports.map((b) => ({
-      value: String(b.id), label: `${b.invoiceNumber} — ${String(b.invoiceDate).slice(0, 10)}`, code: b.invoiceNumber, name: b.invoiceNumber,
-      detail: `${safeMoney(b.cifValue)} ${b.invoiceType === "IMPORT" ? "CIF" : "base value"} · ${b.lines?.length ?? 0} product lines`, isActive: true,
-    })),
-    [imports],
+    () => imports.map((b) => {
+      const vendorName = lookups.vendors.find((v) => String(v.id) === String(b.vendorGLId))?.name ?? "";
+      return {
+        value: String(b.id), label: `${b.invoiceNumber} — ${String(b.invoiceDate).slice(0, 10)}`, code: b.invoiceNumber, name: b.invoiceNumber, searchText: vendorName,
+        detail: [vendorName, `${safeMoney(b.cifValue)} ${b.invoiceType === "IMPORT" ? "CIF" : "base value"}`, `${b.lines?.length ?? 0} product lines`].filter(Boolean).join(" · "), isActive: true,
+      };
+    }),
+    [imports, lookups.vendors],
   );
+  // Against ledger: cash / bank / party ledgers by name (codes stay searchable), never the charge's own ledger. Sub-ledgers follow the chosen ledger.
+  const againstOptions = (ownLedgerId: unknown): ReferenceOption[] => (lookups.vendors ?? [])
+    .filter((l) => l.isActive && String(l.id) !== String(ownLedgerId ?? ""))
+    .map((l) => ({ value: String(l.id), label: l.name, code: l.code, name: l.name, detail: l.isCashOrBank ? "Cash / bank" : l.glType === "BOTH" ? "Vendor and customer" : l.glType === "VENDOR" ? "Vendor" : "Ledger", isActive: l.isActive }));
+  const subOptions = (ledgerId: string): ReferenceOption[] => (lookups.subLedgers ?? [])
+    .filter((x) => String(x.generalLedgerId) === ledgerId)
+    .map((x) => ({ value: String(x.id), label: x.name, code: x.code, name: x.name, detail: "Sub ledger", isActive: x.isActive }));
   const selectedImport = imports.find((b) => String(b.id) === form?.importBillId);
   const isImport = selectedImport?.invoiceType === "IMPORT";
 
@@ -454,7 +465,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     ?? preview?.terms?.find?.((x: any) => x.termId === Number(t.termId));
   const activeTerms = form?.terms.filter((t) => t.termId) ?? [];
   const previewOk = !!preview && !previewError;
-  const chargeLabel = (t: AssessmentTerm, i: number) => { const m: any = termById.get(t.termId); return m ? String(m.code) : `Charge ${i + 1}`; };
+  const chargeLabel = (t: AssessmentTerm, i: number) => { const m: any = termById.get(t.termId); return m ? String(m.name || m.code) : `Charge ${i + 1}`; };
   const checks = useMemo(() => readiness({
     hasBill: !!form?.importBillId, hasDate: !!form?.assessmentDate && !form.assessmentDate.startsWith("?"), previewOk, previewPending,
     charges: (form?.terms ?? []).map((t, index) => ({
@@ -470,7 +481,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     const amount = cents(r?.finalAmount ?? r?.amount ?? 0);
     const manual = t.capitalizable && t.allocationMode === "MANUAL";
     return [{
-      formKey: t.key, termId: t.termId, code: String(m?.code ?? `Charge ${i + 1}`), name: String(m?.name ?? ""),
+      formKey: t.key, termId: t.termId, code: String(m?.code ?? `Charge ${i + 1}`), name: String(m?.name ?? m?.code ?? `Charge ${i + 1}`),
       nature: (r?.nature ?? m?.nature ?? "ADDITIVE") as "ADDITIVE" | "DEDUCTIVE", capitalizable: t.capitalizable, basis: t.allocationBasis,
       mode: manual ? "MANUAL" as const : "AUTO" as const, amount, manual: manual ? t.manual : undefined, gap: manual ? manualGapCents(amount, t.manual) : 0,
       ownLedgerId: saved?.generalLedgerId ?? m?.generalLedgerId ?? null,
@@ -572,7 +583,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                 applyLive({ ...form, importBillId: v, terms: form.terms.map((term) => ({ ...term, manual: {} })) }, "header");
                 if (hadManualAmounts) setMessage("Source bill changed; previous product allocations were cleared.");
               }} disabled={!editing || busy || !!doc} hasError={!!errors.importBillId}
-              scopeKey="purchase-bills" contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose a goods bill…"
+              scopeKey="purchase-bills" contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose a goods bill…" onCommit={(el, dir) => focusStep(el, dir)}
             />
           </HField>
           <HField label={isImport ? "Customs / reference no" : "Reference no"} span={2}>
@@ -696,20 +707,18 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 </td>
                               )}
                               <td className="px-2 py-2">
-                                <select data-field={`terms.${i}.againstLedgerId`} className={fieldClass} disabled={!editing || busy || !t.termId} aria-label={`Against ledger for charge ${i + 1}`}
-                                  aria-invalid={!!errors.terms && !!t.termId && !t.againstLedgerId} value={t.againstLedgerId}
-                                  onChange={(e) => updateTerm(i, { againstLedgerId: e.target.value, againstSubLedgerId: "" })}>
-                                  <option value="">Choose…</option>
-                                  {(lookups?.vendors ?? []).filter((l) => l.isActive && String(l.id) !== String(m?.generalLedgerId)).map((l) => (
-                                    <option key={l.id} value={l.id}>{l.code} — {l.name}</option>
-                                  ))}
-                                </select>
+                                <MasterReferencePicker fieldName={`terms.${i}.againstLedgerId`} label={`Against ledger for charge ${i + 1}`} required value={t.againstLedgerId}
+                                  options={againstOptions(m?.generalLedgerId)} onChange={(v) => updateTerm(i, { againstLedgerId: v, againstSubLedgerId: "" })} onCommit={chargeRows.afterCombo}
+                                  disabled={!editing || busy || !t.termId} scopeKey="vendor-ledgers" contextKey={`${p.companyId}:${p.branchId}`} createMaster={VENDOR_PARTY}
+                                  placeholder="Choose ledger…" hasError={!!errors.terms && !!t.termId && !t.againstLedgerId} />
                                 {subs.length > 0 && (
-                                  <select data-field={`terms.${i}.againstSubLedgerId`} className={`${fieldClass} mt-1.5`} disabled={!editing || busy} aria-label={`Sub-ledger for charge ${i + 1}`}
-                                    value={t.againstSubLedgerId} onChange={(e) => updateTerm(i, { againstSubLedgerId: e.target.value })}>
-                                    <option value="">Sub-ledger…</option>
-                                    {subs.map((x) => <option key={x.id} value={x.id}>{x.code} — {x.name}</option>)}
-                                  </select>
+                                  <div className="mt-1.5">
+                                    <MasterReferencePicker fieldName={`terms.${i}.againstSubLedgerId`} label={`Sub-ledger for charge ${i + 1}`} value={t.againstSubLedgerId}
+                                      options={subOptions(t.againstLedgerId)} onChange={(v) => updateTerm(i, { againstSubLedgerId: v })} onCommit={chargeRows.afterCombo}
+                                      disabled={!editing || busy} scopeKey="sub-ledger" contextKey={`${p.companyId}:${p.branchId}:${t.againstLedgerId}`}
+                                      createMaster={{ key: "sub-ledger", defaults: { generalLedgerId: t.againstLedgerId } }} placeholder="Choose sub ledger…"
+                                      required={!!(lookups.vendors ?? []).find((l) => String(l.id) === t.againstLedgerId)?.requiresSubLedger} />
+                                  </div>
                                 )}
                                 <div className="mt-1 truncate text-[11px] text-slate-500" title={`Own ledger: ${m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}`}>Own ledger: {m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}</div>
                               </td>

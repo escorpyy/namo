@@ -44,7 +44,10 @@ export interface PreviewLineLike {
   goodsValue: string; capitalizedSources?: string; existingPurchaseTermCosts?: string; capitalizedAssessments: string; landedValue: string; landedRate: string;
 }
 export const lineId = (l: PreviewLineLike): number => Number(l.id ?? l.key ?? l.lineNumber);
-export const lineLabel = (l: PreviewLineLike): string => String(l.productCode || l.description || `Product line ${l.lineNumber}`);
+// The product is shown by its name (the master's description); the code is only a fallback.
+export const lineLabel = (l: PreviewLineLike): string => String(l.description || l.productCode || `Product line ${l.lineNumber}`);
+/** A charge is shown by its name; the code is only a fallback. */
+export const termLabel = (t: { code: string; name: string }): string => t.name || t.code;
 
 /** termId -> bill line id -> signed paisa that charge adds to that product. Only charges that affect stock value appear. */
 export type LineAlloc = Map<string, Map<number, number>>;
@@ -144,7 +147,7 @@ export function ledgerCheck(
   totals: { goods: number; services: number; earlier: number; assessed: number; landed: number; lineLanded: number; lineAssessed: number } | null,
 ): LedgerCheckResult {
   const byId = new Map(ledgers.map((l) => [l.id, l]));
-  const name = (id: number | null) => { const l = id == null ? null : byId.get(id); return l ? `${l.code} — ${l.name}` : "—"; };
+  const name = (id: number | null) => { const l = id == null ? null : byId.get(id); return l ? l.name : "—"; };
   const rows = new Map<number, LedgerRow>();
   const touch = (id: number) => {
     let r = rows.get(id);
@@ -157,15 +160,15 @@ export function ledgerCheck(
   let notInStock = 0;
   for (const t of terms) {
     if (t.amount === 0) continue;
-    if (!t.ownLedgerId || !t.againstLedgerId) { missingLedger.push(t.code); continue; }
+    if (!t.ownLedgerId || !t.againstLedgerId) { missingLedger.push(termLabel(t)); continue; }
     const against = byId.get(t.againstLedgerId);
-    if (against?.requiresSubLedger && !t.againstSubLedgerId) missingSub.push(t.code);
+    if (against?.requiresSubLedger && !t.againstSubLedgerId) missingSub.push(termLabel(t));
     const ownSide = t.nature === "ADDITIVE" ? "dr" : "cr";
     const own = touch(t.ownLedgerId), other = touch(t.againstLedgerId);
     if (ownSide === "dr") { own.dr += t.amount; other.cr += t.amount; own.lines.push({ termCode: t.code, termName: t.name, counter: name(t.againstLedgerId), dr: t.amount, cr: 0 }); other.lines.push({ termCode: t.code, termName: t.name, counter: name(t.ownLedgerId), dr: 0, cr: t.amount }); }
     else { own.cr += t.amount; other.dr += t.amount; own.lines.push({ termCode: t.code, termName: t.name, counter: name(t.againstLedgerId), dr: 0, cr: t.amount }); other.lines.push({ termCode: t.code, termName: t.name, counter: name(t.ownLedgerId), dr: t.amount, cr: 0 }); }
     if (!t.capitalizable) notInStock += sign(t.nature) * t.amount;
-    else if (allocatedTotal(alloc, t.termId) !== t.amount) unsplit.push(t.code);
+    else if (allocatedTotal(alloc, t.termId) !== t.amount) unsplit.push(termLabel(t));
   }
   const list = [...rows.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const sumDr = list.reduce((a, r) => a + r.dr, 0), sumCr = list.reduce((a, r) => a + r.cr, 0);
