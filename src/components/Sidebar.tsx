@@ -11,6 +11,7 @@ import {
   export const CUSTOM_SCREENS = [
     "cash-bank",
     "rpt-day-book",
+    "rpt-purchase",
     "rpt-cash",
     "rpt-bank",
     "opening-balance",

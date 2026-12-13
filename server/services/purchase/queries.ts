@@ -1,5 +1,5 @@
 import { returnedQtyByLine, standingReturnsOf } from "./purchaseReturn";
-import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../../db";
 import * as S from "../../db/schema";
@@ -29,9 +29,19 @@ export type DocListFilter = {
   branchId?: number;
   fiscalYear?: string;
   vendorGLId?: number;
+  subLedgerId?: number;
+  agentId?: number;
+  productId?: number;
+  locationId?: number;
+  termId?: number;
+  from?: string;
+  to?: string;
+  purchaseType?: string;
+  invoiceType?: string;
   search?: string;
   status?: string; // order: DRAFT | APPROVED | CLOSED | CANCELLED; challan: DRAFT | CONFIRMED; bill: DRAFT | POSTED | REVERSED | REVERSAL
   limit?: number;
+  offset?: number;
 };
 const capLimit = (n?: number) => Math.min(Math.max(Math.trunc(n ?? 300), 1), 1000);
 
@@ -190,11 +200,20 @@ const billState = (isPosted: boolean, reversalOfId: number | null, reversed: boo
 const reversedSql = (id: unknown) => sql<boolean>`exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${id} and r."isPosted")`;
 
 export async function listPurchaseBills(f: DocListFilter) {
-  const B = S.purchaseBill, G = S.generalLedger;
+  const B = S.purchaseBill, G = S.generalLedger, SL = S.subLedger, A = S.agent;
   const where: (SQL | undefined)[] = [eq(B.companyId, f.companyId)];
   if (f.branchId) where.push(eq(B.branchId, f.branchId));
   if (f.fiscalYear) where.push(eq(B.fiscalYear, f.fiscalYear));
   if (f.vendorGLId) where.push(eq(B.vendorGLId, f.vendorGLId));
+  if (f.subLedgerId) where.push(eq(B.subLedgerId, f.subLedgerId));
+  if (f.agentId) where.push(eq(B.agentId, f.agentId));
+  if (f.from) where.push(gte(B.invoiceDate, new Date(`${f.from}T00:00:00.000Z`)));
+  if (f.to) where.push(lte(B.invoiceDate, new Date(`${f.to}T00:00:00.000Z`)));
+  if (f.purchaseType) where.push(eq(B.purchaseType, f.purchaseType as any));
+  if (f.invoiceType) where.push(eq(B.invoiceType, f.invoiceType as any));
+  if (f.productId) where.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${B.id} and l."productId" = ${f.productId})`);
+  if (f.locationId) where.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${B.id} and l."locationId" = ${f.locationId})`);
+  if (f.termId) where.push(sql`exists (select 1 from "PurchaseDocumentTerm" t where t."documentType" = 'PURCHASE_BILL' and t."documentId" = ${B.id} and t."termId" = ${f.termId})`);
   if (f.status) {
     if (!(BILL_STATES as readonly string[]).includes(f.status)) throw new HttpError(400, `Unknown bill status ${f.status}.`, "status");
     const isReversed = reversedSql(B.id);
@@ -212,17 +231,25 @@ export async function listPurchaseBills(f: DocListFilter) {
   }
   return snapshot(async (tx) => {
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(B).innerJoin(G, eq(G.id, B.vendorGLId)).where(and(...where));
+    const [summary] = await tx.select({
+      basicAmount: sql<string>`coalesce(sum(${B.basicAmount}), 0)::text`,
+      termAmount: sql<string>`coalesce(sum(${B.termAmount}), 0)::text`,
+      totalAmount: sql<string>`coalesce(sum(${B.totalAmount}), 0)::text`,
+    }).from(B).innerJoin(G, eq(G.id, B.vendorGLId)).where(and(...where));
     const rows = await tx
       .select({
         id: B.id, branchId: B.branchId, invoiceNumber: B.invoiceNumber, invoiceDate: B.invoiceDate, fiscalYear: B.fiscalYear, invoiceType: B.invoiceType, purchaseType: B.purchaseType,
-        vendorGLId: B.vendorGLId, vendorCode: G.code, vendorName: G.name, vendorInvoiceNo: B.vendorInvoiceNo, dueDate: B.dueDate,
+        vendorGLId: B.vendorGLId, vendorCode: G.code, vendorName: G.name, subLedgerId: B.subLedgerId, subLedgerCode: SL.code, subLedgerName: SL.name,
+        agentId: B.agentId, agentCode: A.code, agentName: A.name, vendorInvoiceNo: B.vendorInvoiceNo, dueDate: B.dueDate,
         mainBillId: B.mainBillId, importCostForBillId: B.importCostForBillId, importCostAllocationBasis: B.importCostAllocationBasis,
         reversalOfId: B.reversalOfId, returnOfBillId: B.returnOfBillId, tdsApplicable: B.tdsApplicable, isPosted: B.isPosted, reversed: reversedSql(B.id),
         basicAmount: B.basicAmount, termAmount: B.termAmount, totalAmount: B.totalAmount,
       })
-      .from(B).innerJoin(G, eq(G.id, B.vendorGLId)).where(and(...where)).orderBy(desc(B.invoiceDate), desc(B.id)).limit(capLimit(f.limit));
+      .from(B).innerJoin(G, eq(G.id, B.vendorGLId)).leftJoin(SL, eq(SL.id, B.subLedgerId)).leftJoin(A, eq(A.id, B.agentId))
+      .where(and(...where)).orderBy(desc(B.invoiceDate), desc(B.id)).limit(capLimit(f.limit)).offset(Math.max(0, Math.trunc(f.offset ?? 0)));
     return {
       total: n,
+      summary: { basicAmount: amt(summary.basicAmount), termAmount: amt(summary.termAmount), totalAmount: amt(summary.totalAmount) },
       rows: rows.map(({ reversed, ...r }) => ({ ...r, invoiceDate: iso(r.invoiceDate), dueDate: iso(r.dueDate), basicAmount: amt(r.basicAmount), termAmount: amt(r.termAmount), totalAmount: amt(r.totalAmount), isAdditional: r.mainBillId !== null, state: billState(r.isPosted, r.reversalOfId, reversed, r.returnOfBillId) })),
     };
   });

@@ -230,7 +230,7 @@ export interface PLookups {
   fiscalYears: { id: number; code: string; startDate: string; endDate: string; isActive: boolean; isClosed: boolean; isCurrent: boolean }[];
 }
 export interface PListRow { id: number; branchId: number; vendorGLId: number; vendorCode: string; vendorName: string; fiscalYear: string; [k: string]: any }
-export interface PList { total: number; rows: PListRow[] }
+export interface PList { total: number; rows: PListRow[]; summary?: { basicAmount: string; termAmount: string; totalAmount: string } }
 // A whole document as the server returns it (orders / challans / bills share the common header + lines + terms shape; extra fields differ).
 export interface PDoc { id: number; companyId: number; branchId: number; vendorGLId: number; fiscalYear: string; lines: Record<string, any>[]; terms?: Record<string, any>[]; [k: string]: any }
 export interface PWrite<D = PDoc> { result: Record<string, any>; document: D }
@@ -338,7 +338,7 @@ export const stockApi = {
 
 export const purchaseApi = {
   lookups: (companyId: number) => req<PLookups>(`/api/purchase/lookups?companyId=${companyId}`),
-  list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; limit?: number }) =>
+  list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; purchaseType?: string; invoiceType?: string; limit?: number; offset?: number }) =>
     req<PList>(`/api/purchase/${kind}?${qstr(p)}`),
   get: (kind: PurchaseKind, id: number, companyId: number) => req<PDoc>(`/api/purchase/${kind}/${id}?companyId=${companyId}`),
   create: (kind: PurchaseKind, body: Record<string, unknown>) => req<PWrite>(`/api/purchase/${kind}`, { method: "POST", body: JSON.stringify(body) }),

@@ -45,10 +45,34 @@ const IMPORT: Record<string, Kind> = {
   currencyCode: "str", exchangeRate: "num", foreignInvoiceAmount: "num",
 };
 
-const filterOf = (req: Request): P.DocListFilter => ({
-  companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), vendorGLId: optWhole(q(req, "vendorGLId"), "vendorGLId"),
-  fiscalYear: q(req, "fiscalYear")?.slice(0, 15), status: q(req, "status"), search: q(req, "search")?.slice(0, 60), limit: optWhole(q(req, "limit"), "limit"),
-});
+const filterDate = (req: Request, key: "from" | "to") => {
+  const value = q(req, key);
+  if (!value) return undefined;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, `${key === "from" ? "Start" : "End"} date must be a valid date in YYYY-MM-DD format.`, key);
+  }
+  return value;
+};
+const filterOffset = (req: Request) => {
+  const value = q(req, "offset");
+  if (!value) return undefined;
+  if (!/^\d{1,9}$/.test(value) || Number(value) > 2_000_000_000) throw new HttpError(400, "offset must be a non-negative whole number.", "offset");
+  return Number(value);
+};
+
+const filterOf = (req: Request): P.DocListFilter => {
+  const from = filterDate(req, "from"), to = filterDate(req, "to");
+  if (from && to && from > to) throw new HttpError(400, "Start date must be on or before end date.", "from");
+  return {
+    companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), vendorGLId: optWhole(q(req, "vendorGLId"), "vendorGLId"),
+    subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), agentId: optWhole(q(req, "agentId"), "agentId"),
+    productId: optWhole(q(req, "productId"), "productId"), locationId: optWhole(q(req, "locationId"), "locationId"), termId: optWhole(q(req, "termId"), "termId"),
+    from, to, purchaseType: q(req, "purchaseType"), invoiceType: q(req, "invoiceType"),
+    fiscalYear: q(req, "fiscalYear")?.slice(0, 15), status: q(req, "status"), search: q(req, "search")?.slice(0, 60),
+    limit: optWhole(q(req, "limit"), "limit"), offset: filterOffset(req),
+  };
+};
 
 // The document must exist in the company named in the URL; a document of another company is "not found", never "forbidden".
 async function owned(table: "order" | "challan" | "bill", id: number, companyId: number) {
