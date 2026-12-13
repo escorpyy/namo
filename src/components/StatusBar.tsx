@@ -3,7 +3,7 @@ import type { Mode, StatusInfo } from "../types";
 
 const HINTS: Record<Mode, string[]> = {
   new: ["Enter: Next field", "Ctrl+S: Save", "F4: Search list", "Esc: Clear", "F1: Help"],
-  view: ["F2: Edit", "Ctrl+Delete: Delete", "F3: New", "Ctrl+↑/↓: Prev/Next", "F1: Help"],
+  view: ["F2: Edit", "Alt+C: Copy", "Ctrl+Delete: Delete", "F3: New", "Ctrl+↑/↓: Prev/Next", "F1: Help"],
   edit: ["Enter: Next field", "Ctrl+S: Update", "Esc: Cancel", "F1: Help"],
 };
 const MODE_STYLE: Record<Mode, string> = { new: "bg-green-700", view: "bg-slate-600", edit: "bg-amber-600" };

@@ -2,6 +2,7 @@ const rows: [string, string][] = [
   ["Enter / Shift+Enter", "Next / previous field"],
   ["Ctrl+S", "Save / Update"],
   ["F3 / Ctrl+N", "New record"],
+  ["Alt+C", "Copy selected master"],
   ["F2", "Edit selected"],
   ["Ctrl+Delete / Alt+D", "Delete (confirmation)"],
   ["Esc", "Cancel / close / step back"],

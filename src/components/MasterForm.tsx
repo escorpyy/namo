@@ -1,5 +1,5 @@
 import { Fragment, useRef } from "react";
-import { FilePlus, Pencil, Save, Trash2, X } from "lucide-react";
+import { Copy, FilePlus, Pencil, Save, Trash2, X } from "lucide-react";
 import { MASTERS, type FieldDef, type MasterDef, type Opt } from "../../shared/masters";
 import { parseLines, tabsOf, visible, isRequired, cleanLines, type Errors, type FormState, type Row } from "../lib/form";
 import type { Mode } from "../types";
@@ -29,7 +29,7 @@ interface Props {
   hints?: Record<string, string>;
   /** What the Esc button of a New form is called (a Ctrl+M dialog calls it "Cancel"). */
   clearLabel?: string;
-  actions: { save: () => void; clear: () => void; edit: () => void; del: () => void; newRec: () => void; cancel: () => void };
+  actions: { save: () => void; clear: () => void; edit: () => void; del: () => void; newRec: () => void; copy?: () => void; cancel: () => void };
 }
 
 const fmt = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -233,6 +233,7 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
           <button data-nav className="btn" onClick={actions.edit}><Pencil size={14} /> Edit <Kbd k="F2" /></button>
           <button data-nav className="btn" onClick={actions.del}><Trash2 size={14} /> Delete <Kbd k="Ctrl+Del" /></button>
           <button data-nav className="btn" onClick={actions.newRec}><FilePlus size={14} /> New <Kbd k="F3" /></button>
+          {actions.copy && <button data-nav className="btn" onClick={actions.copy}><Copy size={14} /> Copy <Kbd k="Alt+C" /></button>}
         </>)}
       </div>
     </section>

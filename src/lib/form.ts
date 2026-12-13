@@ -61,6 +61,52 @@ export const toForm = (def: MasterDef, row: Row): FormState =>
     }),
   );
 
+const COPY_IDENTIFIERS = new Set(["code", "barcode", "email", "panno"]);
+const copySuffix = (value: string, max: number | undefined, n: number) => {
+  const suffix = n === 1 ? " (Copy)" : ` (Copy ${n})`;
+  return `${max ? value.slice(0, Math.max(0, max - suffix.length)).trimEnd() : value}${suffix}`;
+};
+
+/** Start a new master from an existing row without carrying its identity or duplicating unique labels. */
+export function copyMasterForm(def: MasterDef, source: Row, items: Row[]): FormState {
+  const form = { ...toForm(def, source) };
+  const original = { ...form };
+  for (const f of def.fields) {
+    if (f.type === "text" && COPY_IDENTIFIERS.has(f.name.toLowerCase())) form[f.name] = "";
+  }
+
+  const labelField = [...def.labelFields].reverse().map((name) => def.fields.find((f) => f.name === name))
+    .find((f) => f?.type === "text" && !COPY_IDENTIFIERS.has(f.name.toLowerCase()));
+  if (labelField && String(form[labelField.name] ?? "").trim()) {
+    form[labelField.name] = copySuffix(String(form[labelField.name]), labelField.max, 1);
+  }
+
+  const duplicates = (set: string[]) => {
+    if (set.some((name) => String(form[name] ?? "").trim() === "")) return false;
+    const value = (name: string, row: Record<string, unknown>) => {
+      const field = fieldOf(def, name);
+      const raw = String(row[name] ?? "").trim();
+      return field.type === "text" ? raw.toLowerCase() : raw;
+    };
+    return items.some((item) => set.every((name) => value(name, item) === value(name, form)));
+  };
+
+  for (const set of def.unique) {
+    const target = [...set].reverse().map((name) => fieldOf(def, name)).find((f) => f.type === "text" && !COPY_IDENTIFIERS.has(f.name.toLowerCase()));
+    if (!target) continue;
+    const base = String(original[target.name] ?? "").trim();
+    if (!base) continue;
+    let n = target.name === labelField?.name ? 1 : 0;
+    while (def.unique.some((group) => group.includes(target.name) && duplicates(group))) {
+      form[target.name] = copySuffix(base, target.max, ++n);
+    }
+  }
+
+  // A company can only have one active Round Off term; a copied one starts inactive so it can be reviewed safely.
+  if ((def.key === "purchase-terms" || def.key === "sales-terms") && form.category === "ROUNDED" && form.isActive) form.isActive = false;
+  return form;
+}
+
 // Form (sab strings) -> API payload (sahi types). readOnly fields payload me nahi jaate.
 export const toPayload = (def: MasterDef, form: FormState, mode: Mode): Record<string, unknown> =>
   Object.fromEntries(

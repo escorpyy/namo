@@ -4,7 +4,7 @@ import { codeSpec } from "../../shared/codeRules";
 import { MASTERS, matchWhere, type MasterDef, type Opt } from "../../shared/masters";
 import { ApiError, codeRulesApi, ledgerReassignApi, masterApi, productGLDefaultsApi, type ProductGLDefaults } from "../api";
 import { useOnMasterChanged } from "../lib/masterEvents";
-import { emptyForm, recordLabel, recordTitle, sameForm, tabsOf, toForm, toPayload, validate, type Errors, type FormState, type Row } from "../lib/form";
+import { copyMasterForm, emptyForm, recordLabel, recordTitle, sameForm, tabsOf, toForm, toPayload, validate, type Errors, type FormState, type Row } from "../lib/form";
 import type { Mode, MsgKind, StatusInfo } from "../types";
 import { MasterForm } from "../components/MasterForm";
 import { MasterList } from "../components/MasterList";
@@ -232,6 +232,15 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
   };
 
   const newRec = () => { initialUserAction.current = true; guard(resetToNew); };
+  const copyRec = () => {
+    if (!selected) return;
+    initialUserAction.current = true;
+    guard(() => {
+      codeTouched.current = false; autoRef.current = ""; setAutoCode(""); setCodeHint("");
+      setSelectedId(null); setMode("new"); setForm(copyMasterForm(def, selected, items)); setErrors({});
+      setTimeout(() => focusField(firstField), 0);
+    });
+  };
   const clear = () => { initialUserAction.current = true; return dirty ? guard(resetToNew) : (setForm(withProductGLDefaults(emptyForm(def))), setErrors({}), focusField(firstField)); };
   const edit = () => { if (mode === "view" && selected) { initialUserAction.current = true; setMode("edit"); setErrors({}); setTimeout(() => focusField(firstField), 0); } };
   const cancelEdit = () => guard(() => {
@@ -424,8 +433,8 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
     showView(prior ?? items[0] ?? null);
     focusForm();
   });
-  const H = useRef({ save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: false, help: false });
-  H.current = { save, newRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: !!dialog, help };
+  const H = useRef({ save, newRec, copyRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: false, help: false });
+  H.current = { save, newRec, copyRec, edit, askDelete, moveSel, cancelEdit, clear, moveTab, returnToView, mode, dirty, dialogOpen: !!dialog, help };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -437,6 +446,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
       const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA";
       if (ctrl && kl === "s") { e.preventDefault(); void h.save(); }
       else if ((ctrl && kl === "n") || k === "F3") { e.preventDefault(); h.newRec(); }
+      else if (e.altKey && !ctrl && kl === "c") { e.preventDefault(); h.copyRec(); }
       else if (k === "F2") { e.preventDefault(); h.edit(); }
       else if ((ctrl && k === "Delete") || (e.altKey && kl === "d")) { e.preventDefault(); h.askDelete(); }
       else if (k === "F4" || (ctrl && kl === "f") || (k === "/" && !typing)) { e.preventDefault(); searchRef.current?.focus(); }
@@ -466,7 +476,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
         <MasterForm
           hints={codeHint ? { code: codeHint } : undefined} def={def} companyId={companyId} mode={mode} form={form} setForm={onChangeForm} errors={errors} onBlurField={onBlurField}
           selected={selected} dirty={dirty} saving={saving} lookups={lookups} calendar={calendar} tab={tab} onTab={setTab}
-          actions={{ save: () => void save(), clear, edit, del: askDelete, newRec, cancel: cancelEdit }}
+          actions={{ save: () => void save(), clear, edit, del: askDelete, newRec, copy: copyRec, cancel: cancelEdit }}
         />
       </main>
       <MasterList
