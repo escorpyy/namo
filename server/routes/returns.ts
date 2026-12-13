@@ -17,6 +17,31 @@ const kindOf = (v: unknown): R.ReturnKind => {
 returnsRouter.get("/", wrap(async (req, res) => {
   res.json(await R.listReturns({ companyId: companyOf(req), branchId: whole(q(req, "branchId"), "branchId"), fiscalYear: (q(req, "fiscalYear") ?? "").slice(0, 15), kind: kindOf(q(req, "kind")), search: q(req, "search")?.slice(0, 60) }));
 }));
+const registerDate = (req: Request, key: "from" | "to") => {
+  const value = q(req, key);
+  if (!value) return undefined;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, `${key === "from" ? "Start" : "End"} date must be a valid date in YYYY-MM-DD format.`, key);
+  }
+  return value;
+};
+const registerOffset = (req: Request) => {
+  const value = q(req, "offset");
+  if (!value) return undefined;
+  if (!/^\d{1,9}$/.test(value) || Number(value) > 2_000_000_000) throw new HttpError(400, "offset must be a non-negative whole number.", "offset");
+  return Number(value);
+};
+returnsRouter.get("/register", wrap(async (req, res) => {
+  const from = registerDate(req, "from"), to = registerDate(req, "to");
+  if (from && to && from > to) throw new HttpError(400, "Start date must be on or before end date.", "from");
+  res.json(await R.listReturnRegister({
+    companyId: companyOf(req), branchId: whole(q(req, "branchId"), "branchId"), kind: kindOf(q(req, "kind")), from, to,
+    partyGLId: optWhole(q(req, "partyGLId"), "partyGLId"), subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"),
+    agentId: optWhole(q(req, "agentId"), "agentId"), productId: optWhole(q(req, "productId"), "productId"), locationId: optWhole(q(req, "locationId"), "locationId"),
+    status: q(req, "status"), limit: optWhole(q(req, "limit"), "limit"), offset: registerOffset(req),
+  }));
+}));
 // the bills / invoices of a party that goods can still be returned from
 returnsRouter.get("/documents", wrap(async (req, res) => {
   res.json(await R.returnableDocuments({ companyId: companyOf(req), branchId: whole(q(req, "branchId"), "branchId"), kind: kindOf(q(req, "kind")), partyGLId: whole(q(req, "partyGLId"), "partyGLId") }));

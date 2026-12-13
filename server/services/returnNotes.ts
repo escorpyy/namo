@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
 import { priceTerms, type EngineTerm } from "../../shared/purchase-calculation";
@@ -397,6 +397,85 @@ export function listReturns(o: { companyId: number; branchId: number; fiscalYear
        ${s ? sql`where x."noteNumber" ilike ${s} or x."partyName" ilike ${s} or x.against ilike ${s}` : sql``}
        order by x.d desc, x.id desc limit 500`)) as any[];
     return rows.map((r): ReturnListRow => ({ id: Number(r.id), source: r.source, noteNumber: r.noteNumber, noteDate: r.noteDate, partyName: r.partyName, against: r.against, totalAmount: money(r.total), state: r.reversed ? "REVERSED" : "POSTED" }));
+  });
+}
+
+export type ReturnRegisterFilter = {
+  companyId: number; branchId: number; kind: ReturnKind; from?: string; to?: string; partyGLId?: number;
+  subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; status?: string; limit?: number; offset?: number;
+};
+
+/** One report list for sales returns and purchase returns (both standalone notes and bill-linked purchase returns). */
+export function listReturnRegister(f: ReturnRegisterFilter) {
+  const noteWhere: SQL[] = [eq(S.returnNote.companyId, f.companyId), eq(S.returnNote.branchId, f.branchId), eq(S.returnNote.kind, f.kind)];
+  const billWhere: SQL[] = [eq(S.purchaseBill.companyId, f.companyId), eq(S.purchaseBill.branchId, f.branchId), sql`(
+    ${S.purchaseBill.returnOfBillId} is not null or exists (
+      select 1 from "PurchaseBill" original_return where original_return.id = ${S.purchaseBill.reversalOfId} and original_return."returnOfBillId" is not null
+    )
+  )`];
+  if (f.from) {
+    const d = new Date(`${f.from}T00:00:00.000Z`);
+    noteWhere.push(sql`${S.returnNote.noteDate} >= ${d}`); billWhere.push(sql`${S.purchaseBill.invoiceDate} >= ${d}`);
+  }
+  if (f.to) {
+    const d = new Date(`${f.to}T00:00:00.000Z`);
+    noteWhere.push(sql`${S.returnNote.noteDate} <= ${d}`); billWhere.push(sql`${S.purchaseBill.invoiceDate} <= ${d}`);
+  }
+  if (f.partyGLId) { noteWhere.push(eq(S.returnNote.partyGLId, f.partyGLId)); billWhere.push(eq(S.purchaseBill.vendorGLId, f.partyGLId)); }
+  if (f.subLedgerId) { noteWhere.push(eq(S.returnNote.subLedgerId, f.subLedgerId)); billWhere.push(eq(S.purchaseBill.subLedgerId, f.subLedgerId)); }
+  if (f.agentId) { noteWhere.push(eq(S.returnNote.agentId, f.agentId)); billWhere.push(eq(S.purchaseBill.agentId, f.agentId)); }
+  if (f.productId) {
+    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = ${S.returnNote.id} and l."productId" = ${f.productId})`);
+    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${S.purchaseBill.id} and l."productId" = ${f.productId})`);
+  }
+  if (f.locationId) {
+    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = ${S.returnNote.id} and l."locationId" = ${f.locationId})`);
+    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${S.purchaseBill.id} and l."locationId" = ${f.locationId})`);
+  }
+  if (f.status) {
+    if (!["DRAFT", "POSTED", "REVERSED", "REVERSAL"].includes(f.status)) throw new HttpError(400, `Unknown return status ${f.status}.`, "status");
+    if (f.status === "DRAFT" || f.status === "REVERSAL") noteWhere.push(sql`false`);
+    else noteWhere.push(f.status === "REVERSED" ? sql`${S.returnNote.reversedAt} is not null` : sql`${S.returnNote.reversedAt} is null`);
+    const billReversed = sql`exists (select 1 from "PurchaseBill" reversed where reversed."reversalOfId" = ${S.purchaseBill.id} and reversed."isPosted")`;
+    const baseReturn = sql`exists (select 1 from "PurchaseBill" original_return where original_return.id = ${S.purchaseBill.reversalOfId} and original_return."returnOfBillId" is not null)`;
+    billWhere.push(f.status === "DRAFT" ? sql`${S.purchaseBill.reversalOfId} is null and not ${S.purchaseBill.isPosted}`
+      : f.status === "REVERSAL" ? sql`${S.purchaseBill.reversalOfId} is not null and ${baseReturn}`
+      : f.status === "REVERSED" ? sql`${S.purchaseBill.returnOfBillId} is not null and ${S.purchaseBill.isPosted} and ${billReversed}`
+      : sql`${S.purchaseBill.returnOfBillId} is not null and ${S.purchaseBill.isPosted} and not ${billReversed}`);
+  }
+
+  return inTx(undefined, async (tx) => {
+    const notes = sql`select n.id, 'NOTE'::text as source, n."noteNumber" as "documentNumber", n."noteDate" as "documentDate", n."fiscalYear",
+      n."partyGLId", n."subLedgerId", n."agentId", sl.code as "subLedgerCode", sl.name as "subLedgerName", a.name as "agentName", g.code as "partyCode", g.name as "partyName",
+      coalesce(si."invoiceNumber", n."referenceNo") as against, n."partyNoteNo" as "partyNoteNo",
+      n."basicAmount"::text as "basicAmount", n."termAmount"::text as "termAmount", n."totalAmount"::text as "totalAmount",
+      case when n."reversedAt" is not null then 'REVERSED' else 'POSTED' end::text as state
+      from "ReturnNote" n join "GeneralLedger" g on g.id = n."partyGLId" left join "SubLedger" sl on sl.id = n."subLedgerId" left join "Agent" a on a.id = n."agentId"
+      left join "SalesInvoice" si on si.id = n."salesInvoiceId"
+      where ${sql.join(noteWhere, sql` and `)}`;
+    const bills = f.kind === "PURCHASE" ? sql`union all select b.id, 'BILL'::text as source, b."invoiceNumber" as "documentNumber", b."invoiceDate" as "documentDate", b."fiscalYear",
+      b."vendorGLId" as "partyGLId", b."subLedgerId", b."agentId", sl.code as "subLedgerCode", sl.name as "subLedgerName", a.name as "agentName", g.code as "partyCode", g.name as "partyName",
+      coalesce(original_bill."invoiceNumber", reversal_original."invoiceNumber") as against, b."vendorInvoiceNo" as "partyNoteNo",
+      b."basicAmount"::text as "basicAmount", b."termAmount"::text as "termAmount", b."totalAmount"::text as "totalAmount",
+      case when b."reversalOfId" is not null then 'REVERSAL' when not b."isPosted" then 'DRAFT'
+           when exists (select 1 from "PurchaseBill" r where r."reversalOfId" = b.id and r."isPosted") then 'REVERSED' else 'POSTED' end::text as state
+      from "PurchaseBill" b join "GeneralLedger" g on g.id = b."vendorGLId" left join "SubLedger" sl on sl.id = b."subLedgerId" left join "Agent" a on a.id = b."agentId"
+      left join "PurchaseBill" original_bill on original_bill.id = b."returnOfBillId"
+      left join "PurchaseBill" reversal_original on reversal_original.id = b."reversalOfId"
+      where ${sql.join(billWhere, sql` and `)}` : sql``;
+    const all = sql`(${notes} ${bills})`;
+    const [summary] = await tx.execute(sql`select count(*)::int as total,
+      coalesce(sum(x."basicAmount"::numeric), 0)::text as "basicAmount", coalesce(sum(x."termAmount"::numeric), 0)::text as "termAmount",
+      coalesce(sum(x."totalAmount"::numeric), 0)::text as "totalAmount" from ${all} x`) as any[];
+    const limit = Math.max(1, Math.min(Math.trunc(f.limit ?? 100), 500)), offset = Math.max(0, Math.trunc(f.offset ?? 0));
+    const rows = await tx.execute(sql`select x.id, x.source, x."documentNumber", to_char(x."documentDate", 'YYYY-MM-DD') as "documentDate", x."fiscalYear",
+      x."partyGLId", x."subLedgerId", x."agentId", x."subLedgerCode", x."subLedgerName", x."agentName", x."partyCode", x."partyName", x.against, x."partyNoteNo", x."basicAmount", x."termAmount", x."totalAmount", x.state
+      from ${all} x order by x."documentDate" desc, x.id desc, x.source limit ${limit} offset ${offset}`) as any[];
+    return {
+      total: Number(summary.total), summary: { basicAmount: money(summary.basicAmount), termAmount: money(summary.termAmount), totalAmount: money(summary.totalAmount) },
+      rows: rows.map((r) => ({ ...r, id: Number(r.id), partyGLId: Number(r.partyGLId), subLedgerId: r.subLedgerId === null ? null : Number(r.subLedgerId), agentId: r.agentId === null ? null : Number(r.agentId),
+        basicAmount: money(r.basicAmount), termAmount: money(r.termAmount), totalAmount: money(r.totalAmount) })),
+    };
   });
 }
 

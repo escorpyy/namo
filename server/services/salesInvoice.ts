@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
 import { guardPeriod, type LockOverride } from "./periodLock";
@@ -41,6 +41,7 @@ type WriteOpts = Opts & { lockOverride?: LockOverride | null; reason?: string | 
 type InvoiceState = "DRAFT" | "POSTED" | "REVERSED" | "REVERSAL";
 const iso = (d: Date | null | undefined) => d ? new Date(d).toISOString().slice(0, 10) : null;
 const like = (s: string) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
+const money = (v: unknown) => fmt(toMicro(v as string), 2);
 const stateOf = (posted: boolean, reversalOfId: number | null, reversed: boolean): InvoiceState => reversalOfId ? "REVERSAL" : !posted ? "DRAFT" : reversed ? "REVERSED" : "POSTED";
 const reversedSql = (id: unknown) => sql<boolean>`exists (select 1 from "SalesInvoice" r where r."reversalOfId" = ${id} and r."isPosted")`;
 
@@ -172,13 +173,32 @@ export function salesInvoiceLookups(companyId: number, branchId: number, userId:
   });
 }
 
-export type SalesListFilter = { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number; customerGLId?: number; tx?: any };
+export type SalesListFilter = {
+  companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number; offset?: number;
+  customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number;
+  from?: string; to?: string; invoiceType?: string; salesType?: string; tx?: any;
+};
 export async function listSalesInvoices(f: SalesListFilter) {
-  const I = S.salesInvoice, G = S.generalLedger;
+  const I = S.salesInvoice, G = S.generalLedger, SL = S.subLedger, A = S.agent;
   const where: any[] = [eq(I.companyId, f.companyId)];
   if (f.branchId) where.push(eq(I.branchId, f.branchId));
   if (f.fiscalYear) where.push(eq(I.fiscalYear, f.fiscalYear));
   if (f.customerGLId) where.push(eq(I.customerGLId, f.customerGLId));
+  if (f.subLedgerId) where.push(eq(I.subLedgerId, f.subLedgerId));
+  if (f.agentId) where.push(eq(I.agentId, f.agentId));
+  if (f.from) where.push(gte(I.invoiceDate, new Date(`${f.from}T00:00:00.000Z`)));
+  if (f.to) where.push(lte(I.invoiceDate, new Date(`${f.to}T00:00:00.000Z`)));
+  if (f.invoiceType) {
+    if (!["LOCAL", "EXPORT"].includes(f.invoiceType)) throw new HttpError(400, `Unknown invoice type ${f.invoiceType}.`, "invoiceType");
+    where.push(eq(I.invoiceType, f.invoiceType as any));
+  }
+  if (f.salesType) {
+    if (!["GOODS_SALES", "SERVICE_SALES"].includes(f.salesType)) throw new HttpError(400, `Unknown sales type ${f.salesType}.`, "salesType");
+    where.push(eq(I.salesType, f.salesType as any));
+  }
+  if (f.productId) where.push(sql`exists (select 1 from "SalesInvoiceLine" l where l."salesInvoiceId" = ${I.id} and l."productId" = ${f.productId})`);
+  if (f.locationId) where.push(sql`exists (select 1 from "SalesInvoiceLine" l where l."salesInvoiceId" = ${I.id} and l."locationId" = ${f.locationId})`);
+  if (f.termId) where.push(sql`exists (select 1 from "SalesDocumentTerm" t where t."documentType" = 'SALES_INVOICE' and t."documentId" = ${I.id} and t."termId" = ${f.termId})`);
   if (f.status) {
     const states: InvoiceState[] = ["DRAFT", "POSTED", "REVERSED", "REVERSAL"];
     if (!states.includes(f.status as InvoiceState)) throw new HttpError(400, `Unknown invoice status ${f.status}.`, "status");
@@ -194,11 +214,15 @@ export async function listSalesInvoices(f: SalesListFilter) {
   }
   return inTx(f.tx, async (tx) => {
     const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(I).innerJoin(G, eq(G.id, I.customerGLId)).where(and(...where));
+    const [summary] = await tx.select({ basicAmount: sql<string>`coalesce(sum(${I.basicAmount}), 0)::text`, termAmount: sql<string>`coalesce(sum(${I.termAmount}), 0)::text`, totalAmount: sql<string>`coalesce(sum(${I.totalAmount}), 0)::text` })
+      .from(I).innerJoin(G, eq(G.id, I.customerGLId)).where(and(...where));
     const rows = await tx.select({ id: I.id, branchId: I.branchId, invoiceNumber: I.invoiceNumber, invoiceDate: I.invoiceDate, fiscalYear: I.fiscalYear, invoiceType: I.invoiceType, salesType: I.salesType,
-      customerGLId: I.customerGLId, customerCode: G.code, customerName: G.name, dueDate: I.dueDate, isPosted: I.isPosted,
+      customerGLId: I.customerGLId, customerCode: G.code, customerName: G.name, subLedgerId: I.subLedgerId, subLedgerCode: SL.code, subLedgerName: SL.name,
+      agentId: I.agentId, agentCode: A.code, agentName: A.name, dueDate: I.dueDate, isPosted: I.isPosted,
       reversalOfId: I.reversalOfId, reversed: reversedSql(I.id), basicAmount: I.basicAmount, termAmount: I.termAmount, totalAmount: I.totalAmount })
-      .from(I).innerJoin(G, eq(G.id, I.customerGLId)).where(and(...where)).orderBy(desc(I.invoiceDate), desc(I.id)).limit(Math.max(1, Math.min(f.limit ?? 100, 500)));
-    return { total: count, rows: rows.map(({ reversed, ...r }: any) => ({ ...r, invoiceDate: iso(r.invoiceDate), dueDate: iso(r.dueDate), state: stateOf(r.isPosted, r.reversalOfId, reversed) })) };
+      .from(I).innerJoin(G, eq(G.id, I.customerGLId)).leftJoin(SL, eq(SL.id, I.subLedgerId)).leftJoin(A, eq(A.id, I.agentId))
+      .where(and(...where)).orderBy(desc(I.invoiceDate), desc(I.id)).limit(Math.max(1, Math.min(f.limit ?? 100, 500))).offset(Math.max(0, Math.trunc(f.offset ?? 0)));
+    return { total: count, summary: { basicAmount: money(summary.basicAmount), termAmount: money(summary.termAmount), totalAmount: money(summary.totalAmount) }, rows: rows.map(({ reversed, ...r }: any) => ({ ...r, invoiceDate: iso(r.invoiceDate), dueDate: iso(r.dueDate), basicAmount: money(r.basicAmount), termAmount: money(r.termAmount), totalAmount: money(r.totalAmount), state: stateOf(r.isPosted, r.reversalOfId, reversed) })) };
   });
 }
 

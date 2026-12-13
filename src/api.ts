@@ -498,9 +498,11 @@ export interface SalesLookups {
 export type SalesInvoiceState = "DRAFT" | "POSTED" | "REVERSED" | "REVERSAL";
 export interface SalesInvoiceRow {
   id: number; branchId: number; invoiceNumber: string; invoiceDate: string; fiscalYear: string; invoiceType: "LOCAL" | "EXPORT"; salesType: "GOODS_SALES" | "SERVICE_SALES"; customerGLId: number;
-  customerCode: string; customerName: string; dueDate: string | null; isPosted: boolean; reversalOfId: number | null;
+  customerCode: string; customerName: string; subLedgerId: number | null; subLedgerCode: string | null; subLedgerName: string | null; agentId: number | null; agentCode: string | null; agentName: string | null;
+  dueDate: string | null; isPosted: boolean; reversalOfId: number | null;
   basicAmount: string; termAmount: string; totalAmount: string; state: SalesInvoiceState;
 }
+export interface RegisterSummary { basicAmount: string; termAmount: string; totalAmount: string }
 export interface SalesInvoiceDoc {
   id: number; companyId: number; branchId: number; invoiceNumber: string; invoiceDate: string; fiscalYear: string; invoiceType: "LOCAL" | "EXPORT"; salesType: "GOODS_SALES" | "SERVICE_SALES";
   customerGLId: number; customerCode: string; customerName: string; subLedgerId: number | null; agentId: number | null;
@@ -513,8 +515,8 @@ export interface SalesInvoiceDoc {
 export interface SalesInvoiceWrite { result: Record<string, any>; document: SalesInvoiceDoc }
 export const salesInvoiceApi = {
   lookups: (p: { companyId: number; branchId: number; userId?: number }) => req<SalesLookups>(`/api/sales/invoices/lookups?${qstr(p)}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; customerGLId?: number; limit?: number }) =>
-    req<{ total: number; rows: SalesInvoiceRow[] }>(`/api/sales/invoices?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; invoiceType?: string; salesType?: string; limit?: number; offset?: number }) =>
+    req<{ total: number; rows: SalesInvoiceRow[]; summary?: RegisterSummary }>(`/api/sales/invoices?${qstr(p)}`),
   get: (id: number, companyId: number) => req<SalesInvoiceDoc>(`/api/sales/invoices/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<SalesInvoiceWrite>("/api/sales/invoices", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<SalesInvoiceWrite>(`/api/sales/invoices/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -525,6 +527,11 @@ export const salesInvoiceApi = {
 
 export type ReturnKind = "SALES" | "PURCHASE";
 export interface ReturnRow { id: number; source: "NOTE" | "BILL"; noteNumber: string; noteDate: string; partyName: string; against: string | null; totalAmount: string; state: "POSTED" | "REVERSED" }
+export interface ReturnRegisterRow {
+  id: number; source: "NOTE" | "BILL"; documentNumber: string; documentDate: string; fiscalYear: string; partyGLId: number; partyCode: string; partyName: string;
+  subLedgerId: number | null; subLedgerCode: string | null; subLedgerName: string | null; agentId: number | null; agentName: string | null; against: string | null; partyNoteNo: string | null;
+  basicAmount: string; termAmount: string; totalAmount: string; state: "DRAFT" | "POSTED" | "REVERSED" | "REVERSAL";
+}
 export interface ReturnDocumentRow { id: number; number: string; date: string; fiscalYear: string; totalAmount: string }
 export interface ReturnableInvoice {
   id: number; number: string; date: string; partyGLId: number; totalAmount: string;
@@ -541,6 +548,8 @@ export interface ReturnNoteDoc extends ReturnTotals {
 type ReturnWrite = { result: ReturnTotals & { id: number; noteNumber: string; voucherNumber: string }; document: ReturnNoteDoc };
 export const returnsApi = {
   list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: ReturnKind; search?: string }) => req<ReturnRow[]>(`/api/returns?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number; kind: ReturnKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; status?: string; limit?: number; offset?: number }) =>
+    req<{ total: number; rows: ReturnRegisterRow[]; summary: RegisterSummary }>(`/api/returns/register?${qstr(p)}`),
   documents: (p: { companyId: number; branchId: number; kind: ReturnKind; partyGLId: number }) => req<ReturnDocumentRow[]>(`/api/returns/documents?${qstr(p)}`),
   invoice: (id: number, companyId: number) => req<ReturnableInvoice>(`/api/returns/invoices/${id}?companyId=${companyId}`),
   get: (id: number, companyId: number) => req<ReturnNoteDoc>(`/api/returns/${id}?companyId=${companyId}`),
