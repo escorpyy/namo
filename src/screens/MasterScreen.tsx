@@ -92,7 +92,8 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
   const withProductGLDefaults = (value: FormState, previous = lastProductDefaults.current, forceNew = false): FormState => {
     if (def.key !== "products" || !productGLDefaults || (mode !== "new" && !forceNew)) return value;
     const type = String(value.type ?? "STOCK");
-    const defaults = type === "STOCK" ? productGLDefaults.stock : ["NON_STOCK", "SERVICE", "BUNDLE"].includes(type) ? productGLDefaults.nonStock : {};
+    if (type !== "STOCK" && type !== "BUNDLE") return value;
+    const defaults = type === "STOCK" ? productGLDefaults.stock : { salesGLId: productGLDefaults.stock.salesGLId };
     const supported = ["openingGLId", "closingPLGLId", "closingBSGLId", "purchaseGLId", "purchaseReturnGLId", "salesGLId", "salesReturnGLId"];
     const next = { ...value };
     for (const key of supported) {
