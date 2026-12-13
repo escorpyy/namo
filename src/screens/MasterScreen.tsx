@@ -89,10 +89,10 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
       .catch(() => { if (live) setProductGLDefaults(null); });
     return () => { live = false; };
   }, [companyId, def.key]);
-  const withProductGLDefaults = (value: FormState, previous = lastProductDefaults.current): FormState => {
-    if (def.key !== "products" || !productGLDefaults || mode !== "new") return value;
+  const withProductGLDefaults = (value: FormState, previous = lastProductDefaults.current, forceNew = false): FormState => {
+    if (def.key !== "products" || !productGLDefaults || (mode !== "new" && !forceNew)) return value;
     const type = String(value.type ?? "STOCK");
-    const defaults = type === "STOCK" ? productGLDefaults.stock : type === "NON_STOCK" ? productGLDefaults.nonStock : {};
+    const defaults = type === "STOCK" ? productGLDefaults.stock : ["NON_STOCK", "SERVICE", "BUNDLE"].includes(type) ? productGLDefaults.nonStock : {};
     const supported = ["openingGLId", "closingPLGLId", "closingBSGLId", "purchaseGLId", "purchaseReturnGLId", "salesGLId", "salesReturnGLId"];
     const next = { ...value };
     for (const key of supported) {
@@ -197,7 +197,7 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
 
   // ---- mode transitions ----
   const resetToNew = () => {
-    setSelectedId(null); setMode("new"); setForm(emptyForm(def)); setErrors({});
+    setSelectedId(null); setMode("new"); setForm(withProductGLDefaults(emptyForm(def), {}, true)); setErrors({});
     setTimeout(() => focusField(firstField), 0);
   };
 
