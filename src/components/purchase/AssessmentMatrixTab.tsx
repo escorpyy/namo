@@ -7,29 +7,29 @@ import { money } from "./Bits";
 
 export function MatrixTab({ matrix, ready }: { matrix: Matrix; ready: boolean }) {
   const { stockTerms, otherTerms, rows, totals, hasLinked } = matrix;
-  const th = "px-2.5 py-2 text-right whitespace-nowrap";
+  const th = "px-1.5 py-1.5 text-right whitespace-nowrap";
   const stick = "sticky left-0 z-[1] bg-white";
   if (!rows.length) return <p className="p-4 text-slate-500">{ready ? "This goods bill has no product lines." : "Working out the matrix…"}</p>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto" data-scroll tabIndex={0}>
-        <table className="xl-table min-w-[640px] text-[12.5px]">
+        <table className="xl-table min-w-[640px] text-[12px]">
           <thead className="lg-th sticky top-0 z-10">
             <tr>
-              <th className={`${stick} px-2.5 py-2 text-left`}>Product</th>
+              <th className={`${stick} px-1.5 py-1.5 text-left`}>Product</th>
               <th className={th}>Qty</th>
               <th className={th}>Goods value</th>
               {stockTerms.map((t) => <th key={t.formKey} className="px-1.5 py-1.5 text-right" title={`${termLabel(t)} · ${t.nature === "DEDUCTIVE" ? "deduction" : "addition"}`}><NatureChip nature={t.nature}>{termLabel(t)}</NatureChip></th>)}
               {hasLinked && <th className={th} title="Invoiced service costs and earlier bill costs">Linked costs</th>}
               <th className={th}>Landed value</th>
               <th className={th}>Landed unit cost</th>
-              {otherTerms.map((t) => <th key={t.formKey} className="bg-slate-100 px-2 py-2 text-right text-slate-500" title="Posted to the ledgers, not part of landed cost">{termLabel(t)}<span className="block text-[10px] font-normal">not in stock</span></th>)}
+              {otherTerms.map((t) => <th key={t.formKey} className="bg-slate-100 px-1.5 py-1.5 text-right text-slate-500" title="Posted to the ledgers, not part of landed cost">{termLabel(t)}<span className="block text-[10px] font-normal">not in stock</span></th>)}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 hover:bg-cobalt-50/30">
-                <td className={`${stick} px-2.5 py-2`}><span className="mr-2 text-slate-400">{r.lineNumber}</span><span className="font-medium text-ink">{r.label}</span></td>
+                <td className={`${stick} px-1.5 py-1.5`}><span className="mr-2 text-slate-400">{r.lineNumber}</span><span className="font-medium text-ink">{r.label}</span></td>
                 <td className="px-2.5 py-2 text-right tabular-nums">{r.qty}</td>
                 <td className="px-2.5 py-2 text-right tabular-nums">{fmtC(r.goods)}</td>
                 {stockTerms.map((t) => {

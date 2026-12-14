@@ -27,6 +27,8 @@ export interface EntryShellOptions {
   onTerms?: () => void;
   /** where Alt+Shift+L and the end of the header go */
   firstLine?: string;
+  /** Initial width for the right context rail; persisted user resizing still wins. */
+  rightPanelWidth?: number;
 }
 
 const DEFAULT_NON_HEADER = /^(L\.|T\.|imp\.)|^lines$|^terms$/;
@@ -41,8 +43,8 @@ export function useEntryShell(o: EntryShellOptions) {
     try { return localStorage.getItem(`${storageKey}.right.tab`) === "stock" ? "stock" : "party"; } catch { return "party"; }
   });
   useEffect(() => { try { localStorage.setItem(`${storageKey}.right.tab`, rightTab); } catch { /* storage is optional */ } }, [storageKey, rightTab]);
-  const [partyWidth, setPartyWidth] = useRailWidth(`${storageKey}.vendor`);
-  const [stockWidth, setStockWidth] = useRailWidth(`${storageKey}.stock`);
+  const [partyWidth, setPartyWidth] = useRailWidth(`${storageKey}.vendor`, o.rightPanelWidth);
+  const [stockWidth, setStockWidth] = useRailWidth(`${storageKey}.stock`, o.rightPanelWidth);
   const [ledgerPeek, setLedgerPeek] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [focusLine, setFocusLine] = useState(0); // the line the cursor is on drives the stock panel

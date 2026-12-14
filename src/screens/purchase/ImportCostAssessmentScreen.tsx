@@ -142,7 +142,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   };
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
   // the same shell as the purchase bill: folding header, Vendor / Stock panel, vendor ledger peek (the goods bill field is the party field)
-  const shell = useEntryShell({ storageKey: "assessment", docId: doc?.id, errors, partyField: "importBillId", firstLine: '[data-field="terms.0.termId"]' });
+  const shell = useEntryShell({ storageKey: "assessment", docId: doc?.id, errors, partyField: "importBillId", firstLine: '[data-field="terms.0.termId"]', rightPanelWidth: 280 });
   // the Stock tab follows the product row the cursor is on in the Product-wise tab
   const [focusedProductCode, setFocusedProductCode] = useState("");
   const focusedProductId = String(lookups.products.find((x) => x.code === focusedProductCode)?.id ?? "");
@@ -605,17 +605,17 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
             <input data-assessment-field data-field="referenceNo" className={fieldClass} maxLength={60} disabled={!editing || busy} value={form.referenceNo} onChange={(e) => applyLive({ ...form, referenceNo: e.target.value }, "header")} />
           </HField>
         </WideHeader>}
-        lines={<div className="flex min-h-0 flex-1 flex-col gap-3 px-3 py-2"
+        lines={<div className="flex min-h-0 flex-1 flex-col"
           onFocusCapture={(e) => { const row = (e.target as HTMLElement).closest<HTMLElement>("[data-prow]"); if (row?.dataset.pcode) setFocusedProductCode(row.dataset.pcode); }}>
-              <div className="flex shrink-0 items-end justify-between gap-3 border-b border-slate-200">
-                <div role="tablist" aria-label="Assessment sections" className="flex gap-1">
+                <div className="flex shrink-0 items-end justify-between gap-2 border-b border-slate-200">
+                <div role="tablist" aria-label="Assessment sections" className="flex gap-0.5">
                   {WORK_TABS.map(([id, label]) => {
                     const on = workTab === id;
                     const flag = (id === "products" && gapCount > 0) || (id === "ledger" && ledgerFails);
                     return (
                       <button key={id} type="button" role="tab" id={`atab-${id}`} aria-selected={on} aria-controls="apanel" tabIndex={on ? 0 : -1} data-nav={`tab-${id}`}
                         onClick={() => setWorkTab(id)} onKeyDown={tabKeys}
-                        className={`relative -mb-px flex h-9 items-center gap-1.5 border-b-2 px-3.5 text-[13px] transition-colors ${on ? "border-cobalt-700 font-semibold text-ink" : "border-transparent text-slate-600 hover:text-ink"}`}>
+                        className={`relative -mb-px flex h-8 items-center gap-1 border-b-2 px-2.5 text-[12px] transition-colors ${on ? "border-cobalt-700 font-semibold text-ink" : "border-transparent text-slate-600 hover:text-ink"}`}>
                         {label}
                         {id === "charges" && activeTerms.length > 0 && <span className="lg-count">{activeTerms.length}</span>}
                         {flag && <span className="h-2 w-2 rounded-full bg-red-600" role="img" aria-label="needs attention" />}
@@ -623,13 +623,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     );
                   })}
                 </div>
-                <button type="button" data-nav="download-csv" className="btn mb-1" disabled={!lineRows.length} onClick={downloadCsv} title="Download the landed cost of every product line as a spreadsheet file"><Download size={13} /> CSV</button>
+                <button type="button" data-nav="download-csv" className="btn mb-0.5 h-7 px-2 text-[11px]" disabled={!lineRows.length} onClick={downloadCsv} title="Download the landed cost of every product line as a spreadsheet file"><Download size={12} /> CSV</button>
               </div>
 
               <section id="apanel" role="tabpanel" aria-labelledby={`atab-${workTab}`} className="lg-card flex min-h-0 flex-1 flex-col">
                 {workTab === "charges" ? (
                   <>
-                    <header className="lg-card-head justify-between">
+                    <header className="lg-card-head !min-h-[36px] !px-3 !py-1 justify-between">
                       <div className="flex flex-wrap items-baseline gap-x-3">
                         <h2 className="lg-card-title">Charges</h2>
                         <p className="lg-card-hint">Dr own ledger / Cr against ledger · whether a charge enters stock value comes from its term master</p>
@@ -638,7 +638,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                         <Plus size={13} /> Add charge <span className="kbd">F6</span>
                       </button>
                     </header>
-                    <div role="group" aria-label="How charges are split over products" className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-slate-100 px-4 py-2.5 text-[12.5px]">
+                    <div role="group" aria-label="How charges are split over products" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 text-[11.5px]">
                       <span className="font-semibold text-slate-600">Split over products</span>
                       <label className="inline-flex items-center gap-1.5">
                         <input type="radio" name={`split-mode-${p.tabId}`} data-field="splitMode.same" checked={form.splitMode === "SAME"} disabled={!editing || busy} onChange={() => setSplitMode("SAME")} /> Same for all charges
@@ -657,17 +657,17 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     <div className="flex min-h-0 flex-1 flex-col">
                 <div data-grid="charges" {...chargeRows.gridProps} onKeyDown={chargeRows.handleKey} aria-label="Charges; Delete removes the selected row, Ctrl+D copies the row above"
                   className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600">
-                  <table className="xl-table min-w-[700px] table-fixed text-[12px]">
+                  <table className="xl-table min-w-[700px] table-fixed text-[11.5px]">
                     <thead className="lg-th">
                       <tr>
-                        <th className="xl-rowhead w-[34px] px-0 py-2">#</th>
-                        <th className="w-[132px] px-2 py-2 text-left">Charge term</th>
-                        <th className="w-[92px] px-2 py-2 text-left">Calculation</th>
-                        <th className="w-[100px] px-2 py-2 text-right">Rate / amount</th>
-                        {form.splitMode === "DIFFERENT" && <th className="w-[110px] px-2 py-2 text-left">Split by</th>}
-                        <th className="w-[132px] px-2 py-2 text-left">Against ledger</th>
-                        <th className="w-[78px] px-2 py-2 text-center" title="Taken from the purchase term master">Stock value</th>
-                        <th className="w-[84px] px-2 py-2 text-right">Calculated</th>
+                        <th className="xl-rowhead w-[30px] px-0 py-1.5">#</th>
+                        <th className="w-[120px] px-1.5 py-1.5 text-left">Charge term</th>
+                        <th className="w-[84px] px-1.5 py-1.5 text-left">Calculation</th>
+                        <th className="w-[92px] px-1.5 py-1.5 text-right">Rate / amount</th>
+                        {form.splitMode === "DIFFERENT" && <th className="w-[100px] px-1.5 py-1.5 text-left">Split by</th>}
+                        <th className="w-[120px] px-1.5 py-1.5 text-left">Against ledger</th>
+                        <th className="w-[72px] px-1.5 py-1.5 text-center" title="Taken from the purchase term master">Stock value</th>
+                        <th className="w-[78px] px-1.5 py-1.5 text-right">Calculated</th>
                         <th className="w-[34px] p-1" aria-label="Remove" />
                       </tr>
                     </thead>
@@ -682,12 +682,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                           <Fragment key={t.key}>
                             <tr data-row={i} data-selected={chargeRows.rowSel === i} className="align-top transition-colors hover:bg-cobalt-50/40">
                               <td className="xl-rowhead p-0"><button type="button" className="h-full min-h-[32px] w-full tabular-nums" {...chargeRows.rowHeadProps(i)}>{i + 1}</button></td>
-                              <td className="px-2 py-2">
+                              <td className="px-1.5 py-1.5">
                                 <MasterReferencePicker fieldName={`terms.${i}.termId`} label={`Charge ${i + 1}`} required value={t.termId} options={termOptions}
                                   onChange={(v) => selectTerm(i, v)} onCommit={chargeRows.afterCombo} disabled={!editing || busy} scopeKey="purchase-terms"
                                   contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose charge…" hasError={!!errors.terms && !t.termId} />
                               </td>
-                              <td className="px-2 py-2">
+                              <td className="px-1.5 py-1.5">
                                 <select data-field={`terms.${i}.calcType`} className={fieldClass} disabled={!editing || busy || !t.termId || fixed} aria-label={`Calculation type for charge ${i + 1}`}
                                   value={t.calcType} onChange={(e) => updateTerm(i, { calcType: e.target.value as AssessmentTerm["calcType"] })}>
                                   <option value="PERCENT">Percent</option>
@@ -695,7 +695,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 </select>
                                 <div className="mt-1 truncate text-[11px] text-slate-500" title={`${m?.nature ?? "Charge"} · ${m?.calcBase ?? "base value / running total"}`}>{m?.nature ?? "Charge"} · {m?.calcBase ?? "CIF / running total"}</div>
                               </td>
-                              <td className="px-2 py-2">
+                              <td className="px-1.5 py-1.5">
                                 <div className="flex gap-1.5">
                                   <input data-field={`terms.${i}.amount`} aria-label={t.calcType === "PERCENT" ? `Rate for charge ${i + 1}` : `Amount for charge ${i + 1}`}
                                     className={`${fieldClass} text-right tabular-nums`} disabled={!editing || busy || !t.termId || fixed}
@@ -713,7 +713,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 </label>
                               </td>
                               {form.splitMode === "DIFFERENT" && (
-                                <td className="px-2 py-2">
+                                <td className="px-1.5 py-1.5">
                                   <select data-field={`terms.${i}.allocationBasis`} className={fieldClass} disabled={!editing || busy || !t.capitalizable || !t.termId} aria-label={`Split for charge ${i + 1}`}
                                     value={t.allocationBasis} onChange={(e) => updateTerm(i, { allocationBasis: e.target.value as Basis })}>
                                     <option value="VALUE">Product value</option>
@@ -721,7 +721,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   </select>
                                 </td>
                               )}
-                              <td className="px-2 py-2">
+                              <td className="px-1.5 py-1.5">
                                 <MasterReferencePicker fieldName={`terms.${i}.againstLedgerId`} label={`Against ledger for charge ${i + 1}`} required value={t.againstLedgerId}
                                   options={againstOptions(m?.generalLedgerId)} onChange={(v) => updateTerm(i, { againstLedgerId: v, againstSubLedgerId: "" })} onCommit={chargeRows.afterCombo}
                                   disabled={!editing || busy || !t.termId} scopeKey="vendor-ledgers" contextKey={`${p.companyId}:${p.branchId}`} createMaster={VENDOR_PARTY}
@@ -737,12 +737,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 )}
                                 <div className="mt-1 truncate text-[11px] text-slate-500" title={`Own ledger: ${m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}`}>Own ledger: {m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}</div>
                               </td>
-                              <td className="px-2 py-2 text-center">
+                              <td className="px-1.5 py-1.5 text-center">
                                 <span title="Set in the purchase term master (affects stock value)" className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${!t.termId ? "text-slate-300" : t.capitalizable ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
                                   {!t.termId ? "—" : t.capitalizable ? "Stock" : "Not stock"}
                                 </span>
                               </td>
-                              <td className="px-2 py-2 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
+                              <td className="px-1.5 py-1.5 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
                               <td className="p-1 pt-2 text-right">
                                 <button type="button" className="btn h-8 w-8 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
                                   title="Remove charge (Delete when the row is selected)" aria-label={`Remove charge ${i + 1}`} onClick={() => applyLive({ ...form, terms: form.terms.filter((_, n) => n !== i) }, "terms")}>
@@ -760,7 +760,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     </div>
                   </>
                 ) : !form.importBillId ? (
-                  <div className="m-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-[12.5px] text-slate-600">
+                  <div className="m-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[12px] text-slate-600">
                     Select a posted goods bill to unlock product allocation and landed-cost impact. <button type="button" className="ml-1 font-semibold text-cobalt-700 underline underline-offset-2" onClick={editHeader}>Choose a goods bill</button>.
                   </div>
                 ) : workTab === "products" ? (

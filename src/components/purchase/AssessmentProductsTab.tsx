@@ -21,7 +21,7 @@ export interface ProductsTabProps {
   onResetAuto: (termId: string) => void;
 }
 
-const TH = "px-2.5 py-2 text-right";
+const TH = "px-1.5 py-1.5 text-right";
 
 export function ProductsTab(p: ProductsTabProps) {
   const [openId, setOpenId] = useState<number | null>(null);
@@ -77,10 +77,10 @@ export function ProductsTab(p: ProductsTabProps) {
       </div>
 
       <div className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto">
-        <table className="xl-table min-w-[720px] text-[12.5px]">
+        <table className="xl-table min-w-[720px] text-[12px]">
           <thead className="lg-th sticky top-0 z-10">
             <tr>
-              <th className="px-2.5 py-2 text-left">Product</th>
+              <th className="px-1.5 py-1.5 text-left">Product</th>
               <th className={TH}>Qty</th>
               <th className={TH}>Goods value</th>
               {p.hasLinked && <th className={TH} title="Invoiced service costs and earlier bill costs">Linked costs</th>}
@@ -95,13 +95,13 @@ export function ProductsTab(p: ProductsTabProps) {
               return (
                 <tr key={id} data-prow data-pcode={l.productCode ?? ""} tabIndex={0} aria-label={`${lineLabel(l)}: open its charges`} onKeyDown={(e) => rowKeys(e, id)} onDoubleClick={() => open(id)}
                   className="cursor-default border-t border-slate-100 outline-none transition-colors hover:bg-cobalt-50/40 focus:bg-cobalt-50 focus:ring-2 focus:ring-inset focus:ring-cobalt-600">
-                  <td className="px-2.5 py-2"><span className="mr-2 text-slate-400">{l.lineNumber}</span><span className="font-medium text-ink">{lineLabel(l)}</span></td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">{l.quantity ?? ""}</td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">{money(l.goodsValue)}</td>
-                  {p.hasLinked && <td className="px-2.5 py-2 text-right tabular-nums">{fmtC(cents(l.capitalizedSources) + cents(l.existingPurchaseTermCosts))}</td>}
+                  <td className="px-1.5 py-1.5"><span className="mr-2 text-slate-400">{l.lineNumber}</span><span className="font-medium text-ink">{lineLabel(l)}</span></td>
+                  <td className="px-1.5 py-1.5 text-right tabular-nums">{l.quantity ?? ""}</td>
+                  <td className="px-1.5 py-1.5 text-right tabular-nums">{money(l.goodsValue)}</td>
+                  {p.hasLinked && <td className="px-1.5 py-1.5 text-right tabular-nums">{fmtC(cents(l.capitalizedSources) + cents(l.existingPurchaseTermCosts))}</td>}
                   <td className="px-2.5 py-1.5 text-right"><span className={`inline-block min-w-[88px] rounded px-2 py-1 font-semibold tabular-nums ${terms < 0 ? natureClass("DEDUCTIVE") : natureClass("ADDITIVE")}`}>{signedC(terms)}</span></td>
-                  <td className="px-2.5 py-2 text-right font-semibold tabular-nums text-ink">{money(l.landedValue)}</td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">{money(l.landedRate)}</td>
+                  <td className="px-1.5 py-1.5 text-right font-semibold tabular-nums text-ink">{money(l.landedValue)}</td>
+                  <td className="px-1.5 py-1.5 text-right tabular-nums">{money(l.landedRate)}</td>
                 </tr>
               );
             })}
