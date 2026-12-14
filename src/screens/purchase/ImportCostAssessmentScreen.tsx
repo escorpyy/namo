@@ -661,7 +661,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                         <input type="radio" name={`split-mode-${p.tabId}`} data-field="splitMode.same" checked={form.splitMode === "SAME"} disabled={!editing || busy} onChange={() => setSplitMode("SAME")} /> Same for all charges
                       </label>
                       {form.splitMode === "SAME" && (
-                        <select data-field="sameBasis" className={`${fieldClass} h-8 w-[130px]`} aria-label="Split used for every charge" disabled={!editing || busy} value={form.sameBasis} onChange={(e) => setSameBasis(e.target.value as Basis)}>
+                        <select data-field="sameBasis" className={`${fieldClass} h-7 w-[130px]`} aria-label="Split used for every charge" disabled={!editing || busy} value={form.sameBasis} onChange={(e) => setSameBasis(e.target.value as Basis)}>
                           <option value="VALUE">Product value</option>
                           <option value="QUANTITY">Quantity</option>
                         </select>
@@ -673,7 +673,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     </div>}
                     <div className="flex min-h-0 flex-1 flex-col">
                 <div data-grid="charges" {...chargeRows.gridProps} onKeyDown={chargeRows.handleKey} aria-label="Charges; Delete removes the selected row, Ctrl+D copies the row above"
-                  className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600">
+                  className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600 [&_.fld]:h-7 [&_select]:h-7">
                   <table className="xl-table min-w-[700px] table-fixed text-[11.5px]">
                     <colgroup>
                       <col style={{ width: chargeWidths.row }} /><col style={{ width: chargeWidths.term }} /><col style={{ width: chargeWidths.calc }} /><col style={{ width: chargeWidths.amount }} />
@@ -683,15 +683,15 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     <thead className="lg-th">
                       <tr>
                         <th className="xl-rowhead relative px-0 py-1.5">#<span role="separator" aria-label="Resize row number column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("row", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-left">Charge term<span role="separator" aria-label="Resize charge term column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("term", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-left">Calculation<span role="separator" aria-label="Resize calculation column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calc", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-right">Rate / amount<span role="separator" aria-label="Resize rate or amount column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("amount", e)} /></th>
-                        {form.splitMode === "DIFFERENT" && <th className="relative px-1.5 py-1.5 text-left">Split by<span role="separator" aria-label="Resize split by column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("split", e)} /></th>}
-                        <th className="relative px-1.5 py-1.5 text-left">Own ledger<span role="separator" aria-label="Resize own ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("own", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-left">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-center">Sign<span role="separator" aria-label="Resize sign column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("sign", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-center" title="Taken from the purchase term master">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>
-                        <th className="relative px-1.5 py-1.5 text-right">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
+                        <th className="relative px-1 py-1 text-left">Charge term<span role="separator" aria-label="Resize charge term column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("term", e)} /></th>
+                        <th className="relative px-1 py-1 text-left">Calculation<span role="separator" aria-label="Resize calculation column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calc", e)} /></th>
+                        <th className="relative px-1 py-1 text-right">Rate / amount<span role="separator" aria-label="Resize rate or amount column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("amount", e)} /></th>
+                        {form.splitMode === "DIFFERENT" && <th className="relative px-1 py-1 text-left">Split by<span role="separator" aria-label="Resize split by column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("split", e)} /></th>}
+                        <th className="relative px-1 py-1 text-left">Own ledger<span role="separator" aria-label="Resize own ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("own", e)} /></th>
+                        <th className="relative px-1 py-1 text-left">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
+                        <th className="relative px-1 py-1 text-center">Sign<span role="separator" aria-label="Resize sign column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("sign", e)} /></th>
+                        <th className="relative px-1 py-1 text-center" title="Taken from the purchase term master">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>
+                        <th className="relative px-1 py-1 text-right">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
                         <th className="relative p-1" aria-label="Remove"><span role="separator" aria-label="Resize remove column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("remove", e)} /></th>
                       </tr>
                     </thead>
@@ -710,12 +710,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                           <Fragment key={t.key}>
                             <tr data-row={i} data-selected={chargeRows.rowSel === i} style={{ height: chargeRowHeight }} className="align-top transition-colors hover:bg-cobalt-50/40">
                               <td className="xl-rowhead p-0"><button type="button" className="h-full min-h-[32px] w-full tabular-nums" {...chargeRows.rowHeadProps(i)}>{i + 1}</button></td>
-                              <td className="px-1.5 py-1.5">
+                              <td className="px-1 py-1">
                                 <MasterReferencePicker fieldName={`terms.${i}.termId`} label={`Charge ${i + 1}`} required value={t.termId} options={termOptions}
                                   onChange={(v) => selectTerm(i, v)} onCommit={chargeRows.afterCombo} disabled={!editing || busy} scopeKey="purchase-terms"
                                   contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose charge…" hasError={!!errors.terms && !t.termId} />
                               </td>
-                              <td className="px-1.5 py-1.5">
+                              <td className="px-1 py-1">
                                 <select data-field={`terms.${i}.calcType`} className={fieldClass} disabled={!editing || busy || !t.termId || fixed} aria-label={`Calculation type for charge ${i + 1}`}
                                   value={t.calcType} onChange={(e) => updateTerm(i, { calcType: e.target.value as AssessmentTerm["calcType"] })}>
                                   <option value="PERCENT">Percent</option>
@@ -723,7 +723,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 </select>
                                 <div className="mt-1 truncate text-[11px] text-slate-500" title={`${m?.nature ?? "Charge"} · ${m?.calcBase ?? "base value / running total"}`}>{m?.nature ?? "Charge"} · {m?.calcBase ?? "CIF / running total"}</div>
                               </td>
-                              <td className="px-1.5 py-1.5">
+                              <td className="px-1 py-1">
                                 <div className="flex gap-1.5">
                                   <input data-field={`terms.${i}.amount`} aria-label={t.calcType === "PERCENT" ? `Rate for charge ${i + 1}` : `Amount for charge ${i + 1}`}
                                     className={`${fieldClass} text-right tabular-nums`} disabled={!editing || busy || !t.termId || fixed}
@@ -736,7 +736,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 </div>
                               </td>
                               {form.splitMode === "DIFFERENT" && (
-                                <td className="px-1.5 py-1.5">
+                                <td className="px-1 py-1">
                                   <select data-field={`terms.${i}.allocationBasis`} className={fieldClass} disabled={!editing || busy || !t.capitalizable || !t.termId} aria-label={`Split for charge ${i + 1}`}
                                     value={t.allocationBasis} onChange={(e) => updateTerm(i, { allocationBasis: e.target.value as Basis })}>
                                     <option value="VALUE">Product value</option>
@@ -744,14 +744,14 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   </select>
                                 </td>
                               )}
-                              <td className="relative px-1.5 py-1.5 text-left text-[11px] text-slate-600"><span className="block truncate" title={ownLedger}>{ownLedger}</span></td>
-                              <td className="px-1.5 py-1.5">
+                              <td className="relative px-1 py-1 text-left text-[11px] text-slate-600"><span className="block truncate" title={ownLedger}>{ownLedger}</span></td>
+                              <td className="px-1 py-1">
                                 <MasterReferencePicker fieldName={`terms.${i}.againstLedgerId`} label={`Against ledger for charge ${i + 1}`} required value={t.againstLedgerId}
                                   options={againstOptions(m?.generalLedgerId)} onChange={(v) => updateTerm(i, { againstLedgerId: v, againstSubLedgerId: "" })} onCommit={chargeRows.afterCombo}
                                   disabled={!editing || busy || !t.termId} scopeKey="vendor-ledgers" contextKey={`${p.companyId}:${p.branchId}`} createMaster={VENDOR_PARTY}
                                   placeholder="Choose ledger…" hasError={!!errors.terms && !!t.termId && !t.againstLedgerId} />
                                 {subs.length > 0 && (
-                                  <div className="mt-1.5">
+                                  <div className="mt-1">
                                     <MasterReferencePicker fieldName={`terms.${i}.againstSubLedgerId`} label={`Sub-ledger for charge ${i + 1}`} value={t.againstSubLedgerId}
                                       options={subOptions(t.againstLedgerId)} onChange={(v) => updateTerm(i, { againstSubLedgerId: v })} onCommit={chargeRows.afterCombo}
                                       disabled={!editing || busy} scopeKey="sub-ledger" contextKey={`${p.companyId}:${p.branchId}:${t.againstLedgerId}`}
@@ -760,17 +760,17 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   </div>
                                 )}
                               </td>
-                              <td className="px-1.5 py-1.5 text-center">
+                              <td className="px-1 py-1 text-center">
                                 <span className={`font-semibold ${nature === "DEDUCTIVE" ? "text-rose-700" : "text-emerald-700"}`} aria-label={nature === "DEDUCTIVE" ? "Negative" : "Positive"}>{nature === "DEDUCTIVE" ? "−" : "+"}</span>
                               </td>
-                              <td className="px-1.5 py-1.5 text-center">
+                              <td className="px-1 py-1 text-center">
                                 <span title="Set in the purchase term master (affects stock value)" className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${!t.termId ? "text-slate-300" : t.capitalizable ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
                                   {!t.termId ? "—" : t.capitalizable ? "Stock" : "Not stock"}
                                 </span>
                               </td>
-                              <td className="px-1.5 py-1.5 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
+                              <td className="px-1 py-1 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
                               <td className="p-1 pt-2 text-right">
-                                <button type="button" className="btn h-8 w-8 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
+                                <button type="button" className="btn h-7 w-7 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
                                   title="Remove charge (Delete when the row is selected)" aria-label={`Remove charge ${i + 1}`} onClick={() => applyLive({ ...form, terms: form.terms.filter((_, n) => n !== i) }, "terms")}>
                                   <Trash2 size={13} />
                                 </button>
