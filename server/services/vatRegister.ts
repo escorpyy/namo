@@ -2,7 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { HttpError } from "../routes/_util";
 import { adToBs } from "../../src/lib/nepaliDate";
-import { VAT_AMOUNTS, VAT_BOOKS, type VatAmount, type VatBook, type VatBookData, type VatRegisterReport, type VatRow } from "../../shared/vatRegister";
+import { VAT_AMOUNTS, VAT_BOOKS, VAT_VALUE_AMOUNTS, type VatAmount, type VatBook, type VatBookData, type VatRegisterReport, type VatRow } from "../../shared/vatRegister";
 import { ZERO, allocateByWeights, fmt, toMicro, type Micro } from "../../shared/purchase-calculation";
 import { type Tx } from "./purchase/common";
 
@@ -15,7 +15,7 @@ import { type Tx } from "./purchase/common";
 //
 // A document's columns come from its VAT terms (a term with a VAT treatment): taxable value = what the VAT was worked out on; without VAT
 // the document is exempt. Non-recoverable VAT is part of the cost, so it is not shown as tax. Round Off is left out: a book's total column is
-// the sum of its value columns. Whatever else cannot be placed is reported as a warning, never silently moved into a column.
+// the sum of its value columns, without VAT. Whatever else cannot be placed is reported as a warning, never silently moved into a column.
 //
 // A reversed document: reversed in the same BS month, it is left out; reversed later, it stays in its own month and a negative row is
 // entered in the month of the reversal, so a month that was already filed does not change.
@@ -53,7 +53,7 @@ const emptyRow = (d: Pick<Doc, "date" | "invoiceNo" | "declarationNo" | "partyNa
 type Amounts = Partial<Record<VatAmount, Micro>>;
 function fill(row: VatRow, a: Amounts): VatRow {
   for (const [k, v] of Object.entries(a)) row[k as VatAmount] = fmt(v!, 2);
-  row.total = fmt(VAT_AMOUNTS.filter((k) => k !== "total").reduce((s, k) => s + (a[k] ?? ZERO), ZERO), 2);
+  row.total = fmt(VAT_VALUE_AMOUNTS.reduce((s, k) => s + (a[k] ?? ZERO), ZERO), 2);
   return row;
 }
 const negate = (row: VatRow, date: string): VatRow => {

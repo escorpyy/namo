@@ -129,7 +129,7 @@ function VatStrip({ vat }: { vat: { taxableValue: string; exemptValue: string; e
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
         <span className="font-semibold text-slate-600">VAT register</span>
         {vat.goodsCounted && vat.hasVatTerm && <span className="text-slate-500">Goods already declared by an earlier assessment; only new charges count here.</span>}
-        <span>No VAT value <b className="tabular-nums text-ink">{safeMoney(vat.exemptValue)}</b></span>
+        <span>Exempted value <b className="tabular-nums text-ink">{safeMoney(vat.exemptValue)}</b></span>
         <span>Taxable value <b className="tabular-nums text-ink">{safeMoney(vat.taxableValue)}</b></span>
         <span>Import VAT <b className="tabular-nums text-ink">{safeMoney(vat.enteredTax)}</b></span>
       </div>

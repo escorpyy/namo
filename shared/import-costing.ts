@@ -47,7 +47,7 @@ export interface ImportAssessmentTermInput {
   manualAmounts?: Map<number, Micro>;
   /** Import VAT: this term is the VAT itself (worked out on the VAT base, not by the term's own calc base). */
   vatTerm?: boolean;
-  /** Import VAT: customs charged VAT on this charge, so it is part of the VAT base. */
+  /** Import VAT: customs charged VAT on this charge, so it is part of the VAT base. Otherwise it is part of the exempted value. */
   inVatBase?: boolean;
 }
 
@@ -59,6 +59,8 @@ export interface ImportVatInput {
   goodsCounted: boolean;
   /** Ticked charges of earlier assessments that declared no VAT split, per line. */
   priorCharges?: Map<number, Micro>;
+  /** Unticked charges of those same assessments, in total. */
+  priorExemptCharges?: Micro;
 }
 
 export interface ImportVatResult {
@@ -190,12 +192,15 @@ export function calculateImportCosting(
   if (vat) {
     for (const key of vat.exemptKeys) if (!lineKeys.has(key)) throw new Error("A No VAT mark points to a line that is not on this bill.");
     const valueByLine = new Map(lines.map((line) => [line.key, (vat.goodsCounted ? ZERO : customValueByLine.get(line.key)!) + (vat.priorCharges?.get(line.key) ?? ZERO)]));
+    // A charge not ticked "In VAT" is exempted value, whichever goods it is shared over.
+    let untaxedCharges = vat.priorExemptCharges ?? ZERO;
     for (const row of assessmentTerms) {
-      if (isVat(row) || !row.inVatBase) continue;
+      if (isVat(row)) continue;
       const parts = partsOf(row, priced.results.get(row.term.key)!.finalAmount);
-      lines.forEach((line, i) => valueByLine.set(line.key, valueByLine.get(line.key)! + parts[i]));
+      if (!row.inVatBase) untaxedCharges += sum(parts);
+      else lines.forEach((line, i) => valueByLine.set(line.key, valueByLine.get(line.key)! + parts[i]));
     }
-    let taxableValue = ZERO, exemptValue = ZERO, expectedTax = ZERO, enteredTax = ZERO, hasVatTerm = false;
+    let taxableValue = ZERO, exemptValue = untaxedCharges, expectedTax = ZERO, enteredTax = ZERO, hasVatTerm = false;
     for (const [key, value] of valueByLine) if (vat.exemptKeys.has(key)) exemptValue += value; else taxableValue += value;
     for (const row of assessmentTerms.filter(isVat)) {
       const term = row.term;

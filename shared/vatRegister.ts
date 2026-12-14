@@ -6,6 +6,8 @@ export const VAT_BOOKS: VatBook[] = ["sales", "purchase", "salesReturn", "purcha
 
 export const VAT_AMOUNTS = ["total", "exempt", "taxable", "tax", "importValue", "importTax", "capitalValue", "capitalTax", "exportValue"] as const;
 export type VatAmount = (typeof VAT_AMOUNTS)[number];
+/** The "total" column adds up these: taxable, exempt and export values. VAT is never part of it. */
+export const VAT_VALUE_AMOUNTS: VatAmount[] = ["exempt", "taxable", "importValue", "capitalValue", "exportValue"];
 
 export type VatRow = Record<VatAmount, string> & {
   date: string; // AD, YYYY-MM-DD (shown in BS)
@@ -91,4 +93,4 @@ export const VAT_LAYOUTS: Record<VatBook, VatLayout> = {
 };
 export const columnsOf = (book: VatBook) => VAT_LAYOUTS[book].groups.flatMap((g) => g.columns);
 /** The value columns that add up to the book's "total" column. */
-export const partsOf = (book: VatBook) => columnsOf(book).filter((c) => c.kind === "money" && c.key !== "total").map((c) => c.key);
+export const partsOf = (book: VatBook) => columnsOf(book).filter((c) => (VAT_VALUE_AMOUNTS as string[]).includes(c.key)).map((c) => c.key);

@@ -138,7 +138,7 @@ describe("import VAT base", () => {
   it("is the taxable goods plus their share of the ticked charges, whatever the VAT term's sequence", () => {
     const out = calculateImportCosting(exampleLines, [], rows, { exemptKeys: new Set([2]), goodsCounted: false });
     expect(fmt(out.vat!.taxableValue, 2)).toBe("6600.00");
-    expect(fmt(out.vat!.exemptValue, 2)).toBe("4400.00");
+    expect(fmt(out.vat!.exemptValue, 2)).toBe("4900.00"); // 4400 of No VAT goods + the unticked 500
     expect(fmt(out.termResults.get(3)!.finalAmount, 2)).toBe("858.00");
     expect(fmt(out.assessedNet, 2)).toBe("2358.00");
     expect(fmt(out.totalLandedValue, 2)).toBe("11500.00"); // VAT is never a cost, and No VAT does not change landed cost

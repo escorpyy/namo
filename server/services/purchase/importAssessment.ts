@@ -169,14 +169,19 @@ async function declaredBefore(tx: Tx, billId: number) {
              select 1 from "PurchaseImportAssessmentTerm" t where t."assessmentId" = a.id and t."finalAmount" <> 0 and t."vatTreatment" in ('INPUT_VAT', 'IMPORT_INPUT_VAT')))), false) as counted
       from "PurchaseImportAssessment" a where a."importBillId" = ${billId} and a."isPosted" and a."reversedAt" is null`) as any[];
   const charges = await tx.execute(sql`
-    select l."purchaseBillLineId" as id, sum(l."allocatedAmount")::text as amt
+    select l."purchaseBillLineId" as id, t."inVatBase" as "inVat", sum(l."allocatedAmount")::text as amt
       from "PurchaseImportAssessmentAllocation" l
-      join "PurchaseImportAssessmentTerm" t on t.id = l."assessmentTermId" and t."inVatBase"
+      join "PurchaseImportAssessmentTerm" t on t.id = l."assessmentTermId" and coalesce(t."vatTreatment"::text, '') not in ('INPUT_VAT', 'IMPORT_INPUT_VAT')
       join "PurchaseImportAssessment" a on a.id = l."assessmentId"
      where a."importBillId" = ${billId} and a."isPosted" and a."reversedAt" is null and a."vatTaxableValue" is null
-     group by l."purchaseBillLineId"`) as any[];
+     group by l."purchaseBillLineId", t."inVatBase"`) as any[];
   const goodsCounted = !!seen?.counted;
-  return { goodsCounted, priorCharges: goodsCounted ? new Map<number, Micro>() : new Map(charges.map((r) => [Number(r.id), toMicro(r.amt)])) };
+  const earlier = goodsCounted ? [] : charges;
+  return {
+    goodsCounted,
+    priorCharges: new Map(earlier.filter((r) => r.inVat).map((r) => [Number(r.id), toMicro(r.amt)])),
+    priorExemptCharges: earlier.filter((r) => !r.inVat).reduce((s, r) => s + toMicro(r.amt), ZERO),
+  };
 }
 
 async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey: Map<number, Map<number, Micro>> = new Map(), exempt: number[] = []) {
@@ -253,9 +258,10 @@ async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey
   return { bill, basis, result, preview, normalizedTerms, lineDtos };
 }
 
-// A split is recorded when there is VAT on it, or goods are marked No VAT. Otherwise the VAT may still come in a later assessment.
+// A split is recorded when there is VAT on it, goods are marked No VAT, or the goods are already declared and this adds exempted value.
+// Otherwise the VAT may still come in a later assessment.
 const vatColumns = (vat: { taxableValue: Micro; exemptValue: Micro; hasVatTerm: boolean; goodsCounted: boolean } | null, exempt: number[]) => {
-  const record = !!vat && (vat.hasVatTerm || exempt.length > 0);
+  const record = !!vat && (vat.hasVatTerm || exempt.length > 0 || (vat.goodsCounted && vat.exemptValue !== ZERO));
   return { exemptLineIds: vat ? exempt : [], vatTaxableValue: record ? fmt(vat!.taxableValue, 2) : null, vatExemptValue: record ? fmt(vat!.exemptValue, 2) : null, vatGoodsCounted: record && !vat!.goodsCounted };
 };
 function vatDto(vat: { taxableValue: Micro; exemptValue: Micro; expectedTax: Micro; enteredTax: Micro; hasVatTerm: boolean; goodsCounted: boolean }) {

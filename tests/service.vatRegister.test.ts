@@ -111,8 +111,8 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       await R.createReturnNote({ companyId: w.companyId, branchId: w.branchId, kind: "PURCHASE", partyGLId: w.vendor, returnDate: "2025-10-16", reason: "old stock", lines: [{ productId: w.productId, qty: 1, rate: 50 }], terms: [{ termId: w.purchaseTerm }] }, ACTOR, { tx, acknowledge: true });
 
       const r = await report(tx, w);
-      expect(r.books.sales.rows.map(pickAmounts)).toEqual([{ total: "452.00", exempt: "0.00", taxable: "400.00", tax: "52.00" }]);
-      expect(r.books.purchase.rows.map(pickAmounts)).toEqual([{ total: "339.00", exempt: "0.00", taxable: "300.00", tax: "39.00" }]);
+      expect(r.books.sales.rows.map(pickAmounts)).toEqual([{ total: "400.00", exempt: "0.00", taxable: "400.00", tax: "52.00" }]);
+      expect(r.books.purchase.rows.map(pickAmounts)).toEqual([{ total: "300.00", exempt: "0.00", taxable: "300.00", tax: "39.00" }]);
       expect(r.books.purchase.rows[0].invoiceNo).toBe("V-1");
       expect(r.books.salesReturn.rows.map((x: any) => [x.qty, x.taxable, x.tax])).toEqual([["1", "100.00", "13.00"]]);
       expect(r.books.purchaseReturn.rows.map((x: any) => [x.qty, x.taxable, x.tax])).toEqual([["1", "100.00", "13.00"], ["1", "50.00", "6.50"]]);
@@ -129,7 +129,7 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       await ins(tx, "NonStockDetail", { productId: asset, unitId: w.unitId, salesGLId: w.salesGL, purchaseGLId: w.purchaseGL, updatedAt: NOW });
       await bill(tx, w, { vendorInvoiceNo: "V-2", purchaseType: "GOODS_PURCHASE_CAPITAL", lines: [{ productId: asset, qty: 3, rate: 100 }] });
       const book = (await report(tx, w)).books.purchase;
-      expect(book.rows.map((x: any) => [x.invoiceNo, x.total, x.exempt, x.taxable, x.capitalValue, x.capitalTax])).toEqual([["V-1", "300.00", "300.00", "0.00", "0.00", "0.00"], ["V-2", "339.00", "0.00", "0.00", "300.00", "39.00"]]);
+      expect(book.rows.map((x: any) => [x.invoiceNo, x.total, x.exempt, x.taxable, x.capitalValue, x.capitalTax])).toEqual([["V-1", "300.00", "300.00", "0.00", "0.00", "0.00"], ["V-2", "300.00", "0.00", "0.00", "300.00", "39.00"]]);
     });
   });
 
@@ -141,7 +141,7 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       const later = await bill(tx, w, { vendorInvoiceNo: "V-9" });
       await P.reversePurchaseBill(later, ACTOR, { tx, date: "2025-11-01", reason: "cancelled" });
       expect((await report(tx, w)).books.purchase.rows.map((x: any) => [x.invoiceNo, x.tax])).toEqual([["V-9", "39.00"]]);
-      expect((await report(tx, w, NEXT)).books.purchase.rows.map((x: any) => [x.invoiceNo, x.total, x.tax])).toEqual([["V-9", "-339.00", "-39.00"]]);
+      expect((await report(tx, w, NEXT)).books.purchase.rows.map((x: any) => [x.invoiceNo, x.total, x.tax])).toEqual([["V-9", "-300.00", "-39.00"]]);
       expect((await report(tx, w, { from: MONTH.from, to: NEXT.to })).books.purchase.totals.tax).toBe("0.00");
     });
   });
@@ -159,7 +159,7 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       const a = await P.createImportAssessment({ companyId: w.companyId, branchId: w.branchId, importBillId: billId, assessmentDate: "2025-10-15", terms: [{ termId: vat, allocationBasis: "VALUE" }] }, ACTOR, { tx });
       await P.applyImportAssessment((a as any).id, w.companyId, ACTOR, { tx });
       const book = (await report(tx, w)).books.purchase;
-      expect(book.rows.map((x: any) => [x.date, x.declarationNo, x.total, x.importValue, x.importTax, x.taxable])).toEqual([["2025-10-10", "M-77", "339.00", "300.00", "39.00", "0.00"]]);
+      expect(book.rows.map((x: any) => [x.date, x.declarationNo, x.total, x.importValue, x.importTax, x.taxable])).toEqual([["2025-10-10", "M-77", "300.00", "300.00", "39.00", "0.00"]]);
     });
   });
 
@@ -187,12 +187,12 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
   };
   const registerRows = async (tx: any, w: W) => (await report(tx, w)).books.purchase.rows.map((x: any) => [x.total, x.exempt, x.importValue, x.importTax, x.taxable, x.tax]);
 
-  it("splits an import into No VAT value and taxable value with only the ticked charges in the VAT base", async () => {
+  it("splits an import into exempted value and taxable value with only the ticked charges in the VAT base", async () => {
     await run(async (tx, w) => {
       const c = await importCase(tx, w);
       const done = await c.apply([c.dutyTerm, c.clearingTerm, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
       expect(done.warnings.join(" ")).not.toMatch(/import VAT entered/);
-      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
+      expect(await registerRows(tx, w)).toEqual([["165500.00", "55500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
     });
   });
 
@@ -212,7 +212,7 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       const c = await importCase(tx, w);
       await c.apply([c.dutyTerm, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
       await c.apply([{ ...c.dutyTerm, inputAmount: 1000, allocationMode: "MANUAL", manualAmounts: [{ purchaseBillLineId: c.lines[0], amount: 1000 }] }, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
-      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"], ["1130.00", "0.00", "1000.00", "130.00", "0.00", "0.00"]]);
+      expect(await registerRows(tx, w)).toEqual([["162500.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"], ["1000.00", "0.00", "1000.00", "130.00", "0.00", "0.00"]]);
     });
   });
 
@@ -221,7 +221,38 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
       const c = await importCase(tx, w);
       await c.apply([c.dutyTerm], []);
       await c.apply([{ termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
-      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
+      expect(await registerRows(tx, w)).toEqual([["162500.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
+    });
+  });
+
+  it("keeps an unticked charge of an earlier assessment as exempted value when the VAT comes later", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      await c.apply([c.clearingTerm], []);
+      await c.apply([{ termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      expect(await registerRows(tx, w)).toEqual([["153000.00", "53000.00", "100000.00", "13000.00", "0.00", "0.00"]]);
+    });
+  });
+
+  it("subtracts an earlier unticked deduction from the exempted value", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      const rebate = await ins(tx, "PurchaseTerm", {
+        companyId: w.companyId, code: "REBATE", name: "REBATE", category: "COSTING", nature: "DEDUCTIVE", defaultCalcType: "AMOUNT", defaultValue: 0, calcBase: "ITEM_VALUE",
+        generalLedgerId: w.taxGL, defaultAgainstLedgerId: w.vendor, updatedAt: NOW,
+      });
+      await c.apply([{ termId: rebate, allocationBasis: "VALUE", inputAmount: 3000, inVatBase: false }], []);
+      await c.apply([{ termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      expect((await registerRows(tx, w))[0].slice(0, 3)).toEqual(["147000.00", "47000.00", "100000.00"]);
+    });
+  });
+
+  it("enters a later unticked charge as exempted value once the goods are declared", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      await c.apply([{ termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      await c.apply([c.clearingTerm], [c.lines[1]]);
+      expect(await registerRows(tx, w)).toEqual([["150000.00", "50000.00", "100000.00", "13000.00", "0.00", "0.00"], ["3000.00", "3000.00", "0.00", "0.00", "0.00", "0.00"]]);
     });
   });
 

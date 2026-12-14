@@ -19,17 +19,17 @@ describe("VAT register periods and layout", () => {
 
   it("has the column count of each of the owner's formats", () => {
     expect(VAT_BOOKS.map((b) => columnsOf(b).length)).toEqual([12, 13, 11, 16]);
-    expect(partsOf("purchase")).toEqual(["exempt", "taxable", "tax", "importValue", "importTax", "capitalValue", "capitalTax"]);
+    expect(partsOf("purchase")).toEqual(["exempt", "taxable", "importValue", "capitalValue"]);
   });
 
   it("lays a sheet out like the format, with the total as a formula", () => {
     const zero = Object.fromEntries(VAT_AMOUNTS.map((k) => [k, "0.00"]));
-    const row = { ...zero, total: "113.00", taxable: "100.00", tax: "13.00", date: "2025-07-17", invoiceNo: "1", declarationNo: "", partyName: "A & B <Co>", pan: "123456789", item: "", qty: "", unit: "", country: "", exportDeclarationNo: "", exportDeclarationDate: "" };
-    const book = { rows: [row], totals: { ...zero, total: "113.00", taxable: "100.00", tax: "13.00" }, warnings: [] };
+    const row = { ...zero, total: "100.00", taxable: "100.00", tax: "13.00", date: "2025-07-17", invoiceNo: "1", declarationNo: "", partyName: "A & B <Co>", pan: "123456789", item: "", qty: "", unit: "", country: "", exportDeclarationNo: "", exportDeclarationDate: "" };
+    const book = { rows: [row], totals: { ...zero, total: "100.00", taxable: "100.00", tax: "13.00" }, warnings: [] };
     const report = { company: { name: "XYZ", pan: "111111111" }, from: "", to: "", books: { sales: book, purchase: book, salesReturn: book, purchaseReturn: book }, summary: {} } as unknown as VatRegisterReport;
     const sheet = registerSheet(report, "purchase", periods[0]);
     expect(sheet.merges).toEqual(expect.arrayContaining(["A1:M1", "A4:M4", "A5:E5", "F5:F6", "G5:G6", "H5:I5", "J5:K5", "L5:M5"]));
-    expect(sheet.rows[6][5]).toMatchObject({ f: "G7+H7+I7+J7+K7+L7+M7", v: 113 });
+    expect(sheet.rows[6][5]).toMatchObject({ f: "G7+H7+J7+L7", v: 100 });
     expect(registerSheet(report, "salesReturn", periods[0]).merges).toEqual(expect.arrayContaining(["A5:G5", "H5:H6", "I5:I6", "J5:K5"]));
     expect(Buffer.from(buildXlsx([sheet])).toString("utf8")).toContain("A &amp; B &lt;Co&gt;");
   });
