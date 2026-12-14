@@ -2,8 +2,8 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import * as S from "../../db/schema";
 import { HttpError } from "../../routes/_util";
-import { calculateImportCosting, type ImportAssessmentTermInput, type ImportCostLineInput, type ImportCostSourceInput } from "../../../shared/import-costing";
-import { fmt, roundTo, toMicro, type EngineTerm, type Micro, ZERO } from "../../../shared/purchase-calculation";
+import { calculateImportCosting, type ImportAssessmentTermInput, type ImportCostLineInput, type ImportCostSourceInput, IMPORT_VAT_TOLERANCE, type ImportVatInput } from "../../../shared/import-costing";
+import { fmt, percentOf, roundTo, toMicro, type EngineTerm, type Micro, ZERO } from "../../../shared/purchase-calculation";
 import { guardPeriod, type LockOverride } from "../periodLock";
 import { type Actor, type Opts, type Tx, assertBranch, inActorTx, inTx, parseDate, resolveFiscalYear, today } from "./common";
 import { importCostBasis } from "./importCostBasis";
@@ -13,8 +13,10 @@ type Basis = "VALUE" | "QUANTITY";
 // capitalizable defaults to the term master's "affects stock value"; againstLedgerId to the master's default against ledger.
 type TermInput = { termId: number; calcType?: "PERCENT" | "AMOUNT"; rate?: string | number | null; inputAmount?: string | number | null; isOverridden?: boolean; overrideAmount?: string | number | null; allocationBasis: Basis; capitalizable?: boolean; againstLedgerId?: number | null; againstSubLedgerId?: number | null;
   // MANUAL: the user types the amount for each product line instead of the automatic split; they must add up to the charge.
-  allocationMode?: "AUTO" | "MANUAL"; manualAmounts?: { purchaseBillLineId: number; amount: string | number }[] };
-export type AssessmentInput = { id?: number; companyId: number; branchId: number; fiscalYear?: string; importBillId: number; assessmentDate: string | Date; referenceNo?: string | null; remarks?: string | null; terms: TermInput[] };
+  allocationMode?: "AUTO" | "MANUAL"; manualAmounts?: { purchaseBillLineId: number; amount: string | number }[];
+  // Import only: customs charged VAT on this charge (default yes).
+  inVatBase?: boolean };
+export type AssessmentInput = { id?: number; companyId: number; branchId: number; fiscalYear?: string; importBillId: number; assessmentDate: string | Date; referenceNo?: string | null; remarks?: string | null; terms: TermInput[]; exemptLineIds?: number[] };
 type AssessmentOpts = Opts & { lockOverride?: LockOverride | null; date?: string | Date };
 
 const amountText = (value: unknown, field: string, nullable = false) => {
@@ -119,7 +121,9 @@ async function resolveTerms(tx: Tx, companyId: number, input: TermInput[]) {
       if (againstLedgerId === master.generalLedgerId) throw new HttpError(400, `Charge ${master.code}: the against ledger must differ from the term's own ledger.`, "terms");
       await checkAgainstLedger(tx, companyId, master.code, againstLedgerId, againstSubLedgerId);
     }
-    out.push({ termId: master.id, code: master.code, name: master.name, nature: master.nature, vatTreatment: master.vatTreatment, calcBase: master.calcBase, baseTermId, sequence: master.sequence, calcType, rate, inputAmount, isOverridden, overrideAmount, allocationBasis: value.allocationBasis, capitalizable,
+    const inVatBase = recoverableVat ? false : (value.inVatBase ?? true);
+    if (typeof inVatBase !== "boolean") throw new HttpError(400, `Charge term ${master.code}: in-VAT-base must be true or false.`, "terms");
+    out.push({ inVatBase, termId: master.id, code: master.code, name: master.name, nature: master.nature, vatTreatment: master.vatTreatment, calcBase: master.calcBase, baseTermId, sequence: master.sequence, calcType, rate, inputAmount, isOverridden, overrideAmount, allocationBasis: value.allocationBasis, capitalizable,
       generalLedgerId: master.generalLedgerId ?? null, againstLedgerId, againstSubLedgerId, allocationMode: allocationMode as "AUTO" | "MANUAL", manual });
   }
   return out;
@@ -151,7 +155,31 @@ async function insertTerms(tx: Tx, companyId: number, assessmentId: number, bill
   if (values.length) await tx.insert(S.purchaseImportAssessmentAllocation).values(values);
 }
 
-async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey: Map<number, Map<number, Micro>> = new Map()) {
+const isRecoverableVat = (t: string | null | undefined) => t === "INPUT_VAT" || t === "IMPORT_INPUT_VAT";
+const exemptIds = (v: unknown): number[] => {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 500 || v.some((id) => !Number.isInteger(id) || (id as number) <= 0)) throw new HttpError(400, "The No VAT lines must be a list of line ids.", "exemptLineIds");
+  return [...new Set(v as number[])];
+};
+
+// What earlier APPLIED assessments of this bill have already told the VAT register.
+async function declaredBefore(tx: Tx, billId: number) {
+  const [seen] = await tx.execute(sql`
+    select coalesce(bool_or(a."vatGoodsCounted" or (a."vatTaxableValue" is null and exists (
+             select 1 from "PurchaseImportAssessmentTerm" t where t."assessmentId" = a.id and t."finalAmount" <> 0 and t."vatTreatment" in ('INPUT_VAT', 'IMPORT_INPUT_VAT')))), false) as counted
+      from "PurchaseImportAssessment" a where a."importBillId" = ${billId} and a."isPosted" and a."reversedAt" is null`) as any[];
+  const charges = await tx.execute(sql`
+    select l."purchaseBillLineId" as id, sum(l."allocatedAmount")::text as amt
+      from "PurchaseImportAssessmentAllocation" l
+      join "PurchaseImportAssessmentTerm" t on t.id = l."assessmentTermId" and t."inVatBase"
+      join "PurchaseImportAssessment" a on a.id = l."assessmentId"
+     where a."importBillId" = ${billId} and a."isPosted" and a."reversedAt" is null and a."vatTaxableValue" is null
+     group by l."purchaseBillLineId"`) as any[];
+  const goodsCounted = !!seen?.counted;
+  return { goodsCounted, priorCharges: goodsCounted ? new Map<number, Micro>() : new Map(charges.map((r) => [Number(r.id), toMicro(r.amt)])) };
+}
+
+async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey: Map<number, Map<number, Micro>> = new Map(), exempt: number[] = []) {
   const bill = await tx.select().from(S.purchaseBill).where(eq(S.purchaseBill.id, targetBillId)).limit(1).then((r) => r[0]);
   if (!bill) throw new HttpError(404, "Import goods bill not found.", "importBillId");
   const basis = await importCostBasis(tx, targetBillId);
@@ -196,10 +224,12 @@ async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey
       isOverridden: !!row.isOverridden, overrideAmount: row.overrideAmount == null ? null : toMicro(String(row.overrideAmount)),
     };
     const manualAmounts = row.allocationMode === "MANUAL" ? (manualByKey.get(key) ?? new Map<number, Micro>()) : undefined;
-    return { term: engine, vatTreatment: row.vatTreatment ?? "NONE", allocationBasis: row.allocationBasis as Basis, capitalizable: !!row.capitalizable, manualAmounts } satisfies ImportAssessmentTermInput & { vatTreatment: string };
+    return { term: engine, vatTreatment: row.vatTreatment ?? "NONE", allocationBasis: row.allocationBasis as Basis, capitalizable: !!row.capitalizable, manualAmounts,
+      vatTerm: isRecoverableVat(row.vatTreatment), inVatBase: !!row.inVatBase } satisfies ImportAssessmentTermInput & { vatTreatment: string };
   });
   let result;
-  try { result = calculateImportCosting(lines, sources, normalizedTerms); }
+  const vat: ImportVatInput | undefined = bill.invoiceType === "IMPORT" ? { exemptKeys: new Set(exempt), ...(await declaredBefore(tx, targetBillId)) } : undefined;
+  try { result = calculateImportCosting(lines, sources, normalizedTerms, vat); }
   catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "Could not calculate import assessment.", "terms"); }
   const lineDtos = basis.lines.map((line) => {
     const r = result.lines.get(line.id)!; const meta = productByLine.get(line.id);
@@ -215,11 +245,25 @@ async function calculate(tx: Tx, targetBillId: number, terms: any[], manualByKey
     goodsValue: resultAmount(result.goodsValue), customsValueFromSources: resultAmount(result.customsValueFromSources), cifValue: resultAmount(result.cifValue),
     invoicedCapitalizedCosts: resultAmount(result.invoicedCapitalizedCosts), existingPurchaseTermCosts: resultAmount(result.existingPurchaseTermCosts), assessedNet: resultAmount(result.assessedNet), capitalizedAssessments: resultAmount(result.capitalizedAssessments), totalLandedValue: resultAmount(result.totalLandedValue),
     lines: lineDtos, terms: termDtos, termResults: termDtos,
+    vat: result.vat ? vatDto(result.vat) : null,
     sourceAllocations: [...result.sourceAllocations.entries()].map(([sourceKey, amounts]) => ({ sourceKey, lines: [...amounts.entries()].map(([lineId, amount]) => ({ lineId, amount: resultAmount(amount) })) })),
     termAllocations: [...result.termAllocations.entries()].map(([termKey, amounts]) => ({ termKey, lines: [...amounts.entries()].map(([lineId, amount]) => ({ lineId, amount: fmt(amount, 2) })) })),
     _result: result,
   };
   return { bill, basis, result, preview, normalizedTerms, lineDtos };
+}
+
+// A split is recorded when there is VAT on it, or goods are marked No VAT. Otherwise the VAT may still come in a later assessment.
+const vatColumns = (vat: { taxableValue: Micro; exemptValue: Micro; hasVatTerm: boolean; goodsCounted: boolean } | null, exempt: number[]) => {
+  const record = !!vat && (vat.hasVatTerm || exempt.length > 0);
+  return { exemptLineIds: vat ? exempt : [], vatTaxableValue: record ? fmt(vat!.taxableValue, 2) : null, vatExemptValue: record ? fmt(vat!.exemptValue, 2) : null, vatGoodsCounted: record && !vat!.goodsCounted };
+};
+function vatDto(vat: { taxableValue: Micro; exemptValue: Micro; expectedTax: Micro; enteredTax: Micro; hasVatTerm: boolean; goodsCounted: boolean }) {
+  const gap = vat.enteredTax - vat.expectedTax;
+  return { taxableValue: resultAmount(vat.taxableValue), exemptValue: resultAmount(vat.exemptValue), expectedTax: resultAmount(vat.expectedTax), enteredTax: resultAmount(vat.enteredTax),
+    hasVatTerm: vat.hasVatTerm, goodsCounted: vat.goodsCounted,
+    warning: vat.hasVatTerm && (gap > IMPORT_VAT_TOLERANCE || gap < -IMPORT_VAT_TOLERANCE)
+      ? `The import VAT entered is ${resultAmount(vat.enteredTax)}, but ${resultAmount(vat.expectedTax)} is expected on a taxable value of ${resultAmount(vat.taxableValue)}. Check the No VAT items and the charges ticked for VAT.` : null };
 }
 
 function previewBody(x: Awaited<ReturnType<typeof calculate>>) {
@@ -234,11 +278,11 @@ async function nextAssessmentNumber(tx: Tx, branchId: number, fiscalYear: string
   return String(BigInt(rows[0]?.n ?? "0") + 1n).padStart(4, "0");
 }
 
-export async function previewImportAssessment(input: { companyId: number; branchId: number; importBillId: number; terms: TermInput[] }) {
+export async function previewImportAssessment(input: { companyId: number; branchId: number; importBillId: number; terms: TermInput[]; exemptLineIds?: number[] }) {
   return inTx(undefined, async (tx) => {
     await importBill(tx, input.companyId, input.branchId, input.importBillId);
     const terms = input.terms.length ? await resolveTerms(tx, input.companyId, input.terms) : [];
-    return { preview: previewBody(await calculate(tx, input.importBillId, terms, manualFromResolved(terms))) };
+    return { preview: previewBody(await calculate(tx, input.importBillId, terms, manualFromResolved(terms), exemptIds(input.exemptLineIds))) };
   });
 }
 
@@ -281,13 +325,14 @@ export async function createImportAssessment(input: AssessmentInput, actor: Acto
     const fy = await resolveFiscalYear(tx, input.companyId, assessmentDate, input.fiscalYear ?? null);
     const bill = await importBill(tx, input.companyId, input.branchId, input.importBillId, true);
     const terms = await resolveTerms(tx, input.companyId, input.terms);
-    const calc = await calculate(tx, bill.id, terms, manualFromResolved(terms));
+    const exempt = exemptIds(input.exemptLineIds);
+    const calc = await calculate(tx, bill.id, terms, manualFromResolved(terms), exempt);
     const number = await nextAssessmentNumber(tx, input.branchId, fy.code);
     const [doc] = await tx.insert(S.purchaseImportAssessment).values({ companyId: input.companyId, branchId: input.branchId, importBillId: bill.id,
       assessmentNumber: number, assessmentDate, fiscalYear: fy.code, referenceNo: input.referenceNo?.trim() || null, remarks: input.remarks?.trim() || null,
       goodsValue: calc.preview.goodsValue, customsValueFromSources: calc.preview.customsValueFromSources, cifValue: calc.preview.cifValue,
       invoicedCapitalizedCosts: calc.preview.invoicedCapitalizedCosts, assessedNet: calc.preview.assessedNet, capitalizedAssessments: calc.preview.capitalizedAssessments,
-      totalLandedValue: calc.preview.totalLandedValue, createdBy: actor.userId, updatedAt: new Date() }).returning();
+      totalLandedValue: calc.preview.totalLandedValue, ...vatColumns(calc.result.vat, exempt), createdBy: actor.userId, updatedAt: new Date() }).returning();
     await insertTerms(tx, input.companyId, doc.id, bill.id, terms);
     return { id: doc.id, assessmentNumber: doc.assessmentNumber };
   });
@@ -305,12 +350,13 @@ export async function updateImportAssessment(id: number, companyId: number, inpu
     const fy = await resolveFiscalYear(tx, companyId, assessmentDate, input.fiscalYear ?? old.fiscalYear);
     const bill = await importBill(tx, companyId, branchId, old.importBillId, true);
     const terms = await resolveTerms(tx, companyId, input.terms);
-    const calc = await calculate(tx, bill.id, terms, manualFromResolved(terms));
+    const exempt = exemptIds(input.exemptLineIds ?? old.exemptLineIds);
+    const calc = await calculate(tx, bill.id, terms, manualFromResolved(terms), exempt);
     await tx.delete(S.purchaseImportAssessmentTerm).where(eq(S.purchaseImportAssessmentTerm.assessmentId, old.id)); // its manual allocation rows go with it
     await insertTerms(tx, companyId, old.id, bill.id, terms);
     await tx.update(S.purchaseImportAssessment).set({ assessmentDate, fiscalYear: fy.code, referenceNo: input.referenceNo?.trim() || null, remarks: input.remarks?.trim() || null,
       goodsValue: calc.preview.goodsValue, customsValueFromSources: calc.preview.customsValueFromSources, cifValue: calc.preview.cifValue, invoicedCapitalizedCosts: calc.preview.invoicedCapitalizedCosts,
-      assessedNet: calc.preview.assessedNet, capitalizedAssessments: calc.preview.capitalizedAssessments, totalLandedValue: calc.preview.totalLandedValue, updatedAt: new Date() }).where(eq(S.purchaseImportAssessment.id, old.id));
+      assessedNet: calc.preview.assessedNet, capitalizedAssessments: calc.preview.capitalizedAssessments, totalLandedValue: calc.preview.totalLandedValue, ...vatColumns(calc.result.vat, exempt), updatedAt: new Date() }).where(eq(S.purchaseImportAssessment.id, old.id));
     return { id: old.id, assessmentNumber: old.assessmentNumber };
   });
 }
@@ -345,13 +391,17 @@ export async function getImportAssessment(id: number, companyId: number) {
     }
     let preview: any;
     if (doc.doc.isPosted) {
-      preview = { goodsValue: doc.doc.goodsValue, customsValueFromSources: doc.doc.customsValueFromSources, cifValue: doc.doc.cifValue, invoicedCapitalizedCosts: doc.doc.invoicedCapitalizedCosts, assessedNet: doc.doc.assessedNet,
+      const vatRows = terms.filter((t) => isRecoverableVat(t.vatTreatment));
+      const signedSum = (pick: (t: (typeof terms)[number]) => Micro) => vatRows.reduce((a, t) => a + (t.nature === "DEDUCTIVE" ? -pick(t) : pick(t)), ZERO as Micro);
+      preview = { vat: doc.doc.vatTaxableValue === null ? null : vatDto({ taxableValue: toMicro(doc.doc.vatTaxableValue), exemptValue: toMicro(doc.doc.vatExemptValue ?? "0"), enteredTax: signedSum((t) => toMicro(t.finalAmount)),
+          expectedTax: signedSum((t) => percentOf(toMicro(t.baseAmount), toMicro(t.rate ?? "13"))), hasVatTerm: vatRows.some((t) => toMicro(t.finalAmount) !== ZERO), goodsCounted: !doc.doc.vatGoodsCounted }),
+        goodsValue: doc.doc.goodsValue, customsValueFromSources: doc.doc.customsValueFromSources, cifValue: doc.doc.cifValue, invoicedCapitalizedCosts: doc.doc.invoicedCapitalizedCosts, assessedNet: doc.doc.assessedNet,
         capitalizedAssessments: doc.doc.capitalizedAssessments, totalLandedValue: doc.doc.totalLandedValue,
         existingPurchaseTermCosts: resultAmount(lineSnapshots.reduce((total, row) => total + toMicro(row.snapshot.existingPurchaseTermCosts), ZERO)),
         lines: lineSnapshots.map(({ snapshot, lineNumber, productId, productCode, description, qty }) => ({ id: snapshot.purchaseBillLineId, key: snapshot.purchaseBillLineId, lineNumber, productId, productCode, description, quantity: qty, goodsValue: snapshot.goodsValue, customsValue: snapshot.customsValue, capitalizedSources: snapshot.capitalizedSources, existingPurchaseTermCosts: snapshot.existingPurchaseTermCosts, capitalizedAssessments: snapshot.capitalizedAssessments, landedValue: snapshot.landedValue, landedRate: snapshot.landedRate })),
         terms: terms.map((t) => ({ termId: t.termId, baseAmount: t.baseAmount, calculatedAmount: t.calculatedAmount, finalAmount: t.finalAmount, nature: t.nature })), termResults: terms.map((t) => ({ termId: t.termId, baseAmount: t.baseAmount, calculatedAmount: t.calculatedAmount, finalAmount: t.finalAmount, nature: t.nature })) };
     } else {
-      const calculation = await calculate(tx, doc.doc.importBillId, terms, manualFromRows(allocations));
+      const calculation = await calculate(tx, doc.doc.importBillId, terms, manualFromRows(allocations), doc.doc.exemptLineIds);
       preview = previewBody(calculation);
     }
     return { document: { ...doc.doc, state: stateOf(doc.doc), invoiceNumber: doc.invoiceNumber, importInvoiceDate: doc.importInvoiceDate, importVendorGLId: doc.importVendorGLId, importSubLedgerId: doc.importSubLedgerId, voucherNumber: voucherNo(doc.doc.journalVoucherId), reversalVoucherNumber: voucherNo(doc.doc.reversalVoucherId), terms: termRows.map((t) => ({ ...t, manualAmounts: t.allocationMode === "MANUAL" ? allocations.filter((a) => a.assessmentTermId === t.id).map((a) => ({ purchaseBillLineId: a.purchaseBillLineId, amount: a.allocatedAmount })) : [] })), allocations, preview, lineSnapshots: lineSnapshots.map((r) => r.snapshot) } };
@@ -389,7 +439,7 @@ export async function applyImportAssessment(id: number, companyId: number, actor
     // Product-wise amounts typed by hand are stored as draft allocation rows: read them before the rows are rebuilt.
     const typed = await tx.select({ assessmentTermId: S.purchaseImportAssessmentAllocation.assessmentTermId, purchaseBillLineId: S.purchaseImportAssessmentAllocation.purchaseBillLineId, allocatedAmount: S.purchaseImportAssessmentAllocation.allocatedAmount })
       .from(S.purchaseImportAssessmentAllocation).where(eq(S.purchaseImportAssessmentAllocation.assessmentId, id));
-    const calc = await calculate(tx, bill.id, terms, manualFromRows(typed));
+    const calc = await calculate(tx, bill.id, terms, manualFromRows(typed), doc.exemptLineIds);
     // The same charge must not be capitalised twice: refuse a stock-value charge that the goods bill already carries through its own distributing terms.
     // Not blocked (an assessment may legitimately sit beside an additional bill), but said out loud: the same charge on both is easy to count twice.
     const carried = await billTermCapitalisations(tx, bill.id);
@@ -439,10 +489,11 @@ export async function applyImportAssessment(id: number, companyId: number, actor
 
     await tx.update(S.purchaseImportAssessment).set({ isPosted: true, glPosted: voucherId !== null, journalVoucherId: voucherId, appliedAt: new Date(), appliedBy: actor.userId, goodsValue: calc.preview.goodsValue, customsValueFromSources: calc.preview.customsValueFromSources,
       cifValue: calc.preview.cifValue, invoicedCapitalizedCosts: calc.preview.invoicedCapitalizedCosts, assessedNet: calc.preview.assessedNet, capitalizedAssessments: calc.preview.capitalizedAssessments,
-      totalLandedValue: calc.preview.totalLandedValue, updatedAt: new Date() }).where(eq(S.purchaseImportAssessment.id, id));
+      totalLandedValue: calc.preview.totalLandedValue, ...vatColumns(calc.result.vat, doc.exemptLineIds), updatedAt: new Date() }).where(eq(S.purchaseImportAssessment.id, id));
     const targetLines = await tx.select({ id: S.purchaseBillLine.id }).from(S.purchaseBillLine).where(eq(S.purchaseBillLine.purchaseBillId, bill.id));
     const revaluation = await revalueWithImpact(tx, targetLines.map((l) => l.id));
-    const warnings = [...sameCharge, ...revaluation.filter((r) => Number(r.soldQty) > 0).map((r) => `Line ${r.lineNumber}: ${r.addedCost} of added cost, about ${r.costOnSoldStock} of it on ${r.soldQty} already sold. Stock value is raised by the full amount; consider moving the sold share to cost of goods sold.`)];
+    const vatWarning = calc.result.vat ? vatDto(calc.result.vat).warning : null;
+    const warnings = [...(vatWarning ? [vatWarning] : []), ...sameCharge, ...revaluation.filter((r) => Number(r.soldQty) > 0).map((r) => `Line ${r.lineNumber}: ${r.addedCost} of added cost, about ${r.costOnSoldStock} of it on ${r.soldQty} already sold. Stock value is raised by the full amount; consider moving the sold share to cost of goods sold.`)];
     return { id, assessmentNumber: doc.assessmentNumber, journalVoucherId: voucherId, voucherNumber: voucherId ? voucherNumberFor(doc) : null, warnings, revaluation };
   });
 }

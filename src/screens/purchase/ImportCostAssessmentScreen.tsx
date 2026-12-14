@@ -35,9 +35,10 @@ type AssessmentTerm = {
   key: string; termId: string; calcType: "PERCENT" | "AMOUNT"; rate: string; inputAmount: string; allocationBasis: Basis;
   capitalizable: boolean; isOverridden: boolean; overrideAmount: string; againstLedgerId: string; againstSubLedgerId: string;
   allocationMode: "AUTO" | "MANUAL"; manual: Record<string, string>;
+  inVatBase: boolean; // import only: customs charged VAT on this charge
 };
 // splitMode SAME: one split (sameBasis) for every charge and no split column; DIFFERENT: each charge has its own, starting from its term master.
-export type Form = { importBillId: string; assessmentDate: string; referenceNo: string; remarks: string; splitMode: "SAME" | "DIFFERENT"; sameBasis: Basis; terms: AssessmentTerm[] };
+export type Form = { importBillId: string; assessmentDate: string; referenceNo: string; remarks: string; splitMode: "SAME" | "DIFFERENT"; sameBasis: Basis; terms: AssessmentTerm[]; exemptLineIds: number[] };
 const ASSESSMENT_HELP: [string, string][] = [
   ["Enter / Shift+Enter", "Next / previous field"],
   ["Ctrl+← / Ctrl+→", "Previous / next section (Charge terms, Product-wise, Full matrix, Ledger check)"],
@@ -81,10 +82,10 @@ const HEADER_KEYS = new Set(["importBillId", "assessmentDate"]);
 
 const fieldClass = "fld min-w-0";
 // Ctrl+D on a charge copies these from the charge above (never its key, and never a hand-made product split: that belongs to one charge).
-const CHARGE_FILL: (keyof AssessmentTerm)[] = ["termId", "calcType", "rate", "inputAmount", "allocationBasis", "capitalizable", "isOverridden", "overrideAmount", "againstLedgerId", "againstSubLedgerId"];
+const CHARGE_FILL: (keyof AssessmentTerm)[] = ["termId", "calcType", "rate", "inputAmount", "allocationBasis", "capitalizable", "isOverridden", "overrideAmount", "againstLedgerId", "againstSubLedgerId", "inVatBase"];
 export const blankTerm = (): AssessmentTerm => ({
   key: Math.random().toString(36).slice(2), termId: "", calcType: "AMOUNT", rate: "", inputAmount: "", allocationBasis: "VALUE",
-  capitalizable: true, isOverridden: false, overrideAmount: "", againstLedgerId: "", againstSubLedgerId: "", allocationMode: "AUTO", manual: {},
+  capitalizable: true, isOverridden: false, overrideAmount: "", againstLedgerId: "", againstSubLedgerId: "", allocationMode: "AUTO", manual: {}, inVatBase: true,
 });
 export const defaultCostingTerms = (l: PLookups, sameBasis: Basis = "VALUE"): AssessmentTerm[] => (l.terms ?? [])
   .filter((t: any) => t.category === "COSTING" && t.isActive !== false)
@@ -96,6 +97,7 @@ export const defaultCostingTerms = (l: PLookups, sameBasis: Basis = "VALUE"): As
     allocationBasis: sameBasis, capitalizable: m.affectsStockValue !== false,
     againstLedgerId: m.defaultAgainstLedgerId ? String(m.defaultAgainstLedgerId) : "",
   }));
+const isVatTerm = (m: any) => m?.vatTreatment === "INPUT_VAT" || m?.vatTreatment === "IMPORT_INPUT_VAT";
 const safeMoney = (v: unknown) => { try { return formatImportCost(toMicro(String(v ?? "0")), 2); } catch { return "0.00"; } };
 export const asForm = (d: Doc): Form => {
   const terms: AssessmentTerm[] = (d.terms ?? []).map((t: any) => ({
@@ -103,21 +105,38 @@ export const asForm = (d: Doc): Form => {
     allocationBasis: t.allocationBasis === "QUANTITY" ? "QUANTITY" : "VALUE", capitalizable: !!t.capitalizable, isOverridden: !!t.isOverridden,
     overrideAmount: t.overrideAmount ?? "", againstLedgerId: t.againstLedgerId ? String(t.againstLedgerId) : "", againstSubLedgerId: t.againstSubLedgerId ? String(t.againstSubLedgerId) : "",
     allocationMode: t.allocationMode === "MANUAL" ? "MANUAL" : "AUTO",
+    inVatBase: t.inVatBase !== false,
     manual: Object.fromEntries((t.manualAmounts ?? []).map((m: any) => [String(m.purchaseBillLineId), String(m.amount)])),
   }));
   // The split mode is not stored: charges that all split the same way reopen as "same for all", otherwise each keeps its own.
   const bases = new Set(terms.map((t) => t.allocationBasis));
   return {
     importBillId: String(d.importBillId ?? ""), assessmentDate: String(d.assessmentDate ?? "").slice(0, 10), referenceNo: d.referenceNo ?? "", remarks: d.remarks ?? "",
-    splitMode: bases.size > 1 ? "DIFFERENT" : "SAME", sameBasis: bases.size === 1 ? [...bases][0] : "VALUE", terms,
+    splitMode: bases.size > 1 ? "DIFFERENT" : "SAME", sameBasis: bases.size === 1 ? [...bases][0] : "VALUE", terms, exemptLineIds: [...(d.exemptLineIds ?? [])].map(Number).sort((a, b) => a - b),
   };
 };
 
 export const blankForm = (l: PLookups, fyCode: string): Form => {
   const terms = defaultCostingTerms(l);
-  return { importBillId: "", assessmentDate: defaultDate(l.fiscalYears.find((y) => y.code === fyCode)), referenceNo: "", remarks: "", splitMode: "SAME", sameBasis: "VALUE", terms: terms.length ? terms : [blankTerm()] };
+  return { importBillId: "", assessmentDate: defaultDate(l.fiscalYears.find((y) => y.code === fyCode)), referenceNo: "", remarks: "", splitMode: "SAME", sameBasis: "VALUE", terms: terms.length ? terms : [blankTerm()], exemptLineIds: [] };
 };
 const chargeValue = (t: AssessmentTerm) => (t.isOverridden ? t.overrideAmount : t.calcType === "PERCENT" ? t.rate : t.inputAmount).trim();
+
+// What the VAT register will show for this import, and a warning when the VAT typed from the customs paper is off by more than rounding.
+function VatStrip({ vat }: { vat: { taxableValue: string; exemptValue: string; enteredTax: string; warning: string | null; goodsCounted: boolean; hasVatTerm: boolean } }) {
+  return (
+    <div role="group" aria-label="VAT register values" className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        <span className="font-semibold text-slate-600">VAT register</span>
+        {vat.goodsCounted && vat.hasVatTerm && <span className="text-slate-500">Goods already declared by an earlier assessment; only new charges count here.</span>}
+        <span>No VAT value <b className="tabular-nums text-ink">{safeMoney(vat.exemptValue)}</b></span>
+        <span>Taxable value <b className="tabular-nums text-ink">{safeMoney(vat.taxableValue)}</b></span>
+        <span>Import VAT <b className="tabular-nums text-ink">{safeMoney(vat.enteredTax)}</b></span>
+      </div>
+      {vat.warning && <p className="mt-0.5 font-semibold text-amber-700" role="alert">{vat.warning}</p>}
+    </div>
+  );
+}
 
 export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const { lookups, imports } = p;
@@ -143,7 +162,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
   const [splitOpen, setSplitOpen] = useState(false);
   const [chargeRowHeight, setChargeRowHeight] = useState(38);
-  const [chargeWidths, setChargeWidths] = useState<Record<string, number>>({ row: 30, term: 120, calc: 84, amount: 108, split: 100, own: 118, against: 120, sign: 42, stock: 72, calculated: 78, remove: 34 });
+  const [chargeWidths, setChargeWidths] = useState<Record<string, number>>({ row: 30, term: 120, calc: 84, amount: 108, split: 100, own: 118, against: 120, sign: 42, stock: 72, calculated: 78, vat: 66, remove: 34 });
   const chargeResize = useRef<{ kind: "column" | "row"; key?: string; start: number; value: number } | null>(null);
   useEffect(() => {
     const move = (e: PointerEvent) => {
@@ -232,6 +251,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     overrideAmount: t.isOverridden ? t.overrideAmount : undefined, allocationBasis: t.allocationBasis, capitalizable: t.capitalizable,
     againstLedgerId: t.againstLedgerId ? Number(t.againstLedgerId) : null,
     againstSubLedgerId: t.againstSubLedgerId ? Number(t.againstSubLedgerId) : null,
+    inVatBase: t.inVatBase,
     allocationMode: t.capitalizable ? t.allocationMode : "AUTO",
     manualAmounts: t.capitalizable && t.allocationMode === "MANUAL"
       ? Object.entries(t.manual).map(([line, amount]) => ({ purchaseBillLineId: Number(line), amount: amount.endsWith(".") ? amount.slice(0, -1) : amount })).filter((m) => m.amount !== "" && m.amount !== ".")
@@ -249,7 +269,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     setPreviewPending(true);
     const timer = window.setTimeout(async () => {
       try {
-        const r = await importAssessmentApi.preview({ companyId: p.companyId, branchId: p.branchId, importBillId: Number(form.importBillId), terms: requestTerms(form) });
+        const r = await importAssessmentApi.preview({ companyId: p.companyId, branchId: p.branchId, importBillId: Number(form.importBillId), terms: requestTerms(form), exemptLineIds: form.exemptLineIds });
         if (ticket === seq.current) { setPreview(r.preview); setPreviewError(""); setPreviewPending(false); }
       } catch (e) { if (ticket === seq.current) { setPreview(null); setPreviewError((e as Error).message); setPreviewPending(false); } }
     }, 180);
@@ -390,7 +410,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     const body = {
       companyId: p.companyId, branchId: p.branchId, userId: p.userId, fiscalYear: p.fyCode,
       importBillId: Number(form.importBillId), assessmentDate: form.assessmentDate,
-      referenceNo: form.referenceNo.trim() || null, remarks: form.remarks.trim() || null, terms: requestTerms(form),
+      referenceNo: form.referenceNo.trim() || null, remarks: form.remarks.trim() || null, terms: requestTerms(form), exemptLineIds: form.exemptLineIds,
     };
     try {
       const r = doc ? await importAssessmentApi.update(doc.id, p.companyId, body) : await importAssessmentApi.create(body);
@@ -618,7 +638,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
               onChange={(v) => {
                 if (v === form.importBillId) return;
                 const hadManualAmounts = form.terms.some((term) => Object.values(term.manual).some((amount) => amount.trim() !== ""));
-                applyLive({ ...form, importBillId: v, terms: form.terms.map((term) => ({ ...term, manual: {} })) }, "header");
+                applyLive({ ...form, importBillId: v, terms: form.terms.map((term) => ({ ...term, manual: {} })), exemptLineIds: [] }, "header");
                 if (hadManualAmounts) setMessage("Source bill changed; previous product allocations were cleared.");
               }} disabled={!editing || busy || !!doc} hasError={!!errors.importBillId}
               scopeKey="purchase-bills" contextKey={`${p.companyId}:${p.branchId}`} placeholder="Choose a goods bill…" onCommit={(el, dir) => focusStep(el, dir)}
@@ -679,7 +699,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     <colgroup>
                       <col style={{ width: chargeWidths.row }} /><col style={{ width: chargeWidths.term }} /><col style={{ width: chargeWidths.calc }} /><col style={{ width: chargeWidths.amount }} />
                       {form.splitMode === "DIFFERENT" && <col style={{ width: chargeWidths.split }} />}
-                      <col style={{ width: chargeWidths.own }} /><col style={{ width: chargeWidths.against }} /><col style={{ width: chargeWidths.sign }} />{showStockColumn && <col style={{ width: chargeWidths.stock }} />}<col style={{ width: chargeWidths.calculated }} /><col style={{ width: chargeWidths.remove }} />
+                      <col style={{ width: chargeWidths.own }} /><col style={{ width: chargeWidths.against }} /><col style={{ width: chargeWidths.sign }} />{showStockColumn && <col style={{ width: chargeWidths.stock }} />}{isImport && <col style={{ width: chargeWidths.vat }} />}<col style={{ width: chargeWidths.calculated }} /><col style={{ width: chargeWidths.remove }} />
                     </colgroup>
                     <thead className="lg-th">
                       <tr>
@@ -692,6 +712,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                         <th className="relative px-1 py-1 text-center">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
                         <th className="relative px-1 py-1 text-center">Sign<span role="separator" aria-label="Resize sign column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("sign", e)} /></th>
                         {showStockColumn && <th className="relative px-1 py-1 text-center" title="Affects costing when enabled on the term">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>}
+                        {isImport && <th className="relative px-1 py-1 text-center" title="Tick when customs charged VAT on this charge">In VAT<span role="separator" aria-label="Resize in VAT column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("vat", e)} /></th>}
                         <th className="relative px-1 py-1 text-center">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
                         <th className="relative p-1" aria-label="Remove"><span role="separator" aria-label="Resize remove column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("remove", e)} /></th>
                       </tr>
@@ -765,6 +786,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   {!t.termId ? "—" : t.capitalizable ? "Stock" : "Not stock"}
                                 </span>
                               </td>}
+                              {isImport && <td className="px-1 py-1 text-center">
+                                {!t.termId || isVatTerm(m)
+                                  ? <span className="text-slate-300">—</span>
+                                  : <input type="checkbox" data-field={`terms.${i}.inVatBase`} className="mt-1.5 h-4 w-4 accent-cobalt-700" checked={t.inVatBase} disabled={!editing || busy}
+                                      aria-label={`Customs charged VAT on charge ${i + 1}`} onChange={(e) => updateTerm(i, { inVatBase: e.target.checked })} />}
+                              </td>}
                               <td className="px-1 py-1 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
                               <td className="p-1 pt-2 text-right">
                                 <button type="button" className="btn h-7 w-7 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
@@ -790,12 +817,14 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                 ) : workTab === "products" ? (
                   <ProductsTab lines={lineRows as PreviewLineLike[]} terms={termViews} alloc={alloc} editing={editing} ready={readyToShow} hasLinked={matrix.hasLinked}
                     splitSummary={form.splitMode === "SAME" ? `${form.sameBasis === "QUANTITY" ? "quantity" : "product value"} for every charge` : "set per charge"}
-                    onChangeSplit={() => setWorkTab("charges")} onEditAmount={editProductAmount} onResetAuto={resetToAuto} />
+                    onChangeSplit={() => setWorkTab("charges")} onEditAmount={editProductAmount} onResetAuto={resetToAuto}
+                    exemptLineIds={isImport ? form.exemptLineIds : undefined} onToggleExempt={(id) => !busy && applyLive({ ...form, exemptLineIds: form.exemptLineIds.includes(id) ? form.exemptLineIds.filter((x) => x !== id) : [...form.exemptLineIds, id].sort((a, b) => a - b) }, "terms")} />
                 ) : workTab === "matrix" ? (
                   <MatrixTab matrix={matrix} ready={readyToShow} />
                 ) : (
                   <LedgerTab result={ledgerResult} ready={readyToShow} voucherNumber={doc?.voucherNumber} reversalVoucherNumber={doc?.reversalVoucherNumber} />
                 )}
+                {isImport && preview?.vat && <VatStrip vat={preview.vat} />}
               </section>
         </div>}
         below={<div className="shrink-0 px-3 pb-2">

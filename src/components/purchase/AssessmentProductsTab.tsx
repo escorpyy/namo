@@ -19,6 +19,9 @@ export interface ProductsTabProps {
   onChangeSplit: () => void;
   onEditAmount: (termId: string, lineId: number, value: string) => void;
   onResetAuto: (termId: string) => void;
+  /** Import bills only: the lines customs charged no VAT on. Left out (local bill), there is no VAT column. */
+  exemptLineIds?: number[];
+  onToggleExempt?: (lineId: number) => void;
 }
 
 const TH = "px-1.5 py-1.5 text-right";
@@ -81,6 +84,7 @@ export function ProductsTab(p: ProductsTabProps) {
           <thead className="lg-th sticky top-0 z-10">
             <tr>
               <th className="px-1.5 py-1.5 text-left">Product</th>
+              {p.exemptLineIds && <th className="px-1.5 py-1.5 text-center" title="Whether customs charged VAT on this item">VAT</th>}
               <th className={TH}>Qty</th>
               <th className={TH}>Goods value</th>
               {p.hasLinked && <th className={TH} title="Invoiced service costs and earlier bill costs">Linked costs</th>}
@@ -96,6 +100,13 @@ export function ProductsTab(p: ProductsTabProps) {
                 <tr key={id} data-prow data-pcode={l.productCode ?? ""} tabIndex={0} aria-label={`${lineLabel(l)}: open its charges`} onKeyDown={(e) => rowKeys(e, id)} onDoubleClick={() => open(id)}
                   className="cursor-default border-t border-slate-100 outline-none transition-colors hover:bg-cobalt-50/40 focus:bg-cobalt-50 focus:ring-2 focus:ring-inset focus:ring-cobalt-600">
                   <td className="px-1.5 py-1.5"><span className="mr-2 text-slate-400">{l.lineNumber}</span><span className="font-medium text-ink">{lineLabel(l)}</span></td>
+                  {p.exemptLineIds && <td className="px-1.5 py-1 text-center">
+                    <button type="button" disabled={!p.editing} aria-pressed={p.exemptLineIds.includes(id)} aria-label={`${lineLabel(l)}: ${p.exemptLineIds.includes(id) ? "No VAT" : "VAT"}, press to change`}
+                      onClick={() => p.onToggleExempt?.(id)} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
+                      className={`min-w-[64px] rounded px-2 py-0.5 text-[11px] font-semibold ${p.exemptLineIds.includes(id) ? "bg-slate-200 text-slate-700" : "bg-cobalt-50 text-cobalt-800"} ${p.editing ? "hover:ring-1 hover:ring-cobalt-600" : "cursor-default"}`}>
+                      {p.exemptLineIds.includes(id) ? "No VAT" : "VAT"}
+                    </button>
+                  </td>}
                   <td className="px-1.5 py-1.5 text-right tabular-nums">{l.quantity ?? ""}</td>
                   <td className="px-1.5 py-1.5 text-right tabular-nums">{money(l.goodsValue)}</td>
                   {p.hasLinked && <td className="px-1.5 py-1.5 text-right tabular-nums">{fmtC(cents(l.capitalizedSources) + cents(l.existingPurchaseTermCosts))}</td>}
@@ -108,7 +119,7 @@ export function ProductsTab(p: ProductsTabProps) {
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
-              <td className="px-2.5 py-2">Total</td><td />
+              <td className="px-2.5 py-2">Total</td>{p.exemptLineIds && <td />}<td />
               <td className="px-2.5 py-2 text-right tabular-nums">{fmtC(totals.goods)}</td>
               {p.hasLinked && <td className="px-2.5 py-2 text-right tabular-nums">{fmtC(totals.linked)}</td>}
               <td className="px-2.5 py-2 text-right tabular-nums">{signedC(totals.terms)}</td>

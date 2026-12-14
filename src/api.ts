@@ -365,6 +365,7 @@ export interface ImportAssessmentTermInput {
   termId: number; calcType?: "PERCENT" | "AMOUNT"; rate?: string | number | null; inputAmount?: string | number | null;
   isOverridden?: boolean; overrideAmount?: string | number | null; allocationBasis: "VALUE" | "QUANTITY"; capitalizable: boolean;
   againstLedgerId?: number | null; againstSubLedgerId?: number | null; allocationMode?: "AUTO" | "MANUAL"; manualAmounts?: { purchaseBillLineId: number; amount: string }[];
+  inVatBase?: boolean;
 }
 export interface ImportAssessmentPreview {
   goodsValue: string; customsValueFromSources: string; cifValue: string; invoicedCapitalizedCosts: string;

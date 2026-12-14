@@ -540,6 +540,13 @@
       "when": 1797149737645,
       "tag": "0076_cultured_surge",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797230332597,
+      "tag": "0077_dark_franklin_richards",
+      "breakpoints": true
     }
   ]
 }

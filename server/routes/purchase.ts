@@ -245,7 +245,7 @@ purchaseRouter.post("/bills/:id/reverse", wrap(async (req, res) => {
 // ===================================================================================================================
 const ASSESSMENT_TERM = {
   termId: "int", calcType: ["PERCENT", "AMOUNT"], rate: "num", inputAmount: "num", isOverridden: "bool", overrideAmount: "num",
-  allocationBasis: ["VALUE", "QUANTITY"], capitalizable: "bool", againstLedgerId: "int", againstSubLedgerId: "int", allocationMode: ["AUTO", "MANUAL"],
+  allocationBasis: ["VALUE", "QUANTITY"], capitalizable: "bool", againstLedgerId: "int", againstSubLedgerId: "int", allocationMode: ["AUTO", "MANUAL"], inVatBase: "bool",
 } as const satisfies Record<string, Kind>;
 const MANUAL_AMOUNT = { purchaseBillLineId: "int", amount: "num" } as const satisfies Record<string, Kind>;
 // Charge rows plus, for a charge split by hand, the product-wise amounts (a nested list that pick() alone would drop).
@@ -255,6 +255,7 @@ const ASSESSMENT_HEAD = { fiscalYear: "str", importBillId: "int", assessmentDate
 const assessmentInput = (b: any, base: { companyId: number; branchId: number; id?: number }): P.AssessmentInput => ({
   ...(pick(b, ASSESSMENT_HEAD, "Import assessment") as any),
   terms: assessmentTerms(b?.terms) as any,
+  exemptLineIds: b?.exemptLineIds, // checked by the service
   ...base,
 });
 purchaseRouter.get("/import-assessments/eligible-imports", wrap(async (req, res) => {
@@ -263,7 +264,7 @@ purchaseRouter.get("/import-assessments/eligible-imports", wrap(async (req, res)
 purchaseRouter.post("/import-assessments/preview", wrap(async (req, res) => {
   const companyId = whole(req.body?.companyId, "companyId"), branchId = whole(req.body?.branchId, "branchId"), importBillId = whole(req.body?.importBillId, "importBillId");
   const terms = assessmentTerms(req.body?.terms);
-  res.json(await P.previewImportAssessment({ companyId, branchId, importBillId, terms: terms as any }));
+  res.json(await P.previewImportAssessment({ companyId, branchId, importBillId, terms: terms as any, exemptLineIds: req.body?.exemptLineIds }));
 }));
 purchaseRouter.get("/import-assessments", wrap(async (req, res) => {
   res.json(await P.listImportAssessments({ companyId: companyOf(req), branchId: whole(q(req, "branchId"), "branchId"), fiscalYear: String(q(req, "fiscalYear") ?? "").slice(0, 15), status: q(req, "status"), search: q(req, "search") }));

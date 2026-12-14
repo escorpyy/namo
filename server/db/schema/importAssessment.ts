@@ -28,6 +28,12 @@ export const purchaseImportAssessment = pgTable("PurchaseImportAssessment", {
   assessedNet: money().notNull().default("0"),
   capitalizedAssessments: money().notNull().default("0"),
   totalLandedValue: money().notNull().default("0"),
+  // Import VAT. exemptLineIds: goods lines customs charged no VAT on. vatTaxableValue / vatExemptValue: what the VAT register shows;
+  // null = no split recorded (a local bill, or an assessment saved before this), so the register works it out the old way.
+  exemptLineIds: integer().array().notNull().default(sql`'{}'::integer[]`),
+  vatTaxableValue: money(),
+  vatExemptValue: money(),
+  vatGoodsCounted: boolean().notNull().default(false),
   isPosted: boolean().notNull().default(false),
   // Applying posts one journal voucher (Dr each term's ledger / Cr its against ledger); reversing posts the mirror voucher.
   // glPosted is false only for an assessment applied before vouchers existed, or one whose terms all came to zero.
@@ -76,6 +82,8 @@ export const purchaseImportAssessmentTerm = pgTable("PurchaseImportAssessmentTer
   allocationBasis: billingAllocationBasisEnum().notNull(),
   // "Affects stock value": defaults from the term master, may be overridden on the row.
   capitalizable: boolean().notNull().default(true),
+  // Customs charged VAT on this charge, so it is part of the import VAT base.
+  inVatBase: boolean().notNull().default(false),
   // The term's own ledger, copied from the master when the row is saved, and the other side of the entry, chosen per case.
   generalLedgerId: integer().references(() => generalLedger.id, { onDelete: "restrict" }),
   againstLedgerId: integer().references(() => generalLedger.id, { onDelete: "restrict" }),

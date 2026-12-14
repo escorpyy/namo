@@ -127,3 +127,26 @@ describe("import cost assessment calculation", () => {
     expect(fmt(auto.lines.get(1)!.capitalizedAssessments, 2)).toBe("600.00");
   });
 });
+
+describe("import VAT base", () => {
+  const rows: ImportAssessmentTermInput[] = [
+    { ...priced(term({ key: 1, termId: 1, sequence: 10, rate: M("10") }), "VALUE", true), inVatBase: true },
+    { ...priced(term({ key: 2, termId: 2, sequence: 20, calcType: "AMOUNT", inputAmount: M("500") }), "QUANTITY", true), inVatBase: false },
+    { ...priced(term({ key: 3, termId: 3, sequence: 5, rate: M("13") }), "VALUE", false), vatTerm: true },
+  ];
+
+  it("is the taxable goods plus their share of the ticked charges, whatever the VAT term's sequence", () => {
+    const out = calculateImportCosting(exampleLines, [], rows, { exemptKeys: new Set([2]), goodsCounted: false });
+    expect(fmt(out.vat!.taxableValue, 2)).toBe("6600.00");
+    expect(fmt(out.vat!.exemptValue, 2)).toBe("4400.00");
+    expect(fmt(out.termResults.get(3)!.finalAmount, 2)).toBe("858.00");
+    expect(fmt(out.assessedNet, 2)).toBe("2358.00");
+    expect(fmt(out.totalLandedValue, 2)).toBe("11500.00"); // VAT is never a cost, and No VAT does not change landed cost
+  });
+
+  it("is left to the term's own calc base for a local bill", () => {
+    const out = calculateImportCosting(exampleLines, [], rows);
+    expect(out.vat).toBeNull();
+    expect(fmt(out.termResults.get(3)!.finalAmount, 2)).toBe("1300.00");
+  });
+});

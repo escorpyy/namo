@@ -206,7 +206,8 @@ async function purchaseBook(tx: Tx, r: Range) {
   // imports, from applied assessments (a reversed assessment is gone)
   const assessments = await all(tx, sql`
     select a.id, to_char(coalesce(i."customsDeclarationDate", a."assessmentDate"),'YYYY-MM-DD') as date, coalesce(d."vendorInvoiceNo", d."invoiceNumber") as "invoiceNo",
-           coalesce(i."customsDeclarationNo", a."referenceNo", '') as "declarationNo", a."cifValue"::text as cif, d.id as "billId", d."purchaseType"::text as "purchaseType",
+           coalesce(i."customsDeclarationNo", a."referenceNo", '') as "declarationNo", a."cifValue"::text as cif, d."invoiceType"::text as type,
+           a."vatTaxableValue"::text as "vatTaxable", a."vatExemptValue"::text as "vatExempt", a."vatGoodsCounted" as "goodsCounted", d.id as "billId", d."purchaseType"::text as "purchaseType",
            to_char(rv."invoiceDate",'YYYY-MM-DD') as "reversedOn", ${partyColumns}
       from "PurchaseImportAssessment" a
       join "PurchaseBill" d on d.id = a."importBillId" ${partyJoins(sql`d."vendorGLId"`)}
@@ -223,6 +224,14 @@ async function purchaseBook(tx: Tx, r: Range) {
       select distinct a."importBillId" as id from "PurchaseImportAssessment" a join "PurchaseImportAssessmentTerm" t on t."assessmentId" = a.id
        where a."companyId" = ${r.companyId} and a."isPosted" and a."reversedAt" is null and t."finalAmount" <> 0 and t."vatTreatment" in ('INPUT_VAT', 'IMPORT_INPUT_VAT')`);
     const billHasVat = new Set(all_.map((x) => Number(x.id)));
+    // bills with a recorded taxable / exempt split, and whether one of those (or an older assessment with VAT) has declared the goods
+    const split_ = await all(tx, sql`
+      select a."importBillId" as id, bool_or(a."vatGoodsCounted" or (a."vatTaxableValue" is null and exists (
+               select 1 from "PurchaseImportAssessmentTerm" t where t."assessmentId" = a.id and t."finalAmount" <> 0 and t."vatTreatment" in ('INPUT_VAT', 'IMPORT_INPUT_VAT')))) as counted
+        from "PurchaseImportAssessment" a where a."companyId" = ${r.companyId} and a."isPosted" and a."reversedAt" is null
+       group by a."importBillId" having bool_or(a."vatTaxableValue" is not null)`);
+    const hasSplit = new Set(split_.map((x) => Number(x.id)));
+    const goodsMissing = new Set(split_.filter((x) => !x.counted).map((x) => Number(x.id)));
     const exemptDone = new Set<number>();
     for (const a of assessments) {
       if (a.reversedOn) continue; // the goods bill itself was reversed
@@ -232,14 +241,22 @@ async function purchaseBook(tx: Tx, r: Range) {
       const base = own.reduce((s, t) => s + sign(t, t.base), ZERO);
       const billId = Number(a.billId), capital = String(a.purchaseType).endsWith("_CAPITAL");
       let split: Pick<Split, "exempt" | "taxable" | "tax">;
-      if (tax !== ZERO) split = { exempt: ZERO, taxable: base, tax };
-      else if (!billHasVat.has(billId) && !exemptDone.has(billId)) {
+      const imported = a.type === "IMPORT";
+      if (a.vatTaxable !== null) {
+        const taxable = toMicro(a.vatTaxable), exempt = toMicro(a.vatExempt ?? "0");
+        if (goodsMissing.has(billId)) book.warnings.push(`${a.invoiceNo}: the assessment that declared the goods has been reversed, so their value is not in the book. Reverse and apply this one again.`);
+        if (tax === ZERO && taxable !== ZERO) book.warnings.push(`${a.invoiceNo}: ${fmt(taxable, 2)} is marked taxable but no import VAT is entered, so it is not in the book.`);
+        split = { exempt, taxable: tax === ZERO ? ZERO : taxable, tax };
+        if (split.exempt === ZERO && split.taxable === ZERO && tax === ZERO) continue;
+      } else if (tax !== ZERO) split = { exempt: ZERO, taxable: base, tax };
+      // a local bill is in the book from the bill itself
+      else if (imported && !billHasVat.has(billId) && !hasSplit.has(billId) && !exemptDone.has(billId)) {
         exemptDone.add(billId);
         split = { exempt: toMicro(a.cif), taxable: ZERO, tax: ZERO };
         book.warnings.push(`${a.invoiceNo}: the cost assessment has no recoverable import VAT, so its CIF value is entered as exempt.`);
       } else continue;
-      if (!a.declarationNo) book.warnings.push(`${a.invoiceNo}: import without a customs declaration number.`);
-      book.rows.push(fill(emptyRow(a), columnsFor(capital, true, split)));
+      if (imported && !a.declarationNo) book.warnings.push(`${a.invoiceNo}: import without a customs declaration number.`);
+      book.rows.push(fill(emptyRow(a), columnsFor(capital, imported, split)));
     }
   }
   return book.result();

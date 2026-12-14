@@ -163,6 +163,76 @@ describe.skipIf(!DB_READY)("VAT registers", () => {
     });
   });
 
+  // Laptop (VAT, 100000 + duty 10000) and Book (No VAT, 50000 + duty 2500) on one declaration.
+  const importCase = async (tx: any, w: W, type: "IMPORT" | "LOCAL" = "IMPORT") => {
+    const billId = await bill(tx, w, {
+      ...(type === "IMPORT" ? { invoiceType: "IMPORT", importDetail: { customsDeclarationNo: "M-88", customsDeclarationDate: "2025-10-10" } } : {}),
+      terms: [], lines: [{ productId: w.productId, qty: 1, rate: 100000 }, { productId: w.productId, qty: 1, rate: 50000 }],
+    });
+    const lines = ((await tx.execute(sql`select id from "PurchaseBillLine" where "purchaseBillId" = ${billId} order by "lineNumber"`)) as any[]).map((l) => l.id as number);
+    const charge = (code: string, extra: Record<string, unknown>) => ins(tx, "PurchaseTerm", {
+      companyId: w.companyId, code, name: code, category: "COSTING", nature: "ADDITIVE", defaultCalcType: "AMOUNT", defaultValue: 0, calcBase: "ITEM_VALUE",
+      generalLedgerId: w.taxGL, defaultAgainstLedgerId: w.vendor, updatedAt: NOW, ...extra,
+    });
+    const duty = await charge("DUTY", {}), clearing = await charge("CLEAR", {});
+    const vat = await charge("IMPVAT", { defaultCalcType: "PERCENT", defaultValue: 13, vatTreatment: "IMPORT_INPUT_VAT", affectsStockValue: false });
+    const dutyTerm = { termId: duty, allocationBasis: "VALUE", inputAmount: 12500, allocationMode: "MANUAL", manualAmounts: [{ purchaseBillLineId: lines[0], amount: 10000 }, { purchaseBillLineId: lines[1], amount: 2500 }] };
+    const clearingTerm = { termId: clearing, allocationBasis: "VALUE", inputAmount: 3000, inVatBase: false };
+    const apply = async (terms: any[], exemptLineIds: number[]) => {
+      const a = await P.createImportAssessment({ companyId: w.companyId, branchId: w.branchId, importBillId: billId, assessmentDate: "2025-10-15", terms, exemptLineIds }, ACTOR, { tx });
+      const done = await P.applyImportAssessment((a as any).id, w.companyId, ACTOR, { tx });
+      return { id: (a as any).id as number, warnings: (done as any).warnings as string[] };
+    };
+    return { billId, lines, vat, dutyTerm, clearingTerm, apply };
+  };
+  const registerRows = async (tx: any, w: W) => (await report(tx, w)).books.purchase.rows.map((x: any) => [x.total, x.exempt, x.importValue, x.importTax, x.taxable, x.tax]);
+
+  it("splits an import into No VAT value and taxable value with only the ticked charges in the VAT base", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      const done = await c.apply([c.dutyTerm, c.clearingTerm, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      expect(done.warnings.join(" ")).not.toMatch(/import VAT entered/);
+      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
+    });
+  });
+
+  it("takes the VAT typed from the customs paper, quietly when it is off by rounding and with a warning otherwise", async () => {
+    for (const [typed, warns] of [["14300.01", false], ["14301.00", false], ["14305.00", true]] as const) {
+      await run(async (tx, w) => {
+        const c = await importCase(tx, w);
+        const done = await c.apply([c.dutyTerm, { termId: c.vat, allocationBasis: "VALUE", isOverridden: true, overrideAmount: typed }], [c.lines[1]]);
+        expect(done.warnings.some((x) => /import VAT entered/.test(x))).toBe(warns);
+        expect((await registerRows(tx, w))[0].slice(2, 4)).toEqual(["110000.00", typed]);
+      });
+    }
+  });
+
+  it("does not count the goods twice when a later assessment adds a charge", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      await c.apply([c.dutyTerm, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      await c.apply([{ ...c.dutyTerm, inputAmount: 1000, allocationMode: "MANUAL", manualAmounts: [{ purchaseBillLineId: c.lines[0], amount: 1000 }] }, { termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"], ["1130.00", "0.00", "1000.00", "130.00", "0.00", "0.00"]]);
+    });
+  });
+
+  it("includes the duty of an earlier assessment when the VAT comes in a later one", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w);
+      await c.apply([c.dutyTerm], []);
+      await c.apply([{ termId: c.vat, allocationBasis: "VALUE" }], [c.lines[1]]);
+      expect(await registerRows(tx, w)).toEqual([["176800.00", "52500.00", "110000.00", "14300.00", "0.00", "0.00"]]);
+    });
+  });
+
+  it("keeps a local cost assessment out of the import columns", async () => {
+    await run(async (tx, w) => {
+      const c = await importCase(tx, w, "LOCAL");
+      await c.apply([c.dutyTerm], []);
+      expect(await registerRows(tx, w)).toEqual([["150000.00", "150000.00", "0.00", "0.00", "0.00", "0.00"]]);
+    });
+  });
+
   it("enters an export in the export columns", async () => {
     await run(async (tx, w) => {
       await stockIn(tx, w, 10);

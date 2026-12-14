@@ -6,6 +6,7 @@ import {
   roundTo,
   sum,
   toMicro,
+  percentOf,
   type EngineLine,
   type EngineTerm,
   type Micro,
@@ -44,7 +45,36 @@ export interface ImportAssessmentTermInput {
    * the engine reports in manualDifference by how much they miss the charge, and the caller decides whether that is acceptable.
    */
   manualAmounts?: Map<number, Micro>;
+  /** Import VAT: this term is the VAT itself (worked out on the VAT base, not by the term's own calc base). */
+  vatTerm?: boolean;
+  /** Import VAT: customs charged VAT on this charge, so it is part of the VAT base. */
+  inVatBase?: boolean;
 }
+
+/** Given only for an import goods bill: which goods customs did not charge VAT on, and what an earlier assessment already declared. */
+export interface ImportVatInput {
+  /** Line keys that are exempt ("No VAT"). */
+  exemptKeys: Set<number>;
+  /** True when an earlier applied assessment already declared the goods, so only this assessment's own charges are new. */
+  goodsCounted: boolean;
+  /** Ticked charges of earlier assessments that declared no VAT split, per line. */
+  priorCharges?: Map<number, Micro>;
+}
+
+export interface ImportVatResult {
+  taxableValue: Micro;
+  exemptValue: Micro;
+  /** VAT as the terms' rate gives it on the taxable value. */
+  expectedTax: Micro;
+  /** VAT actually entered (the customs paper wins). */
+  enteredTax: Micro;
+  hasVatTerm: boolean;
+  goodsCounted: boolean;
+}
+
+/** Customs rounds item by item, so the entered VAT may differ from ours by a little without anything being wrong. */
+export const IMPORT_VAT_TOLERANCE: Micro = toMicro("1");
+const DEFAULT_VAT_RATE: Micro = toMicro("13");
 
 export interface ImportCostLineResult {
   lineNumber: number;
@@ -72,6 +102,7 @@ export interface ImportCostingResult {
   /** Charge amount minus the sum of its manual product-wise amounts; only set for charges split by hand. Zero means it ties. */
   manualDifference: Map<number, Micro>;
   termResults: ReturnType<typeof priceTerms>["results"];
+  vat: ImportVatResult | null;
 }
 
 const money = (value: string | number) => roundTo(toMicro(value), 2);
@@ -88,6 +119,7 @@ export function calculateImportCosting(
   lines: ImportCostLineInput[],
   sources: ImportCostSourceInput[],
   assessmentTerms: ImportAssessmentTermInput[],
+  vat?: ImportVatInput,
 ): ImportCostingResult {
   if (lines.length === 0) throw new Error("An import costing needs at least one goods line.");
   const lineKeys = new Set<number>();
@@ -143,7 +175,42 @@ export function calculateImportCosting(
     termKeys.add(row.term.key);
     if (row.term.lineKey !== null && row.term.lineKey !== undefined) throw new Error("Import assessment charges must be document-level terms.");
   }
-  const priced = priceTerms(cifLines, assessmentTerms.map((row) => row.term));
+  const isVat = (row: ImportAssessmentTermInput) => !!vat && !!row.vatTerm;
+  const priced = priceTerms(cifLines, assessmentTerms.filter((row) => !isVat(row)).map((row) => row.term));
+  // One charge's signed amount per line: what the user typed for a charge split by hand, else the automatic split.
+  const partsOf = (row: ImportAssessmentTermInput, amount: Micro) => {
+    const sign = row.term.nature === "ADDITIVE" ? 1n : -1n;
+    const parts = row.manualAmounts ? lines.map((line) => roundTo(row.manualAmounts!.get(line.key) ?? ZERO, 2)) : split(amount, weightsFor(lines, row.allocationBasis));
+    return parts.map((part) => part * sign);
+  };
+
+  // Import VAT: base = taxable goods' customs value + their share of the charges customs charged VAT on. The VAT terms are priced on that.
+  let vatResult: ImportVatResult | null = null;
+  let vatNet = ZERO;
+  if (vat) {
+    for (const key of vat.exemptKeys) if (!lineKeys.has(key)) throw new Error("A No VAT mark points to a line that is not on this bill.");
+    const valueByLine = new Map(lines.map((line) => [line.key, (vat.goodsCounted ? ZERO : customValueByLine.get(line.key)!) + (vat.priorCharges?.get(line.key) ?? ZERO)]));
+    for (const row of assessmentTerms) {
+      if (isVat(row) || !row.inVatBase) continue;
+      const parts = partsOf(row, priced.results.get(row.term.key)!.finalAmount);
+      lines.forEach((line, i) => valueByLine.set(line.key, valueByLine.get(line.key)! + parts[i]));
+    }
+    let taxableValue = ZERO, exemptValue = ZERO, expectedTax = ZERO, enteredTax = ZERO, hasVatTerm = false;
+    for (const [key, value] of valueByLine) if (vat.exemptKeys.has(key)) exemptValue += value; else taxableValue += value;
+    for (const row of assessmentTerms.filter(isVat)) {
+      const term = row.term;
+      const calculated = term.calcType === "PERCENT" ? percentOf(taxableValue, term.rate ?? ZERO) : roundTo(term.inputAmount ?? ZERO, 2);
+      const finalAmount = term.isOverridden ? roundTo(term.overrideAmount ?? ZERO, 2) : calculated;
+      if (finalAmount < ZERO) throw new Error(`Term ${term.termId} override cannot be negative.`);
+      const signed = term.nature === "ADDITIVE" ? finalAmount : -finalAmount;
+      priced.results.set(term.key, { key: term.key, baseAmount: taxableValue, calculatedAmount: calculated, finalAmount, signed, nature: term.nature });
+      expectedTax += percentOf(taxableValue, term.calcType === "PERCENT" ? term.rate ?? ZERO : DEFAULT_VAT_RATE) * (term.nature === "ADDITIVE" ? 1n : -1n);
+      enteredTax += signed;
+      vatNet += signed;
+      if (finalAmount !== ZERO) hasVatTerm = true;
+    }
+    vatResult = { taxableValue, exemptValue, expectedTax, enteredTax, hasVatTerm, goodsCounted: vat.goodsCounted };
+  }
   const capitalizedAssessmentsByLine = new Map(lines.map((line) => [line.key, ZERO]));
   const termAllocations = new Map<number, Map<number, Micro>>();
   const manualDifference = new Map<number, Micro>();
@@ -204,7 +271,7 @@ export function calculateImportCosting(
     cifValue,
     invoicedCapitalizedCosts,
     existingPurchaseTermCosts,
-    assessedNet: priced.termNet,
+    assessedNet: priced.termNet + vatNet,
     capitalizedAssessments,
     totalLandedValue: sum([...lineResults.values()].map((line) => line.landedValue)),
     lines: lineResults,
@@ -212,6 +279,7 @@ export function calculateImportCosting(
     termAllocations,
     manualDifference,
     termResults: priced.results,
+    vat: vatResult,
   };
 }
 
