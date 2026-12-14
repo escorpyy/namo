@@ -161,6 +161,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   };
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
   const [splitOpen, setSplitOpen] = useState(false);
+  const [focusedChargeRow, setFocusedChargeRow] = useState<number | null>(null);
   const [chargeRowHeight, setChargeRowHeight] = useState(38);
   const [chargeWidths, setChargeWidths] = useState<Record<string, number>>({ row: 30, term: 120, calc: 84, amount: 108, split: 100, own: 118, against: 120, sign: 42, stock: 72, calculated: 78, vat: 66, remove: 34 });
   const chargeResize = useRef<{ kind: "column" | "row"; key?: string; start: number; value: number } | null>(null);
@@ -293,10 +294,12 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   };
   const addCharge = () => {
     if (!form || !editing || busy) return;
-    const index = form.terms.length;
+    const selected = focusedChargeRow ?? chargeRows.rowSel;
+    const insertAt = selected == null ? form.terms.length : Math.min(form.terms.length, selected + 1);
     setWorkTab("charges");
-    applyLive({ ...form, terms: [...form.terms, blankTerm()] }, "terms");
-    focusLater(`[data-field="terms.${index}.termId"]`, 0);
+    applyLive({ ...form, terms: [...form.terms.slice(0, insertAt), blankTerm(), ...form.terms.slice(insertAt)] }, "terms");
+    setFocusedChargeRow(insertAt);
+    focusLater(`[data-field="terms.${insertAt}.termId"]`, 0);
   };
   const masterBasis = (id: string): Basis | null => { const b = (termById.get(id) as any)?.allocationBasis; return b === "QUANTITY" || b === "VALUE" ? b : null; };
   // Split mode: SAME gives every charge one split; DIFFERENT starts each charge from its term master and lets the user change it per charge.
@@ -328,9 +331,9 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     firstCell: (grid, r) => grid.querySelector<HTMLElement>(`[data-field="terms.${r}.termId"]:not(:disabled)`),
     cellOf: (el) => { const m = /^terms\.(\d+)\.(\w+)$/.exec(el.getAttribute("data-field") ?? ""); return m ? { row: Number(m[1]), col: m[2] } : null; },
     onRemove: (r) => setForm((f) => (f && f.terms.length > 1 ? { ...f, terms: f.terms.filter((_, n) => n !== r) } : f)),
-    // Enter / Shift+Enter walk the cells, ↑ ↓ move down a column, and Enter past the last cell adds a charge, like the bill's lines
+    // Enter / Shift+Enter walk the cells; adding a charge is deliberate via the Add button.
     cellSelector: '[data-field^="terms."]', fieldOf: (r, c) => `terms.${r}.${c}`, endOfRow: "continue",
-    onAddRow: addCharge, lastRowBlank: () => !form?.terms[form.terms.length - 1]?.termId, leave: (el, dir) => focusStep(el, dir),
+    leave: (el, dir) => focusStep(el, dir),
     onFillRow: (r) => setForm((f) => {
       const next = f && fillDownRows(f.terms, [r], CHARGE_FILL);
       return f && next ? { ...f, terms: next.map((t, n) => (n === r ? { ...t, allocationMode: "AUTO" as const, manual: {} } : t)) } : f;
@@ -693,7 +696,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                       <span className="text-[11.5px] text-slate-500">Product amounts are worked out automatically; check or change them on the Product-wise tab.</span>
                     </div>}
                     <div className="flex min-h-0 flex-1 flex-col">
-                <div data-grid="charges" {...chargeRows.gridProps} onKeyDown={chargeRows.handleKey} aria-label="Charges; Delete removes the selected row, Ctrl+D copies the row above"
+                <div data-grid="charges" {...chargeRows.gridProps}
+                  onFocusCapture={(e) => {
+                    const field = (e.target as HTMLElement).getAttribute("data-field") ?? "";
+                    const match = /^terms\.(\d+)\./.exec(field);
+                    if (match) setFocusedChargeRow(Number(match[1]));
+                  }}
+                  onKeyDown={chargeRows.handleKey} aria-label="Charges; Delete removes the selected row, Ctrl+D copies the row above"
                   className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600 [&_.fld]:h-7 [&_select]:h-7">
                   <table className="xl-table min-w-[700px] table-fixed text-[11.5px]">
                     <colgroup>
@@ -749,6 +758,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   <input data-field={`terms.${i}.amount`} aria-label={t.calcType === "PERCENT" ? `Rate for charge ${i + 1}` : `Amount for charge ${i + 1}`}
                                     className={`${fieldClass} text-right tabular-nums`} disabled={!editing || busy || !t.termId || fixed}
                                     value={displayValue} inputMode="decimal"
+                                    onFocus={(e) => e.currentTarget.select()}
                                     onChange={(e) => updateTerm(i, { isOverridden: true, overrideAmount: e.target.value })}
                                     placeholder={t.calcType === "PERCENT" ? "Percent" : "Amount"} />
                                 </div>
@@ -766,7 +776,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                               <td className="px-1 py-1">
                                 <MasterReferencePicker fieldName={`terms.${i}.againstLedgerId`} label={`Against ledger for charge ${i + 1}`} required value={t.againstLedgerId}
                                   options={againstOptions(m?.generalLedgerId)} onChange={(v) => updateTerm(i, { againstLedgerId: v, againstSubLedgerId: "" })} onCommit={chargeRows.afterCombo}
-                                  disabled={!editing || busy || !t.termId} scopeKey="vendor-ledgers" contextKey={`${p.companyId}:${p.branchId}`} createMaster={VENDOR_PARTY}
+                                  disabled={!editing || busy || !t.termId} scopeKey="vendor-ledgers" contextKey={`${p.companyId}:${p.branchId}`} createMaster={VENDOR_PARTY} showNoLedgerOption
                                   placeholder="Choose ledger…" hasError={!!errors.terms && !!t.termId && !t.againstLedgerId} />
                                 {subs.length > 0 && (
                                   <div className="mt-1">
@@ -792,7 +802,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   : <input type="checkbox" data-field={`terms.${i}.inVatBase`} className="mt-1.5 h-4 w-4 accent-cobalt-700" checked={t.inVatBase} disabled={!editing || busy}
                                       aria-label={`Customs charged VAT on charge ${i + 1}`} onChange={(e) => updateTerm(i, { inVatBase: e.target.checked })} />}
                               </td>}
-                              <td className="px-1 py-1 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
+                              <td className="px-1 py-1">
+                                <input data-field={`terms.${i}.calculated`} aria-label={`Calculated amount for charge ${i + 1}`} inputMode="decimal"
+                                  className={`${fieldClass} text-right font-medium tabular-nums`} disabled={!editing || busy || !t.termId || fixed}
+                                  value={result ? String(result.finalAmount ?? result.amount ?? "") : ""}
+                                  placeholder="—" onFocus={(e) => e.currentTarget.select()}
+                                  onChange={(e) => updateTerm(i, { isOverridden: true, overrideAmount: e.target.value })} />
+                              </td>
                               <td className="p-1 pt-2 text-right">
                                 <button type="button" className="btn h-7 w-7 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
                                   title="Remove charge (Delete when the row is selected)" aria-label={`Remove charge ${i + 1}`} onClick={() => applyLive({ ...form, terms: form.terms.filter((_, n) => n !== i) }, "terms")}>

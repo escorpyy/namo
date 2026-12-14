@@ -41,12 +41,15 @@ interface Props {
   required?: boolean;
   /** Advanced override. By default the field is clearable exactly when it is not `required`. */
   allowClear?: boolean;
+  /** Show a top "No ledger" suggestion; required fields keep it visible but reject it immediately. */
+  showNoLedgerOption?: boolean;
   /** Ctrl+M: create a record of this master without leaving the screen (its New form opens in a dialog), then select it here. */
   createMaster?: CreateMasterSpec;
 }
 
 // The empty choice offered on optional fields.
 const NONE: ReferenceOption = { value: "", label: "None", code: "—", name: "None (leave empty)" };
+const NO_LEDGER: ReferenceOption = { value: "", label: "No ledger", code: "—", name: "No ledger" };
 
 const RECENT_LIMIT = 8;
 const textOf = (value: unknown) => String(value ?? "").trim().toLocaleLowerCase();
@@ -69,7 +72,7 @@ const readHistory = (key: string): PickerHistory => {
   }
 };
 
-export function MasterReferencePicker({ fieldName, label, value, selectedSubtext, options, onChange, onCommit, onBlurField, placeholder, hasError, disabled, className = "", scopeKey, contextKey = "global", required = false, allowClear, createMaster }: Props) {
+export function MasterReferencePicker({ fieldName, label, value, selectedSubtext, options, onChange, onCommit, onBlurField, placeholder, hasError, disabled, className = "", scopeKey, contextKey = "global", required = false, allowClear, showNoLedgerOption = false, createMaster }: Props) {
   const clearable = allowClear ?? !required;
   const uid = useId().replace(/:/g, "");
   const dialogId = `master-picker-${uid}`;
@@ -126,8 +129,9 @@ export function MasterReferencePicker({ fieldName, label, value, selectedSubtext
   }, [options, value, query, findCode, findName, includeInactive, recents, usageCounts, view]);
 
   // Optional fields get an explicit "None" row on top of the unfiltered list.
-  const showNone = clearable && !query && !findCode && !findName && view === "all";
-  const rows = useMemo(() => (showNone ? [NONE, ...filtered] : filtered), [showNone, filtered]);
+  const showNone = clearable && !showNoLedgerOption && !query && !findCode && !findName && view === "all";
+  const showNoLedger = showNoLedgerOption && !query && !findCode && !findName && view === "all";
+  const rows = useMemo(() => (showNoLedger ? [NO_LEDGER, ...filtered] : showNone ? [NONE, ...filtered] : filtered), [showNoLedger, showNone, filtered]);
 
   // Give focus back to the field after choosing / closing the dialog.
   const refocusTrigger = (after?: (el: HTMLInputElement) => void) => {
