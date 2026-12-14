@@ -92,7 +92,7 @@ export const defaultCostingTerms = (l: PLookups, sameBasis: Basis = "VALUE"): As
   .sort((a: any, b: any) => Number(a.sequence ?? 0) - Number(b.sequence ?? 0) || Number(a.id) - Number(b.id))
   .map((m: any) => ({
     ...blankTerm(), termId: String(m.id), calcType: (m.defaultCalcType as AssessmentTerm["calcType"]) || "AMOUNT",
-    rate: m.defaultCalcType === "PERCENT" ? "0" : "", inputAmount: m.defaultCalcType === "AMOUNT" ? "0" : "",
+    rate: m.defaultCalcType === "PERCENT" ? String(m.defaultValue ?? "0") : "", inputAmount: m.defaultCalcType === "AMOUNT" ? String(m.defaultValue ?? "0") : "",
     allocationBasis: sameBasis, capitalizable: m.affectsStockValue !== false,
     againstLedgerId: m.defaultAgainstLedgerId ? String(m.defaultAgainstLedgerId) : "",
   }));
@@ -141,6 +141,28 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     void (kind === "err" ? dlg.error(text, { title }) : dlg.warning(text, { title }));
   };
   const [leftCollapsed, toggleLeft] = usePanelState("assessment-left-collapsed");
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [chargeRowHeight, setChargeRowHeight] = useState(38);
+  const [chargeWidths, setChargeWidths] = useState<Record<string, number>>({ row: 30, term: 120, calc: 84, amount: 108, split: 100, own: 118, against: 120, sign: 42, stock: 72, calculated: 78, remove: 34 });
+  const chargeResize = useRef<{ kind: "column" | "row"; key?: string; start: number; value: number } | null>(null);
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const r = chargeResize.current;
+      if (!r) return;
+      if (r.kind === "row") setChargeRowHeight(Math.max(30, Math.min(120, r.value + e.clientY - r.start)));
+      else if (r.key) setChargeWidths((cur) => ({ ...cur, [r.key!]: Math.max(34, Math.min(360, r.value + e.clientX - r.start)) }));
+    };
+    const up = () => { chargeResize.current = null; document.body.style.cursor = ""; };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+  }, []);
+  const startChargeColumnResize = (key: string, e: React.PointerEvent) => {
+    e.preventDefault(); e.stopPropagation(); chargeResize.current = { kind: "column", key, start: e.clientX, value: chargeWidths[key] ?? 80 }; document.body.style.cursor = "col-resize";
+  };
+  const startChargeRowResize = (e: React.PointerEvent) => {
+    e.preventDefault(); e.stopPropagation(); chargeResize.current = { kind: "row", start: e.clientY, value: chargeRowHeight }; document.body.style.cursor = "row-resize";
+  };
   // the same shell as the purchase bill: folding header, Vendor / Stock panel, vendor ledger peek (the goods bill field is the party field)
   const shell = useEntryShell({ storageKey: "assessment", docId: doc?.id, errors, partyField: "importBillId", firstLine: '[data-field="terms.0.termId"]', rightPanelWidth: 280 });
   // the Stock tab follows the product row the cursor is on in the Product-wise tab
@@ -269,8 +291,8 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
     updateTerm(i, {
       termId: id,
       calcType: (m?.defaultCalcType as AssessmentTerm["calcType"]) || "AMOUNT",
-      rate: m?.defaultCalcType === "PERCENT" ? "0" : "",
-      inputAmount: m?.defaultCalcType === "AMOUNT" ? "0" : "",
+      rate: m?.defaultCalcType === "PERCENT" ? String(m?.defaultValue ?? "0") : "",
+      inputAmount: m?.defaultCalcType === "AMOUNT" ? String(m?.defaultValue ?? "0") : "",
       capitalizable: m?.affectsStockValue !== false,
       allocationBasis: form?.splitMode === "SAME" ? form.sameBasis : masterBasis(id) ?? "VALUE",
       againstLedgerId: against ? String(against) : "",
@@ -623,22 +645,17 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     );
                   })}
                 </div>
-                <button type="button" data-nav="download-csv" className="btn mb-0.5 h-7 px-2 text-[11px]" disabled={!lineRows.length} onClick={downloadCsv} title="Download the landed cost of every product line as a spreadsheet file"><Download size={12} /> CSV</button>
+                <div className="flex items-center gap-1">
+                  <button type="button" data-nav="split-by" className={`btn mb-0.5 h-7 px-2 text-[11px] ${splitOpen ? "bg-cobalt-50 text-cobalt-800" : ""}`} onClick={() => setSplitOpen((v) => !v)} aria-expanded={splitOpen}><span aria-hidden>↕</span> Split by</button>
+                  <button type="button" data-nav="download-csv" className="btn mb-0.5 h-7 px-2 text-[11px]" disabled={!lineRows.length} onClick={downloadCsv} title="Download the landed cost of every product line as a spreadsheet file"><Download size={12} /> CSV</button>
+                  <button type="button" data-nav="add-charge" className="btn btn-primary mb-0.5 h-7 px-2 text-[11px]" disabled={!editing || busy} onClick={addCharge}><Plus size={12} /> Add</button>
+                </div>
               </div>
 
               <section id="apanel" role="tabpanel" aria-labelledby={`atab-${workTab}`} className="lg-card flex min-h-0 flex-1 flex-col">
                 {workTab === "charges" ? (
                   <>
-                    <header className="lg-card-head !min-h-[36px] !px-3 !py-1 justify-between">
-                      <div className="flex flex-wrap items-baseline gap-x-3">
-                        <h2 className="lg-card-title">Charges</h2>
-                        <p className="lg-card-hint">Dr own ledger / Cr against ledger · whether a charge enters stock value comes from its term master</p>
-                      </div>
-                      <button type="button" data-nav="add-charge" className="btn" disabled={!editing || busy} onClick={addCharge}>
-                        <Plus size={13} /> Add charge <span className="kbd">F6</span>
-                      </button>
-                    </header>
-                    <div role="group" aria-label="How charges are split over products" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 text-[11.5px]">
+                    {splitOpen && <div role="group" aria-label="How charges are split over products" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-slate-100 px-3 py-1.5 text-[11.5px]">
                       <span className="font-semibold text-slate-600">Split over products</span>
                       <label className="inline-flex items-center gap-1.5">
                         <input type="radio" name={`split-mode-${p.tabId}`} data-field="splitMode.same" checked={form.splitMode === "SAME"} disabled={!editing || busy} onChange={() => setSplitMode("SAME")} /> Same for all charges
@@ -653,22 +670,29 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                         <input type="radio" name={`split-mode-${p.tabId}`} data-field="splitMode.different" checked={form.splitMode === "DIFFERENT"} disabled={!editing || busy} onChange={() => setSplitMode("DIFFERENT")} /> Different for each charge
                       </label>
                       <span className="text-[11.5px] text-slate-500">Product amounts are worked out automatically; check or change them on the Product-wise tab.</span>
-                    </div>
+                    </div>}
                     <div className="flex min-h-0 flex-1 flex-col">
                 <div data-grid="charges" {...chargeRows.gridProps} onKeyDown={chargeRows.handleKey} aria-label="Charges; Delete removes the selected row, Ctrl+D copies the row above"
                   className="lg-scroll lg-grid min-h-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600">
                   <table className="xl-table min-w-[700px] table-fixed text-[11.5px]">
+                    <colgroup>
+                      <col style={{ width: chargeWidths.row }} /><col style={{ width: chargeWidths.term }} /><col style={{ width: chargeWidths.calc }} /><col style={{ width: chargeWidths.amount }} />
+                      {form.splitMode === "DIFFERENT" && <col style={{ width: chargeWidths.split }} />}
+                      <col style={{ width: chargeWidths.own }} /><col style={{ width: chargeWidths.against }} /><col style={{ width: chargeWidths.sign }} /><col style={{ width: chargeWidths.stock }} /><col style={{ width: chargeWidths.calculated }} /><col style={{ width: chargeWidths.remove }} />
+                    </colgroup>
                     <thead className="lg-th">
                       <tr>
-                        <th className="xl-rowhead w-[30px] px-0 py-1.5">#</th>
-                        <th className="w-[120px] px-1.5 py-1.5 text-left">Charge term</th>
-                        <th className="w-[84px] px-1.5 py-1.5 text-left">Calculation</th>
-                        <th className="w-[92px] px-1.5 py-1.5 text-right">Rate / amount</th>
-                        {form.splitMode === "DIFFERENT" && <th className="w-[100px] px-1.5 py-1.5 text-left">Split by</th>}
-                        <th className="w-[120px] px-1.5 py-1.5 text-left">Against ledger</th>
-                        <th className="w-[72px] px-1.5 py-1.5 text-center" title="Taken from the purchase term master">Stock value</th>
-                        <th className="w-[78px] px-1.5 py-1.5 text-right">Calculated</th>
-                        <th className="w-[34px] p-1" aria-label="Remove" />
+                        <th className="xl-rowhead relative px-0 py-1.5">#<span role="separator" aria-label="Resize row number column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("row", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-left">Charge term<span role="separator" aria-label="Resize charge term column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("term", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-left">Calculation<span role="separator" aria-label="Resize calculation column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calc", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-right">Rate / amount<span role="separator" aria-label="Resize rate or amount column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("amount", e)} /></th>
+                        {form.splitMode === "DIFFERENT" && <th className="relative px-1.5 py-1.5 text-left">Split by<span role="separator" aria-label="Resize split by column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("split", e)} /></th>}
+                        <th className="relative px-1.5 py-1.5 text-left">Own ledger<span role="separator" aria-label="Resize own ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("own", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-left">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-center">Sign<span role="separator" aria-label="Resize sign column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("sign", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-center" title="Taken from the purchase term master">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>
+                        <th className="relative px-1.5 py-1.5 text-right">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
+                        <th className="relative p-1" aria-label="Remove"><span role="separator" aria-label="Resize remove column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("remove", e)} /></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -678,9 +702,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                         const result = preview?.termResults?.find?.((x: any) => x.termId === Number(t.termId) || x.termId === t.termId)
                           ?? preview?.terms?.find?.((x: any) => x.termId === Number(t.termId));
                         const subs = (lookups?.subLedgers ?? []).filter((x) => String(x.generalLedgerId) === t.againstLedgerId);
+                        const baseValue = t.calcType === "PERCENT" ? t.rate : t.inputAmount;
+                        const displayValue = t.isOverridden ? t.overrideAmount : baseValue;
+                        const nature = result?.nature ?? m?.nature;
+                        const ownLedger = m ? ((lookups?.vendors ?? []).find((l) => String(l.id) === String(m.generalLedgerId))?.name ?? "—") : "—";
                         return (
                           <Fragment key={t.key}>
-                            <tr data-row={i} data-selected={chargeRows.rowSel === i} className="align-top transition-colors hover:bg-cobalt-50/40">
+                            <tr data-row={i} data-selected={chargeRows.rowSel === i} style={{ height: chargeRowHeight }} className="align-top transition-colors hover:bg-cobalt-50/40">
                               <td className="xl-rowhead p-0"><button type="button" className="h-full min-h-[32px] w-full tabular-nums" {...chargeRows.rowHeadProps(i)}>{i + 1}</button></td>
                               <td className="px-1.5 py-1.5">
                                 <MasterReferencePicker fieldName={`terms.${i}.termId`} label={`Charge ${i + 1}`} required value={t.termId} options={termOptions}
@@ -699,18 +727,13 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                 <div className="flex gap-1.5">
                                   <input data-field={`terms.${i}.amount`} aria-label={t.calcType === "PERCENT" ? `Rate for charge ${i + 1}` : `Amount for charge ${i + 1}`}
                                     className={`${fieldClass} text-right tabular-nums`} disabled={!editing || busy || !t.termId || fixed}
-                                    value={t.calcType === "PERCENT" ? t.rate : t.inputAmount} inputMode="decimal"
-                                    onChange={(e) => updateTerm(i, t.calcType === "PERCENT" ? { rate: e.target.value } : { inputAmount: e.target.value })}
+                                    value={displayValue} inputMode="decimal"
+                                    onChange={(e) => updateTerm(i, { isOverridden: true, overrideAmount: e.target.value })}
                                     placeholder={t.calcType === "PERCENT" ? "Percent" : "Amount"} />
-                                  {t.isOverridden && (
-                                    <input data-field={`terms.${i}.override`} aria-label={`Override amount for charge ${i + 1}`} className={`${fieldClass} text-right tabular-nums`} disabled={!editing || busy}
-                                      value={t.overrideAmount} inputMode="decimal" onChange={(e) => updateTerm(i, { overrideAmount: e.target.value })} placeholder="Final override" />
-                                  )}
                                 </div>
-                                <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                                  <input data-field={`terms.${i}.isOverridden`} type="checkbox" disabled={!editing || busy || !t.termId || fixed} checked={t.isOverridden} onChange={(e) => updateTerm(i, { isOverridden: e.target.checked })} />
-                                  <span>Override calculated amount</span>
-                                </label>
+                                <div className="mt-1 truncate text-[10.5px] text-slate-500" title={`Master default: ${m?.defaultValue ?? "—"}${t.calcType === "PERCENT" ? "%" : ""}`}>
+                                  {t.isOverridden ? <span className="font-medium text-amber-700">Override</span> : `Default ${m?.defaultValue ?? "—"}${t.calcType === "PERCENT" ? "%" : ""}`}
+                                </div>
                               </td>
                               {form.splitMode === "DIFFERENT" && (
                                 <td className="px-1.5 py-1.5">
@@ -721,6 +744,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   </select>
                                 </td>
                               )}
+                              <td className="relative px-1.5 py-1.5 text-left text-[11px] text-slate-600"><span className="block truncate" title={ownLedger}>{ownLedger}</span></td>
                               <td className="px-1.5 py-1.5">
                                 <MasterReferencePicker fieldName={`terms.${i}.againstLedgerId`} label={`Against ledger for charge ${i + 1}`} required value={t.againstLedgerId}
                                   options={againstOptions(m?.generalLedgerId)} onChange={(v) => updateTerm(i, { againstLedgerId: v, againstSubLedgerId: "" })} onCommit={chargeRows.afterCombo}
@@ -735,7 +759,9 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                       required={!!(lookups.vendors ?? []).find((l) => String(l.id) === t.againstLedgerId)?.requiresSubLedger} />
                                   </div>
                                 )}
-                                <div className="mt-1 truncate text-[11px] text-slate-500" title={`Own ledger: ${m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}`}>Own ledger: {m ? ((lookups?.vendors ?? []).find((l) => l.id === m.generalLedgerId)?.name ?? "—") : "—"}</div>
+                              </td>
+                              <td className="px-1.5 py-1.5 text-center">
+                                <span className={`font-semibold ${nature === "DEDUCTIVE" ? "text-rose-700" : "text-emerald-700"}`} aria-label={nature === "DEDUCTIVE" ? "Negative" : "Positive"}>{nature === "DEDUCTIVE" ? "−" : "+"}</span>
                               </td>
                               <td className="px-1.5 py-1.5 text-center">
                                 <span title="Set in the purchase term master (affects stock value)" className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${!t.termId ? "text-slate-300" : t.capitalizable ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
@@ -748,6 +774,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   title="Remove charge (Delete when the row is selected)" aria-label={`Remove charge ${i + 1}`} onClick={() => applyLive({ ...form, terms: form.terms.filter((_, n) => n !== i) }, "terms")}>
                                   <Trash2 size={13} />
                                 </button>
+                                <span role="separator" aria-label={`Resize row ${i + 1} height`} className="absolute bottom-0 right-0 h-2 w-8 cursor-row-resize" onPointerDown={startChargeRowResize} />
                               </td>
                             </tr>
                           </Fragment>
@@ -776,7 +803,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
         </div>}
         below={<div className="shrink-0 px-3 pb-2">
           <label className="block lg-label [&>textarea]:mt-1">Remarks
-            <NarrationInput multiline companyId={p.companyId} id="assessment-remarks" data-assessment-field data-field="remarks" className="fld min-h-[48px] w-full resize-y py-1.5" rows={2} maxLength={1024}
+            <NarrationInput multiline companyId={p.companyId} id="assessment-remarks" data-assessment-field data-field="remarks" className="fld min-h-[34px] w-full resize-y py-1" rows={1} maxLength={1024}
               disabled={!editing || busy} value={form.remarks} onText={(v) => applyLive({ ...form, remarks: v }, "header")} placeholder="Add a note for this assessment" />
           </label>
         </div>}
