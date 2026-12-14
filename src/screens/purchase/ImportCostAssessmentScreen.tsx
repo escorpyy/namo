@@ -501,6 +501,7 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
   const resultFor = (t: AssessmentTerm) => preview?.termResults?.find?.((x: any) => x.termId === Number(t.termId) || x.termId === t.termId)
     ?? preview?.terms?.find?.((x: any) => x.termId === Number(t.termId));
   const activeTerms = form?.terms.filter((t) => t.termId) ?? [];
+  const showStockColumn = activeTerms.some((t) => !t.capitalizable);
   const previewOk = !!preview && !previewError;
   const chargeLabel = (t: AssessmentTerm, i: number) => { const m: any = termById.get(t.termId); return m ? String(m.name || m.code) : `Charge ${i + 1}`; };
   const checks = useMemo(() => readiness({
@@ -678,20 +679,20 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                     <colgroup>
                       <col style={{ width: chargeWidths.row }} /><col style={{ width: chargeWidths.term }} /><col style={{ width: chargeWidths.calc }} /><col style={{ width: chargeWidths.amount }} />
                       {form.splitMode === "DIFFERENT" && <col style={{ width: chargeWidths.split }} />}
-                      <col style={{ width: chargeWidths.own }} /><col style={{ width: chargeWidths.against }} /><col style={{ width: chargeWidths.sign }} /><col style={{ width: chargeWidths.stock }} /><col style={{ width: chargeWidths.calculated }} /><col style={{ width: chargeWidths.remove }} />
+                      <col style={{ width: chargeWidths.own }} /><col style={{ width: chargeWidths.against }} /><col style={{ width: chargeWidths.sign }} />{showStockColumn && <col style={{ width: chargeWidths.stock }} />}<col style={{ width: chargeWidths.calculated }} /><col style={{ width: chargeWidths.remove }} />
                     </colgroup>
                     <thead className="lg-th">
                       <tr>
-                        <th className="xl-rowhead relative px-0 py-1.5">#<span role="separator" aria-label="Resize row number column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("row", e)} /></th>
-                        <th className="relative px-1 py-1 text-left">Charge term<span role="separator" aria-label="Resize charge term column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("term", e)} /></th>
-                        <th className="relative px-1 py-1 text-left">Calculation<span role="separator" aria-label="Resize calculation column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calc", e)} /></th>
-                        <th className="relative px-1 py-1 text-right">Rate / amount<span role="separator" aria-label="Resize rate or amount column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("amount", e)} /></th>
-                        {form.splitMode === "DIFFERENT" && <th className="relative px-1 py-1 text-left">Split by<span role="separator" aria-label="Resize split by column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("split", e)} /></th>}
-                        <th className="relative px-1 py-1 text-left">Own ledger<span role="separator" aria-label="Resize own ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("own", e)} /></th>
-                        <th className="relative px-1 py-1 text-left">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
+                        <th className="xl-rowhead relative px-0 py-1 text-center">#<span role="separator" aria-label="Resize row number column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("row", e)} /></th>
+                        <th className="relative px-1 py-1 text-center">Charge term<span role="separator" aria-label="Resize charge term column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("term", e)} /></th>
+                        <th className="relative px-1 py-1 text-center">Calculation<span role="separator" aria-label="Resize calculation column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calc", e)} /></th>
+                        <th className="relative px-1 py-1 text-center">Rate / amount<span role="separator" aria-label="Resize rate or amount column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("amount", e)} /></th>
+                        {form.splitMode === "DIFFERENT" && <th className="relative px-1 py-1 text-center">Split by<span role="separator" aria-label="Resize split by column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("split", e)} /></th>}
+                        <th className="relative px-1 py-1 text-center">Own ledger<span role="separator" aria-label="Resize own ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("own", e)} /></th>
+                        <th className="relative px-1 py-1 text-center">Against ledger<span role="separator" aria-label="Resize against ledger column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("against", e)} /></th>
                         <th className="relative px-1 py-1 text-center">Sign<span role="separator" aria-label="Resize sign column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("sign", e)} /></th>
-                        <th className="relative px-1 py-1 text-center" title="Taken from the purchase term master">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>
-                        <th className="relative px-1 py-1 text-right">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
+                        {showStockColumn && <th className="relative px-1 py-1 text-center" title="Affects costing when enabled on the term">Stock value<span role="separator" aria-label="Resize stock value column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("stock", e)} /></th>}
+                        <th className="relative px-1 py-1 text-center">Calculated<span role="separator" aria-label="Resize calculated column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("calculated", e)} /></th>
                         <th className="relative p-1" aria-label="Remove"><span role="separator" aria-label="Resize remove column" className="absolute inset-y-0 right-0 w-2 cursor-col-resize" onPointerDown={(e) => startChargeColumnResize("remove", e)} /></th>
                       </tr>
                     </thead>
@@ -721,7 +722,6 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                   <option value="PERCENT">Percent</option>
                                   <option value="AMOUNT">Fixed amount</option>
                                 </select>
-                                <div className="mt-1 truncate text-[11px] text-slate-500" title={`${m?.nature ?? "Charge"} · ${m?.calcBase ?? "base value / running total"}`}>{m?.nature ?? "Charge"} · {m?.calcBase ?? "CIF / running total"}</div>
                               </td>
                               <td className="px-1 py-1">
                                 <div className="flex gap-1.5">
@@ -730,9 +730,6 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                                     value={displayValue} inputMode="decimal"
                                     onChange={(e) => updateTerm(i, { isOverridden: true, overrideAmount: e.target.value })}
                                     placeholder={t.calcType === "PERCENT" ? "Percent" : "Amount"} />
-                                </div>
-                                <div className="mt-1 truncate text-[10.5px] text-slate-500" title={`Master default: ${m?.defaultValue ?? "—"}${t.calcType === "PERCENT" ? "%" : ""}`}>
-                                  {t.isOverridden ? <span className="font-medium text-amber-700">Override</span> : `Default ${m?.defaultValue ?? "—"}${t.calcType === "PERCENT" ? "%" : ""}`}
                                 </div>
                               </td>
                               {form.splitMode === "DIFFERENT" && (
@@ -763,11 +760,11 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
                               <td className="px-1 py-1 text-center">
                                 <span className={`font-semibold ${nature === "DEDUCTIVE" ? "text-rose-700" : "text-emerald-700"}`} aria-label={nature === "DEDUCTIVE" ? "Negative" : "Positive"}>{nature === "DEDUCTIVE" ? "−" : "+"}</span>
                               </td>
-                              <td className="px-1 py-1 text-center">
-                                <span title="Set in the purchase term master (affects stock value)" className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${!t.termId ? "text-slate-300" : t.capitalizable ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
+                              {showStockColumn && <td className="px-1 py-1 text-center">
+                                <span title="Affects costing when enabled on the term" className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${!t.termId ? "text-slate-300" : t.capitalizable ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>
                                   {!t.termId ? "—" : t.capitalizable ? "Stock" : "Not stock"}
                                 </span>
-                              </td>
+                              </td>}
                               <td className="px-1 py-1 text-right font-medium tabular-nums">{result ? safeMoney(result.finalAmount ?? result.amount) : "—"}</td>
                               <td className="p-1 pt-2 text-right">
                                 <button type="button" className="btn h-7 w-7 justify-center px-0 text-slate-500 hover:text-rose-700" disabled={!editing || busy || form.terms.length === 1}
