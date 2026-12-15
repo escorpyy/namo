@@ -136,6 +136,21 @@ describe.skipIf(!DB_READY)("Cost assessment: local and import, against ledgers, 
     expect(landed.map((l) => Number(l.rate))).toEqual([134, 268]);
   });
 
+  it("a linked service bill's discount is part of the cost, and its purchase ledger shows one net row", async () => {
+    const discount = await ins("PurchaseTerm", { companyId: W.co, code: c("DISC"), name: "Trade discount", nature: "DEDUCTIVE", sequence: 40, defaultCalcType: "AMOUNT", defaultValue: "50", distributeToLines: true, allocationBasis: "VALUE", generalLedgerId: W.purchase, updatedAt: NOW });
+    const goods = await createBill({ invoiceType: "LOCAL", purchaseType: "GOODS_PURCHASE_OTHERS", lines: goodsLines() });
+    expect((await action(goods.id, "post")).status).toBe(200);
+    const service = await createBill({ invoiceType: "LOCAL", purchaseType: "SERVICE_PURCHASE_OTHERS", vendorGLId: W.ram, importCostForBillId: goods.id, importCostTreatment: "LANDED_ONLY", lines: [{ productId: W.service, qty: 1, rate: 500 }], terms: [{ termId: discount }, { termId: W.vat }] });
+    expect((await action(service.id, "post")).status).toBe(200);
+    expect((await landedOf(goods.id)).map((l) => Number(l.amount))).toEqual([3270, 2180]); // 5,000 + (500 - 50), VAT left out, split 60/40
+
+    const report = await call("GET", `/api/ledger-report?companyId=${W.co}&branchId=${W.br}&fiscalYear=2082%2F83&from=2025-10-15&to=2025-10-15&ledgerIds=${W.purchase}`);
+    const mine = report.body.rows.filter((r: any) => r.sourceNumber === service.invoiceNumber && r.sourceScreen === "purchase-bills");
+    expect(mine.map((r: any) => [Number(r.debit), Number(r.credit), r.parts.length])).toEqual([[450, 0, 2]]);
+    const total = report.body.rows.reduce((a: number, r: any) => a + Number(r.debit) - Number(r.credit), 0);
+    expect(Number(report.body.summary[0].debit) - Number(report.body.summary[0].credit)).toBe(total);
+  });
+
   it("IMPORT example: freight (CIF) + clearing agent (landed only), duty and import VAT assessed -> landed 7,050; VAT posts but is not stock value", async () => {
     const goods = await createBill({ invoiceType: "IMPORT", purchaseType: "GOODS_PURCHASE_OTHERS", importDetail: { customsDeclarationNo: "CUS-EX" }, lines: goodsLines() });
     expect((await action(goods.id, "post")).status).toBe(200);

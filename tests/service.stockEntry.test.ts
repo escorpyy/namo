@@ -461,6 +461,12 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
       await fails(svc.saveStockEntry(made(w, iss2.id, { costs: [{ generalLedgerId: w.glId, purchaseBillId: await bill({ isPosted: false }) }] }), ACTOR, { tx }), 409, /not posted yet/);
       await svc.confirmStockEntry(fg.id, ACTOR, { tx });
       expect((await svc.getStockEntry(fg.id, w.companyId, { tx })).lines[0].unitCost).toBe("80.000000");
+      // a bill posted under the "terms are cost" rule: a 20 discount on its line comes off the factory cost
+      const discounted = await bill({ isPosted: false, costIncludesTerms: true }); // the line goes in while it is still a draft
+      await ins(tx, "PurchaseBillLine", { purchaseBillId: discounted, lineNumber: 1, productId: w.serviceId, qty: 1, unitId: w.unitId, rate: 300, basicAmount: 300, allocatedTermAmount: -20, landedAmount: 280, landedRate: 280 });
+      const jv = await ins(tx, "JournalVoucher", { companyId: w.companyId, branchId: w.branchId, voucherNumber: `JV${Math.random().toString(36).slice(2, 8)}`, voucherDate: DATE, fiscalYear: "2082/83", isPosted: true, updatedAt: NOW });
+      await tx.execute(sql`update "PurchaseBill" set "isPosted" = true, "journalVoucherId" = ${jv} where id = ${discounted}`);
+      expect((await svc.listCostBills(w.companyId, w.branchId, null, { tx })).find((b) => b.id === discounted)?.amount).toBe("280.00");
       // reversing the receipt gives the bill back
       await svc.reverseStockEntry(fg.id, ACTOR, { reason: "wrong" }, { tx });
       expect((await svc.listCostBills(w.companyId, w.branchId, null, { tx })).map((b) => b.id)).toContain(wages);

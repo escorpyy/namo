@@ -213,8 +213,8 @@ function termMaster(kind: "purchase" | "sales"): MasterDef {
   ];
   if (purchase) {
     fields.push(
-      { name: "distributeToLines", label: "Distribute to lines (landed cost)", type: "checkbox", default: false, showIf: { field: "isProductwise", in: ["false"] }, hideIf: { field: "category", in: ["ROUNDED"] } },
-      { name: "allocationBasis", label: "Allocation Basis", type: "select", options: ALLOC_BASIS, showIf: { field: "distributeToLines", in: ["true"] }, requiredIf: { field: "distributeToLines", in: ["true"] } },
+      { name: "distributeToLines", label: "Part of cost (landed cost)", type: "checkbox", default: true, hideIf: { field: "category", in: ["ROUNDED"] } },
+      { name: "allocationBasis", label: "Allocation Basis", type: "select", options: ALLOC_BASIS, default: "VALUE", showIf: { field: "distributeToLines", in: ["true"] }, requiredIf: { field: "distributeToLines", in: ["true"] } },
     );
   }
   // Every term, purchase or sales, must have its own ledger (e.g. Import Duty under Direct Expenses, Trade Discount under Discount Allowed):

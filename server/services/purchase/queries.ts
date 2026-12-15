@@ -1,4 +1,5 @@
 import { returnedQtyByLine, standingReturnsOf } from "./purchaseReturn";
+import { serviceCost } from "./importCostBasis";
 import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../../db";
@@ -271,7 +272,7 @@ export function getPurchaseBill(id: number, companyId: number) {
       tx.select({ id: B.id, invoiceNumber: B.invoiceNumber, isPosted: B.isPosted, totalAmount: B.totalAmount, reversalOfId: B.reversalOfId, reversed: reversedSql(B.id) }).from(B).where(eq(B.mainBillId, id)).orderBy(asc(B.id)),
       tx.select({
         id: B.id, invoiceNumber: B.invoiceNumber, invoiceDate: B.invoiceDate, vendorName: S.generalLedger.name,
-        vendorInvoiceNo: B.vendorInvoiceNo, basicAmount: B.basicAmount, importCostAllocationBasis: B.importCostAllocationBasis,
+        vendorInvoiceNo: B.vendorInvoiceNo, basicAmount: serviceCost, importCostAllocationBasis: B.importCostAllocationBasis,
         importCostTreatment: B.importCostTreatment,
         isPosted: B.isPosted, reversalOfId: B.reversalOfId, reversed: reversedSql(B.id),
       }).from(B).innerJoin(S.generalLedger, eq(S.generalLedger.id, B.vendorGLId)).where(eq(B.importCostForBillId, id)).orderBy(asc(B.invoiceDate), asc(B.id)),

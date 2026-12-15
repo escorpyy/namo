@@ -141,6 +141,9 @@ export const purchaseBill = pgTable(
     }),
     importCostAllocationBasis: billingAllocationBasisEnum().notNull().default("VALUE"),
     importCostTreatment: varchar({ length: 20 }).notNull().default("CIF"),
+    // Set when the bill is posted: a linked service bill then costs its basic amount PLUS its "part of cost" terms.
+    // Bills posted before this rule keep basic amount only, so their landed cost does not move.
+    costIncludesTerms: boolean().notNull().default(false),
     reversalOfId: integer().references((): AnyPgColumn => purchaseBill.id, {
       onDelete: "set null",
     }),

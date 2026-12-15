@@ -128,7 +128,7 @@ export const purchaseTerm = pgTable(
     ),
     check(
       "PurchaseTerm_distribute_check",
-      sql`NOT ${t.distributeToLines} OR (NOT ${t.isProductwise} AND ${t.allocationBasis} IS NOT NULL)`,
+      sql`NOT ${t.distributeToLines} OR ${t.isProductwise} OR ${t.allocationBasis} IS NOT NULL`,
     ),
   ],
 );

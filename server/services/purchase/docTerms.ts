@@ -140,6 +140,12 @@ export async function recalcTerms(tx: Tx, docType: DocType, docId: number): Prom
 
   // Allocations: wipe and rebuild for every term of this document.
   if (rows.length) await tx.delete(S.purchaseDocumentTermAllocation).where(inArray(S.purchaseDocumentTermAllocation.documentTermId, rows.map((r) => r.id)));
+  // A line term that is part of cost belongs wholly to its own line.
+  for (const r of rows) {
+    if (!r.distributeToLines || r.documentLineId === null) continue;
+    const amount = out.results.get(r.id)!.finalAmount;
+    if (amount !== ZERO) await tx.insert(S.purchaseDocumentTermAllocation).values({ documentTermId: r.id, documentLineId: r.documentLineId, allocatedAmount: fmt(amount) });
+  }
   const dist = rows.filter((r) => r.distributeToLines && r.documentLineId === null);
   if (dist.length) {
     // An additional bill's charges go onto the lines of the MAIN bill; everything else onto the document's own lines.

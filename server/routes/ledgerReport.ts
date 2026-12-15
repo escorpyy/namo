@@ -8,6 +8,10 @@ import { stockAutoRows, stockAutoSql } from "../services/stockLedgerAuto";
 
 export const ledgerReportRouter = Router();
 const GROUP_FIELDS = ["accountGroup", "accountSubGroup", "generalLedger", "subLedger", "agent", "invoiceAgent", "area", "subArea", "month", "source", "postingStatus", "postedBy"];
+// A bill's voucher (purchase bill, sales invoice, return note) shows as ONE net row per ledger; other vouchers keep their own lines.
+const billVoucher = sql`(EXISTS (SELECT 1 FROM "PurchaseBill" b WHERE b."journalVoucherId" = v.id)
+  OR EXISTS (SELECT 1 FROM "SalesInvoice" s2 WHERE s2."journalVoucherId" = v.id)
+  OR EXISTS (SELECT 1 FROM "ReturnNote" r2 WHERE r2."journalVoucherId" = v.id OR r2."reversalVoucherId" = v.id))`;
 const idsFilter = (ids: number[], column: SQL) => ids.length ? sql`AND ${column} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})` : sql``;
 function selectedIds(raw: string | undefined): number[] {
   if (!raw) return [];
@@ -96,11 +100,14 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
     ), tx AS (
       SELECT sa.gl, sa.d, sa.dr, sa.cr FROM ${autoSql} JOIN chosen c ON c.id = sa.gl
       UNION ALL
-      SELECT l."generalLedgerId" AS gl, v."voucherDate" AS d, l."debit" AS dr, l."credit" AS cr
+      SELECT l."generalLedgerId" AS gl, v."voucherDate" AS d,
+        GREATEST(SUM(l."debit" - l."credit"), 0) AS dr, GREATEST(SUM(l."credit" - l."debit"), 0) AS cr
       FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id = l."journalVoucherId"
       JOIN chosen c ON c.id = l."generalLedgerId"
       WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear} AND v."isPosted" = true ${subOnLine}
         AND (v."voucherDate" < ${start}::date OR v."voucherDate" BETWEEN ${start}::date AND ${end}::date)
+      GROUP BY v.id, v."voucherDate", l."generalLedgerId", l."subLedgerId",
+        CASE WHEN ${billVoucher} THEN 0 ELSE l.id END
       UNION ALL
       SELECT l."generalLedgerId", v."voucherDate", l."debit", l."credit"
       FROM "CashBankVoucherLine" l JOIN "CashBankVoucher" v ON v.id = l."cashBankVoucherId"
@@ -172,7 +179,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
 
   // Agent is the same party/ledger-master assignment in Summary and Lines; invoice-header agents have their own Lines-only dimension.
   const cte = sql`
-    WITH raw AS (
+    WITH lines AS (
       SELECT l.id AS "lineId", v.id AS "voucherId", l."generalLedgerId", l."subLedgerId", v."voucherDate" AS d,
         v."voucherNumber", 'JOURNAL'::text AS kind, 'Journal voucher'::text AS "voucherLabel", v."isPosted" AS posted,
         v."postedAt", v."postedBy", u.name AS "postedByName", COALESCE(ia.remarks, v.remarks) AS remarks, l.narration, ia."referenceNo" AS reference,
@@ -250,6 +257,21 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
       LEFT JOIN "Agent" a ON a.id = COALESCE(ledgerParty."agentId", g."agentId")
       LEFT JOIN "SubArea" sa2 ON sa2.id = COALESCE(pt."subAreaId", g."subAreaId") LEFT JOIN "Area" ar ON ar.id = sa2."areaId"` : sql``}
       WHERE g."companyId" = ${companyId} AND sa.d BETWEEN ${start}::date AND ${end}::date ${idsFilter(ledgerIds, sql`g.id`)}
+    ), keyed AS (
+      SELECT x.*, CASE WHEN x.kind = 'JOURNAL' AND x."sourceScreen" IN ('purchase-bills', 'sales-invoices', 'purchase-returns', 'sales-returns')
+        THEN x."voucherId" || ':' || x."generalLedgerId" || ':' || COALESCE(x."subLedgerId", 0) ELSE x.kind || ':' || x."lineId" END AS k
+      FROM lines x
+    ), wound AS (
+      SELECT x.*,
+        SUM(COALESCE(x.debit, '0')::numeric - COALESCE(x.credit, '0')::numeric) OVER (PARTITION BY x.k) AS net,
+        ROW_NUMBER() OVER (PARTITION BY x.k ORDER BY x."lineId") AS rn,
+        STRING_AGG(x.narration, '; ') OVER w AS "allNarration",
+        JSONB_AGG(JSONB_BUILD_OBJECT('narration', x.narration, 'debit', x.debit, 'credit', x.credit)) OVER w AS parts
+      FROM keyed x WINDOW w AS (PARTITION BY x.k ORDER BY x."lineId" ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+    ), raw AS (
+      SELECT m."lineId", m."voucherId", m."generalLedgerId", m."subLedgerId", m."d", m."voucherNumber", m."kind", m."voucherLabel", m."posted", m."postedAt", m."postedBy", m."postedByName", m."remarks", m."reference", m."reversalOfId", m."hasReversal", m."ledgerCode", m."ledgerName", m."accountSubGroupId", m."accountSubGroupCode", m."accountSubGroupName", m."accountGroupId", m."accountGroupCode", m."accountGroupName", m."agentId", m."agentCode", m."agentName", m."subAreaId", m."subAreaCode", m."subAreaName", m."areaId", m."areaCode", m."areaName", m."invoiceAgentId", m."invoiceAgentCode", m."invoiceAgentName", m."subLedgerCode", m."subLedgerName", m."sourceNumber", m."sourceLabel", m."products", m."productIds", m."sourceScreen", m."sourceId", m."allNarration" AS narration, m.parts,
+        GREATEST(m.net, 0)::numeric(18,2)::text AS debit, GREATEST(-m.net, 0)::numeric(18,2)::text AS credit
+      FROM wound m WHERE m.rn = 1
     ), opening AS (
       SELECT c.id AS gl, COALESCE(o.net,0) + COALESCE(p.net,0) AS amount
       FROM (SELECT g.id FROM "GeneralLedger" g WHERE g."companyId" = ${companyId} ${idsFilter(ledgerIds, sql`g.id`)}) c

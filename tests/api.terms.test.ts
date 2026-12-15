@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_READY, seededContext, startApi, uniq, type Res } from "./helpers";
 
@@ -136,10 +137,19 @@ describe.skipIf(!DB_READY)("Purchase / Sales Term masters (API)", () => {
     expect(r.status).toBe(409);
   });
 
-  it("landed-cost distribution: needs a basis, and is header-level only", async () => {
-    expect((await post(P, { ...purchase, code: `E${tag}`, name: "x", sequence: 710, distributeToLines: true })).status).toBe(400);
-    expect((await post(P, { ...purchase, code: `F${tag}`, name: "x", sequence: 711, isProductwise: true, distributeToLines: true, allocationBasis: "VALUE" })).status).toBe(400);
-    expect((await post(P, { ...purchase, code: `G${tag}`, name: "Clearing", sequence: 712, distributeToLines: true, allocationBasis: "QUANTITY" })).status).toBe(201);
+  it("part of cost: on by default for purchase terms (header and line), never for claimable VAT", async () => {
+    const make = async (code: string, extra: Record<string, unknown>) => {
+      const { distributeToLines: _d, allocationBasis: _a, ...plain } = purchase; // left out, so the default applies
+      const r = await post(P, { ...plain, code: `${code}${tag}`, name: "x", ...extra });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const { db } = await import("../server/db");
+      return (await db.execute(sql`select "distributeToLines" as part, "allocationBasis" as basis from "PurchaseTerm" where code = ${`${code}${tag}`.toUpperCase()}`) as any[])[0];
+    };
+    expect(await make("PCE", { sequence: 710 })).toMatchObject({ part: true, basis: "VALUE" });
+    expect(await make("PCF", { sequence: 711, isProductwise: true })).toMatchObject({ part: true });
+    expect(await make("PCG", { sequence: 712, distributeToLines: true, allocationBasis: "QUANTITY" })).toMatchObject({ part: true, basis: "QUANTITY" });
+    expect(await make("PCV", { sequence: 713, vatTreatment: "INPUT_VAT", distributeToLines: true })).toMatchObject({ part: false });
+    expect(await make("PCW", { sequence: 714, distributeToLines: false })).toMatchObject({ part: false });
   });
 
   it("rejects negative default values and General Ledgers that are not in the company", async () => {

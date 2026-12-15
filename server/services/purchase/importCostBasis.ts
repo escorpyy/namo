@@ -24,9 +24,13 @@ export interface ImportBasisSource {
   treatment: "CIF" | "LANDED_ONLY";
 }
 
+// What a linked service bill costs: its basic amount, plus its own "part of cost" terms (additions less deductions) under the new rule.
+export const serviceCost = sql<string>`(${S.purchaseBill.basicAmount} + case when ${S.purchaseBill.costIncludesTerms} then
+  (select coalesce(sum(l."allocatedTermAmount"), 0) from "PurchaseBillLine" l where l."purchaseBillId" = "PurchaseBill".id) else 0 end)::text`;
+
 /**
  * Load the posted, unreversed service purchase invoices linked to an import goods bill and allocate
- * their tax-exclusive basic amounts to the goods lines. This affects CIF/landed valuation only;
+ * their cost (basic amount plus "part of cost" terms, without claimable VAT) to the goods lines. This affects CIF/landed valuation only;
  * each linked service bill keeps its own ordinary periodic-inventory journal posting.
  */
 export async function importCostBasis(tx: Tx, goodsBillId: number) {
@@ -45,7 +49,7 @@ export async function importCostBasis(tx: Tx, goodsBillId: number) {
     id: S.purchaseBill.id,
     invoiceNumber: S.purchaseBill.invoiceNumber,
     vendorInvoiceNo: S.purchaseBill.vendorInvoiceNo,
-    basicAmount: S.purchaseBill.basicAmount,
+    basicAmount: serviceCost,
     allocationBasis: S.purchaseBill.importCostAllocationBasis,
     treatment: S.purchaseBill.importCostTreatment,
   }).from(S.purchaseBill).where(and(

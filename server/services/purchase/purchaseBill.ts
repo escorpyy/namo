@@ -568,7 +568,7 @@ export function postPurchaseBill(id: number, actor: Actor, opts: Opts & QtyOpts 
     if (dr !== cr) throw new HttpError(500, `Journal does not balance (Dr ${fmt(dr, 2)} / Cr ${fmt(cr, 2)}). Nothing was posted.`);
 
     const jvId = await writeVoucher(tx, { companyId: bill.companyId, branchId: bill.branchId, voucherNumber: voucherNumberFor(bill), voucherDate: bill.invoiceDate, fiscalYear: bill.fiscalYear, remarks: `Purchase bill ${bill.invoiceNumber}`, reversalOfId: null }, jv, actor);
-    await tx.update(S.purchaseBill).set({ isPosted: true, postedAt: new Date(), postedBy: actor.userId, journalVoucherId: jvId, updatedAt: new Date() }).where(eq(S.purchaseBill.id, id));
+    await tx.update(S.purchaseBill).set({ isPosted: true, costIncludesTerms: true, postedAt: new Date(), postedBy: actor.userId, journalVoucherId: jvId, updatedAt: new Date() }).where(eq(S.purchaseBill.id, id));
 
     // A bill is also the receipt for lines no challan received (a challan-linked line came into stock when the challan was confirmed).
     if (!isAdditional && !bill.importCostForBillId) await recordMovements(tx, { companyId: bill.companyId, branchId: bill.branchId, date: bill.invoiceDate, source: "PURCHASE_BILL", sourceId: id, direction: "IN" }, dbLines.filter((l) => !l.challanLineId));

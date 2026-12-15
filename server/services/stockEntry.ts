@@ -9,6 +9,7 @@ import { stockValuation } from "./stockValuation";
 import { assertStockCovers, recordMovements } from "./stockLedger";
 import { entryControlsOf, ruleOutcome } from "./entryControl";
 import { guardPeriod, type LockOverride } from "./periodLock";
+import { serviceCost } from "./purchase/importCostBasis";
 
 // STOCK ENTRY: Transfer (location to location), Adjustment (quantity corrected up or down with a reason), Issue (goods handed out to someone), Consumption (goods used up),
 // Issue Return (goods back from an issue) and Finished Goods Receipt (made goods received out of an issue, costed from the materials plus the factory costs). See schema/stockEntry.ts.
@@ -135,12 +136,12 @@ async function costBuild(tx: Tx, issueId: number, receiptId: number | null, line
 }
 
 // Service bills (wages, power, repairs...) tagged to a receipt as factory costs. Each must be a posted, not reversed, plain service purchase bill of this branch,
-// not tagged to an import goods bill, and not already used by another receipt that stands. Its cost is the bill's amount without VAT.
+// not tagged to an import goods bill, and not already used by another receipt that stands. Its cost is the same as a linked service cost: basic amount plus its "part of cost" terms, without claimable VAT.
 async function billCosts(tx: Tx, companyId: number, branchId: number, billIds: number[], receiptId: number | null) {
   const out = new Map<number, { amount: string; invoiceNumber: string }>();
   if (!billIds.length) return out;
   const B = S.purchaseBill;
-  const rows = await tx.select({ id: B.id, branchId: B.branchId, invoiceNumber: B.invoiceNumber, type: B.purchaseType, posted: B.isPosted, amount: B.basicAmount, reversalOfId: B.reversalOfId, mainBillId: B.mainBillId, returnOfBillId: B.returnOfBillId, importFor: B.importCostForBillId,
+  const rows = await tx.select({ id: B.id, branchId: B.branchId, invoiceNumber: B.invoiceNumber, type: B.purchaseType, posted: B.isPosted, amount: serviceCost, reversalOfId: B.reversalOfId, mainBillId: B.mainBillId, returnOfBillId: B.returnOfBillId, importFor: B.importCostForBillId,
     reversed: sql<boolean>`exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${B.id} and r."isPosted")` })
     .from(B).where(and(eq(B.companyId, companyId), inArray(B.id, billIds)));
   for (const id of billIds) {
@@ -509,11 +510,11 @@ export function listCostLedgers(companyId: number, opts: Opts = {}) {
 export function listCostBills(companyId: number, branchId: number, exceptReceiptId: number | null, opts: Opts = {}) {
   return inTx(opts.tx, async (tx) => {
     const B = S.purchaseBill;
-    const rows = await tx.select({ id: B.id, invoiceNumber: B.invoiceNumber, vendorInvoiceNo: B.vendorInvoiceNo, invoiceDate: B.invoiceDate, amount: B.basicAmount, vendor: S.generalLedger.name,
+    const rows = await tx.select({ id: B.id, invoiceNumber: B.invoiceNumber, vendorInvoiceNo: B.vendorInvoiceNo, invoiceDate: B.invoiceDate, amount: serviceCost, vendor: S.generalLedger.name,
       ledgerId: sql<number | null>`(select coalesce(sd."purchaseGLId", nd."purchaseGLId") from "PurchaseBillLine" l left join "ServiceDetail" sd on sd."productId" = l."productId" left join "NonStockDetail" nd on nd."productId" = l."productId" where l."purchaseBillId" = ${B.id} order by l."lineNumber" limit 1)` })
       .from(B).innerJoin(S.generalLedger, eq(S.generalLedger.id, B.vendorGLId))
       .where(and(eq(B.companyId, companyId), eq(B.branchId, branchId), eq(B.isPosted, true), eq(B.purchaseType, "SERVICE_PURCHASE_OTHERS"),
-        sql`${B.reversalOfId} is null and ${B.mainBillId} is null and ${B.returnOfBillId} is null and ${B.importCostForBillId} is null and ${B.basicAmount} > 0`,
+        sql`${B.reversalOfId} is null and ${B.mainBillId} is null and ${B.returnOfBillId} is null and ${B.importCostForBillId} is null and ${serviceCost}::numeric > 0`,
         sql`not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${B.id} and r."isPosted")`,
         sql`not exists (select 1 from "StockEntryCost" c join "StockEntry" e on e.id = c."stockEntryId" where c."purchaseBillId" = ${B.id} and e."reversedAt" is null ${exceptReceiptId ? sql`and e.id <> ${exceptReceiptId}` : sql``})`))
       .orderBy(desc(B.invoiceDate), desc(B.id)).limit(200);

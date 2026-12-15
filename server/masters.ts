@@ -33,6 +33,15 @@ const fillRoundedTerm = (raw: Record<string, any>) => ({
   ...(raw.category === "ROUNDED" ? { ...ROUNDED_FIXED, roundingMethod: raw.roundingMethod || "NEAREST" } : {}),
 });
 
+// Every purchase term is part of the goods' cost unless it is unticked. Claimable VAT comes back, so it never is.
+const fillPurchaseTerm = (raw: Record<string, any>) => {
+  const t: Record<string, any> = fillRoundedTerm(raw);
+  if (t.category === "ROUNDED") return t;
+  if (t.vatTreatment === "INPUT_VAT" || t.vatTreatment === "IMPORT_INPUT_VAT") return { ...t, distributeToLines: false, allocationBasis: null };
+  const partOfCost = t.distributeToLines ?? true;
+  return { ...t, distributeToLines: partOfCost, allocationBasis: partOfCost ? t.allocationBasis || "VALUE" : t.allocationBasis };
+};
+
 async function checkRoundedTerm(table: typeof S.purchaseTerm | typeof S.salesTerm, data: Record<string, any>, companyId: number, id?: number | null) {
   // Only a Rounded term has a rounding method; every other term stores the default.
   if (data.category !== "ROUNDED") { data.roundingMethod = "NEAREST"; return; }
@@ -218,7 +227,7 @@ const CFG: Record<string, ServerCfg> = {
 
   "purchase-terms": {
     table: S.purchaseTerm,
-    beforeParse: fillRoundedTerm,
+    beforeParse: fillPurchaseTerm,
     orderBy: (t) => asc(t.sequence),
     counts: {
       defaultCount: { table: S.purchaseTermDefault, column: "termId" },
@@ -247,8 +256,7 @@ const CFG: Record<string, ServerCfg> = {
       } else if (data.baseTermId != null) {
         throw new HttpError(400, "Base Term is only used when Calc Base is SINGLE TERM.", "baseTermId");
       }
-      if (data.distributeToLines) {
-        if (data.isProductwise) throw new HttpError(400, "Landed-cost distribution is only for header terms (not productwise).", "distributeToLines");
+      if (data.distributeToLines && !data.isProductwise) {
         if (!data.allocationBasis) throw new HttpError(400, "Allocation Basis is required when distributing to lines.", "allocationBasis");
       }
     },
