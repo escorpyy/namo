@@ -227,13 +227,13 @@ export function pickableTerms<T extends { category: string; isProductwise: boole
   return terms.filter((t) => (!f.category || t.category === f.category) && (!f.excludeCategory || t.category !== f.excludeCategory) && (f.productwiseOnly === undefined || t.isProductwise === f.productwiseOnly));
 }
 
-const zeroTermRow = (m: Term, lineNumber?: number): TermRow => blankTerm({
-  termId: String(m.id), calcType: m.defaultCalcType, rate: m.defaultCalcType === "PERCENT" ? "0" : "", inputAmount: m.defaultCalcType === "AMOUNT" ? "0" : "",
+const defaultTermRow = (m: Term, lineNumber?: number): TermRow => blankTerm({
+  termId: String(m.id), calcType: m.defaultCalcType, rate: m.defaultCalcType === "PERCENT" ? trimDec(m.defaultValue) : "", inputAmount: m.defaultCalcType === "AMOUNT" ? trimDec(m.defaultValue) : "",
   lineNumber: m.isProductwise ? String(lineNumber ?? 1) : "",
 });
 
 // The rows the terms dialog opens with: every active term of its kind (line-wise for a line, document-wise for the header) in the master's
-// sequence order. A term already on the document keeps its values; every other term starts at zero, so the user only types the ones that apply.
+// sequence order. A term already on the document keeps its values; every other term starts at its master default, so the user only changes the ones that need a different value.
 // An inactive term is never shown, even when the document already carries it (see isHiddenTerm: the document keeps it untouched). A saved COSTING
 // term, which the picker never offers, stays visible at the end instead of vanishing.
 export function dialogTermRows(masters: Term[], existing: TermRow[], scope: { productwise: boolean; lineNumber?: number }): TermRow[] {
@@ -243,7 +243,7 @@ export function dialogTermRows(masters: Term[], existing: TermRow[], scope: { pr
   const used = new Set<string>();
   const rows = offered.map((m) => {
     const found = existing.find((t) => t.termId === String(m.id) && !used.has(t.key));
-    if (!found) return zeroTermRow(m, scope.lineNumber);
+    if (!found) return defaultTermRow(m, scope.lineNumber);
     used.add(found.key);
     return found;
   });

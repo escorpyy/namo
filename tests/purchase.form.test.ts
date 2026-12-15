@@ -86,7 +86,7 @@ describe("addDaysIso", () => {
   });
 });
 
-// The terms dialog opens with every term of its kind in sequence order, all at zero; only what the user fills in is kept on Apply.
+// The terms dialog opens with every term of its kind in sequence order, at each master's default; only terms that remain zero are dropped on Apply.
 describe("terms dialog rows", () => {
   const term = (over: Partial<Term> & { id: number; code: string }): Term => ({
     name: over.code, category: "GENERAL", nature: "ADDITIVE", isProductwise: false, isMandatory: false, sequence: 10, defaultCalcType: "PERCENT", defaultValue: "13",
@@ -102,13 +102,13 @@ describe("terms dialog rows", () => {
   ];
   const byId = new Map(masters.map((m) => [String(m.id), m]));
 
-  it("lists the line-wise terms by sequence (ties by code), skipping inactive and COSTING ones, every value at zero", () => {
+  it("lists the line-wise terms by sequence (ties by code), skipping inactive and COSTING ones, at their master defaults", () => {
     const rows = dialogTermRows(masters, [], { productwise: true, lineNumber: 3 });
     expect(rows.map((r) => r.termId)).toEqual(["2", "6", "3"]);
     expect(rows.every((r) => r.lineNumber === "3")).toBe(true);
-    expect(rows.map(isZeroTerm)).toEqual([true, true, true]);
-    expect(rows[0]).toMatchObject({ calcType: "PERCENT", rate: "0", inputAmount: "" });
-    expect(rows[2]).toMatchObject({ calcType: "AMOUNT", rate: "", inputAmount: "0" });
+    expect(rows.map(isZeroTerm)).toEqual([false, false, false]);
+    expect(rows[0]).toMatchObject({ calcType: "PERCENT", rate: "13", inputAmount: "" });
+    expect(rows[2]).toMatchObject({ calcType: "AMOUNT", rate: "", inputAmount: "100" });
   });
   it("lists the document-wise terms for the header, with no line number", () => {
     const rows = dialogTermRows(masters, [], { productwise: false });
@@ -139,9 +139,9 @@ describe("terms dialog rows", () => {
     expect(isZeroTerm(blankTerm({ termId: "3", calcType: "AMOUNT", inputAmount: "10", isOverridden: true, overrideAmount: "0" }))).toBe(true);
     expect(isZeroTerm(blankTerm({ termId: "3", calcType: "AMOUNT", inputAmount: "0", isOverridden: true, overrideAmount: "7" }))).toBe(false);
   });
-  it("Apply drops zero rows and blanks, keeps filled rows, and keeps a mandatory term at 0", () => {
+  it("Apply keeps master-default rows, drops blanks, and keeps a mandatory term at 0", () => {
     const rows = dialogTermRows(masters, [], { productwise: true, lineNumber: 1 }).map((r) => (r.termId === "3" ? { ...r, inputAmount: "250" } : r));
-    expect(dialogTermsToApply([...rows, blankTerm()], byId).map((r) => r.termId)).toEqual(["3"]);
+    expect(dialogTermsToApply([...rows, blankTerm()], byId).map((r) => r.termId)).toEqual(["2", "6", "3"]);
     const header = dialogTermRows(masters, [], { productwise: false });
     const kept = dialogTermsToApply(header.map((r) => ({ ...r, rate: "" })), byId);
     expect(kept).toHaveLength(1);
