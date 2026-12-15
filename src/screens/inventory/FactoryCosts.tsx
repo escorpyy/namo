@@ -72,8 +72,8 @@ export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, 
           <div className="flex justify-between"><dt className="text-slate-500" title="Issue materials less any goods already returned">Materials (net of returns)</dt><dd className="tabular-nums">{materials === null ? "—" : money(materials)}</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Factory costs</dt><dd className="tabular-nums">{money(factory)}</dd></div>
           <div className="flex justify-between border-t border-slate-200 pt-0.5 font-semibold"><dt>Total cost</dt><dd className="tabular-nums">{materials === null ? "—" : money(total)}</dd></div>
-          <div className="flex justify-between"><dt className="text-slate-500">Quantity received</dt><dd className="tabular-nums">{qty}</dd></div>
-          <div className="flex justify-between font-semibold text-ink"><dt title={confirmed ? "Final unit cost on the confirmed receipt" : "Indicative unit cost from current inputs; finalised when the receipt is confirmed"}>Cost per unit <span className="font-normal text-slate-500">({confirmed ? "confirmed" : "estimate"})</span></dt><dd className="tabular-nums">{per === null || !Number.isFinite(per) ? "—" : per.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</dd></div>
+          <div className="flex justify-between"><dt className="text-slate-500">Quantity received</dt><dd className="tabular-nums">{qty.toFixed(2)}</dd></div>
+          <div className="flex justify-between font-semibold text-ink"><dt title={confirmed ? "Final unit cost on the confirmed receipt" : "Indicative unit cost from current inputs; finalised when the receipt is confirmed"}>Cost per unit <span className="font-normal text-slate-500">({confirmed ? "confirmed" : "estimate"})</span></dt><dd className="tabular-nums">{per === null || !Number.isFinite(per) ? "—" : per.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd></div>
         </dl>
       </div>
     </section>

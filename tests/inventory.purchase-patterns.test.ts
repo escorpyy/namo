@@ -44,6 +44,6 @@ describe("inventory reuse of purchase entry patterns", () => {
     expect(draft).toContain("10.00");
     const confirmed = text(renderToStaticMarkup(createElement(FactoryCosts, { ...base, unitCost: 12.3456, confirmed: true })));
     expect(confirmed).toContain("(confirmed)");
-    expect(confirmed).toContain("12.3456");
+    expect(confirmed).toContain("12.35");
   });
 });

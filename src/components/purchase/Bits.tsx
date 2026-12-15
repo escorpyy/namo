@@ -9,13 +9,16 @@ import { ShortcutsOverlay } from "../ShortcutsOverlay";
 export const money = (s: unknown) => (s == null || s === "" ? "" : fmtPaise(toPaise(String(s))));
 export const num = (s: unknown) => (s == null || s === "" ? "" : String(s).includes(".") ? String(s).replace(/0+$/, "").replace(/\.$/, "") : String(s));
 
-/** Indian digit grouping (12,34,567.80) for a plain decimal string, without going through floating point. Anything that is not a plain number is returned unchanged. */
+/** Indian digit grouping with exactly two display decimals (12,34,567.80). Calculation and input precision stay unchanged. */
 export const groupIN = (s: string): string => {
-  const m = /^(-?)(\d+)(\.\d+)?$/.exec(String(s).trim());
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(s).trim());
   if (!m) return String(s);
-  const [, sign, int, frac = ""] = m;
-  const tail = int.slice(-3), head = int.slice(0, -3);
-  return sign + (head ? `${head.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${tail}` : tail) + frac;
+  const [, sign, int, rawFrac = ""] = m;
+  let minor = BigInt(int) * 100n + BigInt((rawFrac + "00").slice(0, 2));
+  if ((rawFrac[2] ?? "0") >= "5") minor += 1n;
+  const whole = (minor / 100n).toString();
+  const tail = whole.slice(-3), head = whole.slice(0, -3);
+  return `${sign}${head ? `${head.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${tail}` : tail}.${String(minor % 100n).padStart(2, "0")}`;
 };
 /** A date column that arrives as a full timestamp ("2026-03-15T00:00:00.000Z") shown as the date only. */
 export const dateOnly = (v: unknown) => String(v ?? "").slice(0, 10);

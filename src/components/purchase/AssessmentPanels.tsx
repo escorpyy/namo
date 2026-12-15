@@ -11,7 +11,7 @@ import { Row } from "./BillPanels";
 
 const money = (v: unknown) => { try { return formatImportCost(toMicro(String(v ?? "0")), 2); } catch { return "—"; } };
 const moneyN = (n: number) => money(n.toFixed(2));
-const pct = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(1)}%`);
+const pct = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`);
 
 const SEGMENT_TONE: Record<string, string> = { goods: "bg-slate-400", services: "bg-sky-500", earlier: "bg-violet-400", assessed: "bg-cobalt-700" };
 

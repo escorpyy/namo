@@ -56,7 +56,7 @@ export function ProductInfoPanel({ lookups, productId, info, calendar, currentRa
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       {(() => {
         const d = rateDeviation(currentRate, info.history?.[0]?.rate);
-        return d && <p role="status" className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Rate {trimDec(currentRate)} is <b>{Math.abs(d.pct).toFixed(0)}% {d.pct > 0 ? "higher" : "lower"}</b> than the last purchase rate {trimDec(d.last)}.</p>;
+        return d && <p role="status" className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">Rate {trimDec(currentRate)} is <b>{Math.abs(d.pct).toFixed(2)}% {d.pct > 0 ? "higher" : "lower"}</b> than the last purchase rate {trimDec(d.last)}.</p>;
       })()}
       {product.type !== "STOCK" ? <p className="text-slate-500">Not a stock item: no stock is kept.</p> : (
         <section aria-label="Stock on hand">

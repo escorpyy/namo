@@ -99,7 +99,7 @@ function ChallanDialog({ rows, current, calendar, onPick, onClose, onSkip }: { r
               <span className="hidden text-right tabular-nums text-slate-600 sm:block">{date(c.challanDate)}</span>
               <span className="truncate px-2 text-ink">{c.vendorName}{c.vendorChallanNo ? <span className="text-slate-500"> · {c.vendorChallanNo}</span> : null}</span>
               <span className="hidden truncate text-slate-600 lg:block">{c.orderNumber ?? "—"}</span>
-              <span className="text-right tabular-nums">{String(+Math.max(0, left(c)).toFixed(6))}</span>
+              <span className="text-right tabular-nums">{Math.max(0, left(c)).toFixed(2)}</span>
               <span className="hidden text-right tabular-nums sm:block">{money(String(c.totalAmount ?? "0"))}</span>
             </div>
           ))}
