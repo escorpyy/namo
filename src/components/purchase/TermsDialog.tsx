@@ -184,7 +184,8 @@ export function useTermsDialog(o: Opts) {
       }
       if (!live) return "";
       const lineTerms = [...terms.filter((term) => !inScope(term, dlg)), ...draft];
-      const productwise = lineTerms.filter((term) => !isBlankTerm(term) && masters.get(term.termId)?.isProductwise);
+      const productwise = lineTerms.filter((term) => !isBlankTerm(term) && masters.get(term.termId)?.isProductwise
+        && (dlg.scope !== "line" || Number(term.lineNumber) === dlg.lineNumber));
       if (live.status !== "ready") return productwise.length ? "" : live.basicAmount;
       try {
         let total = toMicro(live.basicAmount);
