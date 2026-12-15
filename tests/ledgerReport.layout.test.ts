@@ -77,7 +77,7 @@ describe("ledger report grouping", () => {
   it("builds the selected hierarchy in order and keeps rows under the right account group", () => {
     const rows = [line(1, 1, "1", "0", "1"), line(2, 2, "0", "1", "-1"), line(3, 1, "2", "0", "3")];
     const tree = buildLedgerGroupTree(rows, ["accountGroup", "accountSubGroup"], monthsOf(FY_START, FY_END, "BS"));
-    expect(tree.map((group) => group.label)).toEqual(["1 — Assets", "2 — Liabilities"]);
+    expect(tree.map((group) => group.label)).toEqual(["Assets", "Liabilities"]);
     expect(tree[0].children[0].rows.map((row) => row.lineId)).toEqual([1, 3]);
     expect(tree[1].children[0].rows.map((row) => row.lineId)).toEqual([2]);
   });
@@ -96,7 +96,7 @@ describe("ledger report grouping", () => {
   it("groups invoice agents separately from the shared Agent dimension", () => {
     const row = { ...line(1, 1, "1", "0", "1"), invoiceAgentId: 7, invoiceAgentCode: "AG7", invoiceAgentName: "Sales Agent" };
     const tree = buildLedgerGroupTree([row], ["invoiceAgent"], monthsOf(FY_START, FY_END, "BS"));
-    expect(tree[0].label).toBe("AG7 — Sales Agent");
+    expect(tree[0].label).toBe("Sales Agent");
   });
 
   it("uses fiscal-calendar month labels for transaction grouping", () => {
