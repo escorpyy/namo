@@ -405,7 +405,7 @@ export function HeaderTermsTable({ terms, masters, signedOf, total, readOnly, er
               return (
                 <tr key={t.key}>
                   <td className="xl-rowhead">{i + 1}</td>
-                  <td className="truncate text-left" title={m ? `${m.code} — ${m.name}` : undefined}>{m ? `${m.code} — ${m.name}` : t.termId}</td>
+                  <td className="truncate text-left" title={m ? `${m.name} (${m.code})` : undefined}>{m ? m.name : t.termId}</td>
                   <td className="text-right tabular-nums">{value || "—"}</td>
                   <td className="text-right tabular-nums">{t.isOverridden && t.overrideAmount ? money(t.overrideAmount) : "—"}</td>
                   <td className="text-right font-medium tabular-nums">{shown(signedOf(t))}</td>

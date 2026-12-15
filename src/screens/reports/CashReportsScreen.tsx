@@ -93,7 +93,7 @@ export default function CashReportsScreen(p: Props) {
       </div>
       {view === "book" && <button className="btn h-8" onClick={returnToSummary}><ArrowLeft size={14} /> Summary</button>}
       {view === "book" && <label className="text-xs text-slate-600">Account <select className="input h-8 ml-1" value={selectedId ?? ""} onChange={(e) => { const id = Number(e.target.value); if (id) { setSelectedId(id); setPage(1); void loadBook(id, 1); } }}>
-        {activeLedgers.map((l) => <option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}
+        {activeLedgers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select></label>}
       <div className="ml-auto flex flex-wrap items-end gap-2">
         <label className="text-xs text-slate-600">From <DateInput fieldName="cashReportFrom" value={from} onChange={setFrom} calendar={p.calendar} hasError={!!error} onBlurField={() => undefined} /></label>
@@ -104,7 +104,7 @@ export default function CashReportsScreen(p: Props) {
     </div>
     {error && <div className="mx-5 mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
     {negative.length > 0 && view === "summary" && <div className="mx-5 mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-      Negative closing balance on {negative.map((r) => `${r.code} — ${r.name}`).join(", ")}. Review the account book; a credit balance may mean cash overdrawn or an overdrawn bank account.
+      Negative closing balance on {negative.map((r) => r.name).join(", ")}. Review the account book; a credit balance may mean cash overdrawn or an overdrawn bank account.
     </div>}
     {negativeRows.length > 0 && view === "book" && <div className="mx-5 mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
       {negativeRows.length} displayed transaction{negativeRows.length === 1 ? " has" : "s have"} a negative running balance. Check the dates and posted cash entries.
@@ -175,7 +175,7 @@ function Metric({ label, value, tone = "text-slate-900" }: { label: string; valu
 }
 function SummaryRow({ row, onOpen }: { row: LedgerReportSummary; onOpen: () => void }) {
   return <tr className="border-t hover:bg-blue-50">
-    <td className="px-3 py-2"><button className="text-left font-medium text-blue-800 hover:underline" onClick={onOpen}>{row.code} — {row.name}</button></td>
+    <td className="px-3 py-2"><button className="text-left font-medium text-blue-800 hover:underline" onClick={onOpen}>{row.name}</button></td>
     <td className="px-3 py-2 text-right tabular-nums">{balanceOf(minor(row.opening))}</td>
     <td className="px-3 py-2 text-right tabular-nums text-emerald-700">{amount(row.debit)}</td>
     <td className="px-3 py-2 text-right tabular-nums text-rose-700">{amount(row.credit)}</td>

@@ -47,7 +47,7 @@ function TrialBalance({ result, rows }: { result: FinancialReportResult; rows: F
   const ledgerRows = (items: FinancialReportRow[], level: number) => items.slice().sort((a, b) => a.code.localeCompare(b.code)).map((r) => {
     serialNumber += 1;
     return <tr key={r.generalLedgerId} className="border-t hover:bg-blue-50">
-      <td className="px-2 py-1.5 text-slate-500">{serialNumber}</td><td className="px-3 py-1.5 font-medium text-slate-800" style={{ paddingLeft: 12 + level * 20 }}>{r.code} — {r.name}</td>
+      <td className="px-2 py-1.5 text-slate-500">{serialNumber}</td><td className="px-3 py-1.5 font-medium text-slate-800" style={{ paddingLeft: 12 + level * 20 }}>{r.name}</td>
       <TrialBalanceAmounts rows={[r]} />
     </tr>;
   });
@@ -61,10 +61,10 @@ function TrialBalance({ result, rows }: { result: FinancialReportResult; rows: F
         const subGroups = [...group.subGroups.values()].sort((a, b) => a.code.localeCompare(b.code));
         const allRows = [...group.rows, ...subGroups.flatMap((subGroup) => subGroup.rows)];
         return [
-          <tr key={`group-${group.id}`} className="border-t bg-slate-100 font-semibold text-slate-700"><td colSpan={2} className="px-3 py-2" style={{ paddingLeft: 28 }}>{group.code} — {group.name}</td><TrialBalanceAmounts rows={allRows} /></tr>,
+          <tr key={`group-${group.id}`} className="border-t bg-slate-100 font-semibold text-slate-700"><td colSpan={2} className="px-3 py-2" style={{ paddingLeft: 28 }}>{group.name}</td><TrialBalanceAmounts rows={allRows} /></tr>,
           ...ledgerRows(group.rows, 2),
           ...subGroups.flatMap((subGroup) => [
-            <tr key={`subgroup-${group.id}-${subGroup.id}`} className="border-t bg-slate-50 font-medium text-slate-700"><td colSpan={2} className="px-3 py-1.5" style={{ paddingLeft: 48 }}>{subGroup.code ? `${subGroup.code} — ` : ""}{subGroup.name}</td><TrialBalanceAmounts rows={subGroup.rows} /></tr>,
+            <tr key={`subgroup-${group.id}-${subGroup.id}`} className="border-t bg-slate-50 font-medium text-slate-700"><td colSpan={2} className="px-3 py-1.5" style={{ paddingLeft: 48 }}>{subGroup.name}</td><TrialBalanceAmounts rows={subGroup.rows} /></tr>,
             ...ledgerRows(subGroup.rows, 3),
           ]),
         ];

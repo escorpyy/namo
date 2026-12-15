@@ -227,7 +227,7 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
   const locSelect = (name: string, label: string, value: string, key: "locationId" | "toLocationId", none: string) => (
     <SelectInput name={name} label={label} value={value} disabled={ro} onChange={(v) => { s.patch({ [key]: v } as Partial<StockForm>); s.clearError("locationId", "toLocationId"); }}>
       <option value="">{none}</option>
-      {locs.map((l) => <option key={l.id} value={String(l.id)}>{l.code} · {l.name}</option>)}
+      {locs.map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}
     </SelectInput>
   );
   const issueNo = doc?.issueEntryNumber ?? openIssues.find((o) => String(o.id) === f.issueEntryId)?.entryNumber ?? receiptIssues.find((o) => String(o.id) === f.issueEntryId)?.entryNumber ?? "";

@@ -15,7 +15,7 @@ export default function CashFlowClasses({ companyId, onChange }: { companyId: nu
   };
   const row = (level: Level, item: { id: number; code: string; name: string; cashFlowClass: CashFlowClass | null }, type: string, depth: number) => (
     <tr key={`${level}${item.id}`} className="border-t">
-      <td className={`py-1 pr-3 ${level === "group" ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + depth * 20 }}>{item.code} {item.name}</td>
+      <td className={`py-1 pr-3 ${level === "group" ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + depth * 20 }}>{item.name}<span className="ml-2 text-[10px] font-normal text-slate-500">{item.code}</span></td>
       <td className="py-1 pr-3 text-right">
         <select className="input h-7 w-60" aria-label={`Cash flow class of ${item.name}`} value={item.cashFlowClass ?? ""} onChange={(e) => save(level, item.id, e.target.value)}>
           <option value="">{level === "group" ? "Not set (use name rules)" : "Same as above"}</option>

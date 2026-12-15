@@ -108,7 +108,7 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
       byGl.set(gl, (byGl.get(gl) ?? 0) + c);
     }
     const lines: { label: string; stock: number; ledger: number }[] = [];
-    for (const g of data?.ledgers ?? []) lines.push({ label: `${g.code} ${g.name}`, stock: byGl.get(g.id) ?? 0, ledger: cents(g.balance) });
+    for (const g of data?.ledgers ?? []) lines.push({ label: g.name, stock: byGl.get(g.id) ?? 0, ledger: cents(g.balance) });
     if ((byGl.get(null) ?? 0) !== 0) lines.push({ label: "Products without Closing Stock GL", stock: byGl.get(null)!, ledger: 0 });
     return { total, lines, bad: lines.filter((l) => l.stock !== l.ledger) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,8 +117,8 @@ export default function StockOpeningScreen({ companyId, branchId, fyId, branchNa
   useEffect(() => setStatus({ mode: editing ? "edit" : "view", count: live.length, shown: live.length, message: msg.text, kind: msg.kind, hints: HINTS }), [editing, live.length, msg, setStatus]);
 
   // ---- options ----
-  const productOpts = useMemo<ReferenceOption[]>(() => (data?.products ?? []).map((p) => ({ value: String(p.stockDetailId), label: `${p.code} — ${p.description}`, code: p.code, name: p.description, detail: `Unit: ${p.unitCode}${p.tracksBatch ? " · Batch tracked" : ""}${p.tracksExpiry ? " · Expiry tracked" : ""}`, searchText: `${p.unitCode} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive })), [data]);
-  const locOpts = useMemo<ReferenceOption[]>(() => (data?.locations ?? []).map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, isActive: l.isActive })), [data]);
+  const productOpts = useMemo<ReferenceOption[]>(() => (data?.products ?? []).map((p) => ({ value: String(p.stockDetailId), label: p.description, code: p.code, name: p.description, detail: `Unit: ${p.unitCode}${p.tracksBatch ? " · Batch tracked" : ""}${p.tracksExpiry ? " · Expiry tracked" : ""}`, searchText: `${p.unitCode} ${p.tracksBatch ? "batch" : ""} ${p.tracksExpiry ? "expiry" : ""}`, isActive: p.isActive })), [data]);
+  const locOpts = useMemo<ReferenceOption[]>(() => (data?.locations ?? []).map((l) => ({ value: String(l.id), label: l.name, code: l.code, name: l.name, isActive: l.isActive })), [data]);
 
   // ---- edit helpers ----
   const patch = (key: string, p: Partial<Row>) => {

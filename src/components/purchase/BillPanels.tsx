@@ -122,9 +122,9 @@ export function VendorPanel({ lookups, companyId, branchId, vendorGLId, subLedge
   return (
     <div>
       <dl>
-        <Row label="Vendor ledger">{vendor ? <><span className="font-mono text-[11.5px] font-normal text-slate-500">{vendor.code}</span> {vendor.name}{!vendor.isActive && <span className="ml-1 text-[11.5px] font-normal text-amber-700">(inactive)</span>}</> : ""}</Row>
-        <Row label="Sub ledger">{sub ? `${sub.code} — ${sub.name}` : vendor?.requiresSubLedger ? <span className="text-red-700">Required — not chosen</span> : ""}</Row>
-        <Row label="Agent">{agent ? `${agent.code} — ${agent.name}` : ""}</Row>
+        <Row label="Vendor ledger">{vendor ? <>{vendor.name}{!vendor.isActive && <span className="ml-1 text-[11.5px] font-normal text-amber-700">(inactive)</span>}</> : ""}</Row>
+        <Row label="Sub ledger">{sub ? sub.name : vendor?.requiresSubLedger ? <span className="text-red-700">Required — not chosen</span> : ""}</Row>
+        <Row label="Agent">{agent ? agent.name : ""}</Row>
       </dl>
       {duplicate && (
         <p role="alert" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] leading-snug text-amber-900">

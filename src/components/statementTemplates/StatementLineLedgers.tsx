@@ -21,7 +21,7 @@ export default function StatementLineLedgers({ row, drill, columns, indent }: { 
   };
   return <>{row.ledgers.map((ledger) => <Fragment key={ledger.id}>
     <tr className="border-t bg-blue-50/60 text-[11px]">
-      <td className="px-3 py-1" style={{ paddingLeft: indent + 20 }}><button type="button" className="text-left text-blue-800 underline" aria-expanded={open === ledger.id} onClick={() => void toggle(ledger.id)}>{ledger.code} — {ledger.name}</button></td>
+      <td className="px-3 py-1" style={{ paddingLeft: indent + 20 }}><button type="button" className="text-left text-blue-800 underline" aria-expanded={open === ledger.id} onClick={() => void toggle(ledger.id)}>{ledger.name}<span className="ml-2 text-[10px] text-slate-500">{ledger.code}</span></button></td>
       <td className="px-3 py-1 text-right tabular-nums">{money(ledger.amount)}</td>{Array.from({ length: columns - 2 }, (_, i) => <td key={i} />)}
     </tr>
     {open === ledger.id && <tr className="bg-white text-[11px]"><td colSpan={columns} className="py-1" style={{ paddingLeft: indent + 40 }}>

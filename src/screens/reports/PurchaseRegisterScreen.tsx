@@ -14,7 +14,7 @@ const PURCHASE_TYPES: Record<string, string> = {
 const STATES: Record<string, string> = { DRAFT: "Draft", POSTED: "Posted", REVERSED: "Reversed", REVERSAL: "Reversal", RETURN: "Purchase return" };
 const money = (v: string | number | undefined) => groupIN(Number(v || 0).toFixed(2));
 const date = (v: string | null | undefined, calendar: "BS" | "AD") => !v ? "—" : calendar === "BS" ? adToBs(v) ?? v : v;
-const options = (rows: { id: number; code: string; name: string }[]) => rows.map((r) => ({ value: r.id, label: `${r.code} · ${r.name}` }));
+const options = (rows: { id: number; code: string; name: string }[]) => rows.map((r) => ({ value: r.id, label: r.name }));
 
 function csvCell(value: unknown) { return `"${String(value ?? "").replace(/"/g, '""')}"`; }
 function exportPage(rows: PList["rows"]) {
@@ -52,9 +52,9 @@ export default function PurchaseRegisterScreen(p: {
       { key: "vendorGLId", label: "Vendor", options: options(lookups.vendors) },
       { key: "subLedgerId", label: "Sub-ledger", options: options(lookups.subLedgers) },
       { key: "agentId", label: "Agent", options: options(lookups.agents) },
-      { key: "productId", label: "Product", options: lookups.products.map((r) => ({ value: r.id, label: `${r.code} · ${r.description}` })) },
+      { key: "productId", label: "Product", options: lookups.products.map((r) => ({ value: r.id, label: r.description })) },
       { key: "locationId", label: "Location", options: options(lookups.locations) },
-      { key: "termId", label: "Purchase term", options: lookups.terms.map((r) => ({ value: r.id, label: `${r.code} · ${r.name}` })) },
+      { key: "termId", label: "Purchase term", options: lookups.terms.map((r) => ({ value: r.id, label: r.name })) },
       { key: "purchaseType", label: "Purchase type", options: Object.entries(PURCHASE_TYPES).map(([value, label]) => ({ value, label })) },
       { key: "invoiceType", label: "Invoice type", options: [{ value: "LOCAL", label: "Local" }, { value: "IMPORT", label: "Import" }] },
       { key: "status", label: "Status", options: Object.entries(STATES).map(([value, label]) => ({ value, label })) },

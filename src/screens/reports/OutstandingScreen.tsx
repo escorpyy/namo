@@ -66,7 +66,7 @@ export default function OutstandingScreen(p: {
               <tbody>
                 {data.parties.map((r) => (
                   <Fragment key={r.generalLedgerId}>
-                    <tr className="border-b border-slate-200 bg-slate-50"><td colSpan={8} className="px-3 py-2 font-semibold"><span className="font-mono text-[12px] text-slate-500">{r.code}</span> {r.name}</td></tr>
+                    <tr className="border-b border-slate-200 bg-slate-50"><td colSpan={8} className="px-3 py-2 font-semibold">{r.name}</td></tr>
                     {r.bills.map((b) => (
                       <tr key={`${b.kind}:${b.id}`} className="border-b border-slate-100">
                         <td className="px-3 py-1.5 font-mono font-semibold text-cobalt-800">{b.number}{b.kind === "OPENING_BILL" && <span className="ml-1 font-sans font-normal text-slate-500">(opening)</span>}</td>

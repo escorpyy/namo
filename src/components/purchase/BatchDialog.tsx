@@ -112,7 +112,7 @@ export function BatchDialog({ title, product, isStock, locations, tracksBatch, t
             <label className="col-span-2 block text-[12px] font-medium text-slate-700">Location <span className="text-rose-600">*</span>
               <select data-batch-field="locationId" disabled={readOnly} aria-invalid={errorField === "locationId" || undefined} value={draft.locationId} onChange={(e) => set({ locationId: e.target.value })} className={`fld mt-1 h-8 ${errorField === "locationId" ? "fld-err" : ""} ${readOnly ? "bg-slate-100 text-slate-600" : ""}`}>
                 <option value="">Choose location…</option>
-                {locations.filter((l) => l.isActive || String(l.id) === draft.locationId).map((l) => <option key={l.id} value={String(l.id)}>{l.code} — {l.name}</option>)}
+                {locations.filter((l) => l.isActive || String(l.id) === draft.locationId).map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}
               </select>
             </label>
           )}

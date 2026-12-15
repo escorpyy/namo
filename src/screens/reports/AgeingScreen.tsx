@@ -77,7 +77,7 @@ export default function AgeingScreen(p: {
                 {data.rows.map((r) => (
                   <Fragment key={r.generalLedgerId}>
                     <tr className="cursor-pointer border-b border-slate-100 hover:bg-slate-50" onClick={() => toggle(r.generalLedgerId)} aria-expanded={open === r.generalLedgerId}>
-                      <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5">{open === r.generalLedgerId ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span className="font-mono text-[12px] text-slate-500">{r.code}</span> {r.name}</span></td>
+                      <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5">{open === r.generalLedgerId ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{r.name}</span></td>
                       <td className="px-3 py-2 text-right tabular-nums">{r.bills}</td>
                       {COLS.map((c) => <td key={c.key} className={`px-3 py-2 text-right tabular-nums ${c.key === "d90" && !isZero(r[c.key]) ? "font-medium text-rose-700" : ""}`}>{n(r[c.key])}</td>)}
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{groupIN(r.total)}</td>

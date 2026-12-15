@@ -10,7 +10,7 @@ const PAGE_SIZE = 100;
 const STATES: Record<string, string> = { DRAFT: "Draft", POSTED: "Posted", REVERSED: "Reversed", REVERSAL: "Reversal" };
 const money = (value: string | number | undefined) => groupIN(Number(value || 0).toFixed(2));
 const date = (value: string | null | undefined, calendar: "BS" | "AD") => !value ? "—" : calendar === "BS" ? adToBs(value) ?? value : value;
-const opts = (rows: { id: number; code: string; name: string }[]) => rows.map((r) => ({ value: r.id, label: `${r.code} · ${r.name}` }));
+const opts = (rows: { id: number; code: string; name: string }[]) => rows.map((r) => ({ value: r.id, label: r.name }));
 const csvCell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
 function exportPage(data: JRegisterResult) {

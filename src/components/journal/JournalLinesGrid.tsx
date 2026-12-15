@@ -41,8 +41,8 @@ export function JournalLinesGrid({ lines, onChange, lookups, accountBalances, ba
     if (!accountBalances) return balanceStatus === "loading" ? "Balance loading…" : balanceStatus === "error" ? "Balance unavailable" : "Select a valid voucher date";
     return "Balance · NPR 0.00";
   }, [balanceMap, accountBalances, balanceStatus]);
-  const ledgerOpts = useMemo<ReferenceOption[]>(() => lookups.ledgers.map((g) => ({ value: String(g.id), label: `${g.code} — ${g.name}`, code: g.code, name: g.name, detail: g.requiresSubLedger ? "Needs a party" : undefined, subtext: balanceText(g.id), isActive: g.isActive })), [lookups.ledgers, balanceText]);
-  const agentOpts = useMemo<ReferenceOption[]>(() => lookups.agents.map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, code: a.code, name: a.name, isActive: a.isActive })), [lookups.agents]);
+  const ledgerOpts = useMemo<ReferenceOption[]>(() => lookups.ledgers.map((g) => ({ value: String(g.id), label: g.name, code: g.code, name: g.name, detail: g.requiresSubLedger ? "Needs a party" : undefined, subtext: balanceText(g.id), isActive: g.isActive })), [lookups.ledgers, balanceText]);
+  const agentOpts = useMemo<ReferenceOption[]>(() => lookups.agents.map((a) => ({ value: String(a.id), label: a.name, code: a.code, name: a.name, isActive: a.isActive })), [lookups.agents]);
   const ledgers = useMemo(() => new Map(lookups.ledgers.map((g) => [String(g.id), g])), [lookups.ledgers]);
 
   const clearRow = (i: number) => clearError(...Object.keys(errors).filter((k) => k.startsWith(`L.${i}.`)), "lines");

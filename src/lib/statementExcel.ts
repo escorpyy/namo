@@ -30,14 +30,14 @@ export function statementWorkbook(report: StatementTemplateReport, previous: Sta
     name: "Notes", widths: [55, 18, 18], merges: [],
     rows: notes.flatMap((note) => [
       head(`Note ${note.reference}: ${note.title}`, "Current", ...(previous ? ["Previous year"] : [])),
-      ...note.items.map((i) => [text(`${i.code} ${i.name}`), { v: i.current, s: "money" } as XCell, ...(previous ? [{ v: i.previous, s: "money" } as XCell] : [])]),
+      ...note.items.map((i) => [text(`${i.name} (${i.code})`), { v: i.current, s: "money" } as XCell, ...(previous ? [{ v: i.previous, s: "money" } as XCell] : [])]),
       [text("Total", "totalText"), { v: note.total, s: "totalMoney" } as XCell, ...(previous ? [{ v: note.previousTotal, s: "totalMoney" } as XCell] : [])],
       [],
     ]),
   });
   sheets.push({
     name: "Checks", widths: [40, 10, 70], merges: [],
-    rows: [head("Check", "Result", "Detail"), ...checks.map((c) => [text(c.label), text(c.ok ? "OK" : "CHECK"), text(c.detail)]), [], head("Unmapped ledger", "", "Amount"), ...report.unmapped.map((u) => [text(`${u.code} ${u.name}`), text(""), num(u.amount)])],
+    rows: [head("Check", "Result", "Detail"), ...checks.map((c) => [text(c.label), text(c.ok ? "OK" : "CHECK"), text(c.detail)]), [], head("Unmapped ledger", "", "Amount"), ...report.unmapped.map((u) => [text(`${u.name} (${u.code})`), text(""), num(u.amount)])],
   });
   return buildXlsx(sheets);
 }

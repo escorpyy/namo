@@ -20,9 +20,9 @@ export function useVendorOptions(lookups: PLookups, vendorGLId: string) {
   // a ledger already on the document is kept so an older bill still shows it. Lookups without glType (older server) list everything.
   const vendors = useMemo<ReferenceOption[]>(() => lookups.vendors
     .filter((v) => String(v.id) === vendorGLId || v.glType === undefined || v.glType === "VENDOR" || v.glType === "BOTH" || v.isCashOrBank)
-    .map((v) => ({ value: String(v.id), label: `${v.code} — ${v.name}`, code: v.code, name: v.name, detail: v.isCashOrBank ? "Cash / bank" : v.glType === "BOTH" ? "Vendor and customer" : "Vendor", isActive: v.isActive })), [lookups.vendors, vendorGLId]);
-  const subs = useMemo<ReferenceOption[]>(() => lookups.subLedgers.filter((s) => String(s.generalLedgerId) === vendorGLId).map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}`, code: s.code, name: s.name, detail: vendor?.name ? `For ${vendor.name}` : "Sub ledger", isActive: s.isActive })), [lookups.subLedgers, vendorGLId, vendor?.name]);
-  const agents = useMemo<ReferenceOption[]>(() => lookups.agents.map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, code: a.code, name: a.name, isActive: a.isActive })), [lookups.agents]);
+    .map((v) => ({ value: String(v.id), label: v.name, code: v.code, name: v.name, detail: v.isCashOrBank ? "Cash / bank" : v.glType === "BOTH" ? "Vendor and customer" : "Vendor", isActive: v.isActive })), [lookups.vendors, vendorGLId]);
+  const subs = useMemo<ReferenceOption[]>(() => lookups.subLedgers.filter((s) => String(s.generalLedgerId) === vendorGLId).map((s) => ({ value: String(s.id), label: s.name, code: s.code, name: s.name, detail: vendor?.name ? `For ${vendor.name}` : "Sub ledger", isActive: s.isActive })), [lookups.subLedgers, vendorGLId, vendor?.name]);
+  const agents = useMemo<ReferenceOption[]>(() => lookups.agents.map((a) => ({ value: String(a.id), label: a.name, code: a.code, name: a.name, isActive: a.isActive })), [lookups.agents]);
   return { vendor, vendors, subs, agents };
 }
 

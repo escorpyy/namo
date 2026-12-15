@@ -23,7 +23,7 @@ function StatementRows({ rows, previous, depth = 0, drill, format }: { rows: Sta
     {rows.filter(lineVisible).map((row) => <Fragment key={row.id}>
       <tr className={rowTone(row)}>
         <td className={`${cellBorder(format.border)} px-3 py-2`} style={{ paddingLeft: `${12 + depth * 20}px`, textAlign: format.particularsAlign }}>
-          {row.code}<span className="ml-2 font-normal">{row.label}</span>
+          {row.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{row.code}</span>
           {row.noteNo && <button type="button" className="ml-2 text-[11px] font-normal text-cyan-800 underline" onClick={() => openNote(row.noteNo!)}>Note {row.noteNo}</button>}
           {row.role && <span className="ml-2 rounded border px-1.5 py-0.5 text-[9px] font-normal uppercase text-slate-500">{row.role.replaceAll("_", " ")}</span>}
         </td>
@@ -155,7 +155,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
     if (previousReport) collect(previousReport.rows);
     const rows: string[] = [];
     const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => {
-      rows.push(`<tr class="${row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.code)} <span>${escapeHtml(row.label)}</span></td><td>${noteLink(row.noteNo)}</td><td>${money(row.amount)}</td>${previousReport ? `<td>${money(previous.get(row.code))}</td>` : ""}</tr>`);
+      rows.push(`<tr class="${row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.label)} <span style="color:#64748b;font-size:10px">${escapeHtml(row.code)}</span></td><td>${noteLink(row.noteNo)}</td><td>${money(row.amount)}</td>${previousReport ? `<td>${money(previous.get(row.code))}</td>` : ""}</tr>`);
       if (row.children.length) walk(row.children, depth + 1);
     });
     walk(report.rows);
@@ -176,7 +176,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
       const second = await statementTemplatesApi.report({ ...query(), statement: other });
       const section = (title: string, source: StatementTemplateReport) => {
         const rows: string[] = [];
-        const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => { const tone = row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""; rows.push(`<tr class="${tone}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.code)} ${escapeHtml(row.label)}</td><td>${noteLink(row.noteNo)}</td><td>${money(row.amount)}</td></tr>`); if (row.children.length) walk(row.children, depth + 1); });
+        const walk = (items: StatementEngineLineResult[], depth = 0) => items.filter(lineVisible).forEach((row) => { const tone = row.role === "MASTER_GROUP" ? "master" : row.role === "ACCOUNT_GROUP" ? "account" : row.role === "ACCOUNT_GROUP_TOTAL" ? "account-total" : row.role === "MASTER_GROUP_TOTAL" ? "master-total" : row.lineType === "HEADING" ? "heading" : ""; rows.push(`<tr class="${tone}"><td style="padding-left:${12 + depth * 22}px">${escapeHtml(row.label)} <span style="color:#64748b;font-size:10px">${escapeHtml(row.code)}</span></td><td>${noteLink(row.noteNo)}</td><td>${money(row.amount)}</td></tr>`); if (row.children.length) walk(row.children, depth + 1); });
         walk(source.rows);
         return `<h2>${title}</h2><table><thead><tr><th>Particulars</th><th>Note</th><th>Amount</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
       };
@@ -213,7 +213,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         {!report.rows.length && <div className="p-8 text-center text-sm text-slate-500">This template has no lines for the selected statement.</div>}
         {notes.length > 0 && <div className="border-t px-3 py-2"><h3 className="text-xs font-semibold text-slate-800">Notes (from the ledgers)</h3>
           {notes.map((note) => <details key={note.reference} id={noteAnchor(note.reference)} className="border-t py-1 text-xs"><summary className="cursor-pointer">Note {note.reference}: {note.title} — <span className="tabular-nums">{money(note.total)}</span>{previousReport && <span className="ml-2 tabular-nums text-slate-500">({money(note.previousTotal)})</span>}</summary>
-            <table className="w-full"><tbody>{note.items.map((item) => <tr key={item.id} className="border-t"><td className="py-0.5 pl-4">{item.code} — {item.name}</td><td className="text-right tabular-nums">{money(item.current)}</td>{previousReport && <td className="text-right tabular-nums text-slate-500">{money(item.previous)}</td>}</tr>)}</tbody></table>
+            <table className="w-full"><tbody>{note.items.map((item) => <tr key={item.id} className="border-t"><td className="py-0.5 pl-4">{item.name}<span className="ml-2 text-[10px] text-slate-500">{item.code}</span></td><td className="text-right tabular-nums">{money(item.current)}</td>{previousReport && <td className="text-right tabular-nums text-slate-500">{money(item.previous)}</td>}</tr>)}</tbody></table>
           </details>)}
         </div>}
       </section>
@@ -225,7 +225,7 @@ export function StatementTemplateReport({ companyId, templateId, branchId, branc
         {report.stockOpeningMismatches?.length ? <section className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950"><h3 className="text-xs font-semibold">Stock-opening mismatches</h3><ul className="mt-1 list-disc pl-4 text-[11px]">{report.stockOpeningMismatches.map((row, index) => <li key={`${index}:${row.ledger}`}>{row.ledger}: stock opening {row.stock} vs ledger opening {row.ledgerBalance}</li>)}</ul></section> : null}
         <section className="overflow-hidden rounded border bg-white">
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2"><div><h3 className="text-xs font-semibold text-slate-800">Unmapped ledgers</h3><p className="text-[11px] text-slate-500">Non-zero balances no line claims.</p></div><span className="rounded bg-slate-100 px-2 py-0.5 text-xs tabular-nums">{unmapped.length}</span></div>
-          {unmapped.length ? <div className="max-h-[calc(100vh-18rem)] overflow-auto"><table className="w-full text-[11px]"><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-2 py-1.5">{row.code} — {row.name}<div className="text-[10px] text-slate-500">{row.accountType}</div></td><td className="px-2 py-1.5 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-3 text-center text-[11px] text-emerald-700">No non-zero unmapped balances.</p>}
+          {unmapped.length ? <div className="max-h-[calc(100vh-18rem)] overflow-auto"><table className="w-full text-[11px]"><tbody>{unmapped.map((row) => <tr key={row.id} className="border-t"><td className="px-2 py-1.5">{row.name}<span className="ml-2 text-[10px] text-slate-500">{row.code}</span><div className="text-[10px] text-slate-500">{row.accountType}</div></td><td className="px-2 py-1.5 text-right tabular-nums">{money(row.amount)}</td></tr>)}</tbody></table></div> : <p className="p-3 text-center text-[11px] text-emerald-700">No non-zero unmapped balances.</p>}
         </section>
       </aside>
     </div>}

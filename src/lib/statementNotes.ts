@@ -79,7 +79,7 @@ export function notesHtml(notes: BuiltNote[], withPrevious: boolean): string {
   if (!notes.length) return "";
   const amount = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cells = (current: number, previous: number) => `<td>${amount(current)}</td>${withPrevious ? `<td>${amount(previous)}</td>` : ""}`;
-  return `<h2 style="margin-top:28px">Notes to Accounts</h2>${notes.map((note) => `<h3 id="${noteAnchor(note.reference)}">Note ${escapeHtml(note.reference)}: ${escapeHtml(note.title)}</h3><table><thead><tr><th>Ledger</th><th>Current</th>${withPrevious ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${note.items.map((i) => `<tr><td>${escapeHtml(i.code)} ${escapeHtml(i.name)}</td>${cells(i.current, i.previous)}</tr>`).join("")}<tr style="font-weight:700"><td>Total</td>${cells(note.total, note.previousTotal)}</tr></tbody></table>`).join("")}`;
+  return `<h2 style="margin-top:28px">Notes to Accounts</h2>${notes.map((note) => `<h3 id="${noteAnchor(note.reference)}">Note ${escapeHtml(note.reference)}: ${escapeHtml(note.title)}</h3><table><thead><tr><th>Ledger</th><th>Current</th>${withPrevious ? "<th>Comparative</th>" : ""}</tr></thead><tbody>${note.items.map((i) => `<tr><td>${escapeHtml(i.name)} <span style="color:#64748b;font-size:10px">${escapeHtml(i.code)}</span></td>${cells(i.current, i.previous)}</tr>`).join("")}<tr style="font-weight:700"><td>Total</td>${cells(note.total, note.previousTotal)}</tr></tbody></table>`).join("")}`;
 }
 
 export type CheckItem = { label: string; ok: boolean; detail: string };

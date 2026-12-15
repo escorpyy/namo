@@ -146,7 +146,7 @@ export default function BankReconciliationScreen(p: Props) {
       <div className="ml-auto flex flex-wrap items-end gap-2">
         <label className="text-xs text-slate-600">Bank ledger
           <select className="input ml-1 h-8 min-w-52" value={ledgerId} onChange={(e) => chooseLedger(e.target.value)} disabled={loading || !data?.ledgers.length}>
-            {data?.ledgers.length ? data.ledgers.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>) : <option value="">No bank accounts</option>}
+            {data?.ledgers.length ? data.ledgers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>) : <option value="">No bank accounts</option>}
           </select>
         </label>
         <label className="text-xs text-slate-600">Statement date

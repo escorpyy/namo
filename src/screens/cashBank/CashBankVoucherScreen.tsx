@@ -145,8 +145,8 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
     const b = accountBalance(glId, subLedgerId);
     return b ? `Balance · ${balanceText(b)}` : balanceStatus === "loading" ? "Balance loading…" : balanceStatus === "error" ? "Balance unavailable" : "Choose a valid voucher date";
   }, [accountBalance, balanceStatus]);
-  const bankOptions = useMemo<ReferenceOption[]>(() => (lk?.cashBankLedgers ?? []).map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, detail: "Cash / bank ledger", subtext: balanceSubtext(l.id), isActive: l.isActive })), [lk, balanceSubtext]);
-  const accountOptions = useMemo<ReferenceOption[]>(() => ledgers.filter((l) => String(l.id) !== bankId).map((l) => ({ value: String(l.id), label: `${l.code} — ${l.name}`, code: l.code, name: l.name, detail: l.requiresSubLedger ? `${l.glType} · needs sub ledger` : `${l.glType} ledger`, subtext: balanceSubtext(l.id), isActive: l.isActive })), [ledgers, bankId, balanceSubtext]);
+  const bankOptions = useMemo<ReferenceOption[]>(() => (lk?.cashBankLedgers ?? []).map((l) => ({ value: String(l.id), label: l.name, code: l.code, name: l.name, detail: "Cash / bank ledger", subtext: balanceSubtext(l.id), isActive: l.isActive })), [lk, balanceSubtext]);
+  const accountOptions = useMemo<ReferenceOption[]>(() => ledgers.filter((l) => String(l.id) !== bankId).map((l) => ({ value: String(l.id), label: l.name, code: l.code, name: l.name, detail: l.requiresSubLedger ? `${l.glType} · needs sub ledger` : `${l.glType} ledger`, subtext: balanceSubtext(l.id), isActive: l.isActive })), [ledgers, bankId, balanceSubtext]);
   const ledgerById = useMemo(() => new Map(ledgers.map((l) => [String(l.id), l])), [ledgers]);
   const totals = useMemo(() => entryTotals((form?.lines ?? []).map(toEntry)), [form]);
   const headBal = bankId ? accountBalance(bankId) : null;
@@ -157,7 +157,7 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
   const bankLedger = lk?.cashBankLedgers.find((l) => String(l.id) === bankId);
   const bankSubs = (lk?.subLedgers ?? []).filter((s) => String(s.generalLedgerId) === bankId);
   const bankNeedsSub = !!bankLedger?.requiresSubLedger;
-  const bankSubOptions = useMemo<ReferenceOption[]>(() => bankSubs.map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}`, code: s.code, name: s.name, detail: bankLedger ? `For ${bankLedger.name}` : undefined, subtext: balanceSubtext(s.generalLedgerId, s.id), isActive: s.isActive })), [bankSubs, bankLedger, balanceSubtext]);
+  const bankSubOptions = useMemo<ReferenceOption[]>(() => bankSubs.map((s) => ({ value: String(s.id), label: s.name, code: s.code, name: s.name, detail: bankLedger ? `For ${bankLedger.name}` : undefined, subtext: balanceSubtext(s.generalLedgerId, s.id), isActive: s.isActive })), [bankSubs, bankLedger, balanceSubtext]);
 
   // ---------- account panel ----------
   // Follows the cursor: a line shows its account, the cash / bank fields show the bank, the date and remarks keep the last account.
@@ -420,7 +420,7 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
                   {form.lines.map((l, i) => {
                     const gl = ledgerById.get(l.generalLedgerId);
                     const subs = (lk.subLedgers ?? []).filter((s) => String(s.generalLedgerId) === l.generalLedgerId);
-                    const subOptions: ReferenceOption[] = subs.map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}`, code: s.code, name: s.name, detail: gl ? `For ${gl.name}` : undefined, subtext: balanceSubtext(s.generalLedgerId, s.id), isActive: s.isActive }));
+                    const subOptions: ReferenceOption[] = subs.map((s) => ({ value: String(s.id), label: s.name, code: s.code, name: s.name, detail: gl ? `For ${gl.name}` : undefined, subtext: balanceSubtext(s.generalLedgerId, s.id), isActive: s.isActive }));
                     const needSub = !!gl?.requiresSubLedger;
                     const msg = (["account", "subLedger", "amount"] as const).map((k) => err(`lines.${i}.${k}`)).find(Boolean);
                     const sel = gridRows.rowSel === i;

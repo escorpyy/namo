@@ -66,7 +66,7 @@ export default function OpeningBillScreen(p: {
         <label className="text-[12px] font-medium text-slate-600">{sales ? "Customer" : "Vendor"}
           <select value={glId} onChange={(e) => choose(() => setGlId(Number(e.target.value)))} className="ml-2 min-w-[260px] border border-slate-300 px-2 py-1 text-[13px]">
             <option value={0}>Choose…</option>
-            {parties.map((l) => <option key={l.id} value={l.id}>{l.code} {l.name}</option>)}
+            {parties.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
         <span className="text-[12px] text-slate-500">Nothing is posted here. Keep the total in line with the ledger's opening balance.</span>

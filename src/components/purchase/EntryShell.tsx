@@ -289,8 +289,8 @@ export function CustomerPicker({ customers, value, onChange, readOnly, error, co
 /** Customer, sub-ledger and salesperson pick-lists for a sales document (customers arrive in the vendors slot of the shared lookups). */
 export function useCustomerOptions(lk: PLookups, customerGLId: string) {
   const customer = lk.vendors.find((v) => String(v.id) === customerGLId);
-  const customers = useMemo<ReferenceOption[]>(() => lk.vendors.map((v) => ({ value: String(v.id), label: `${v.code} — ${v.name}`, code: v.code, name: v.name, detail: v.requiresSubLedger ? "Requires sub ledger" : "Customer ledger", isActive: v.isActive })), [lk.vendors]);
-  const subs = useMemo<ReferenceOption[]>(() => lk.subLedgers.filter((x) => String(x.generalLedgerId) === customerGLId).map((x) => ({ value: String(x.id), label: `${x.code} — ${x.name}`, code: x.code, name: x.name, detail: customer?.name ? `For ${customer.name}` : "Sub ledger", isActive: x.isActive })), [lk.subLedgers, customerGLId, customer?.name]);
-  const agents = useMemo<ReferenceOption[]>(() => lk.agents.map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, code: a.code, name: a.name, isActive: a.isActive })), [lk.agents]);
+  const customers = useMemo<ReferenceOption[]>(() => lk.vendors.map((v) => ({ value: String(v.id), label: v.name, code: v.code, name: v.name, detail: v.requiresSubLedger ? "Requires sub ledger" : "Customer ledger", isActive: v.isActive })), [lk.vendors]);
+  const subs = useMemo<ReferenceOption[]>(() => lk.subLedgers.filter((x) => String(x.generalLedgerId) === customerGLId).map((x) => ({ value: String(x.id), label: x.name, code: x.code, name: x.name, detail: customer?.name ? `For ${customer.name}` : "Sub ledger", isActive: x.isActive })), [lk.subLedgers, customerGLId, customer?.name]);
+  const agents = useMemo<ReferenceOption[]>(() => lk.agents.map((a) => ({ value: String(a.id), label: a.name, code: a.code, name: a.name, isActive: a.isActive })), [lk.agents]);
   return { customer, customers, subs, agents };
 }

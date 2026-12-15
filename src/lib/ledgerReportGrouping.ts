@@ -53,7 +53,7 @@ export function firstLedgerGroupRow<T>(nodes: LedgerGroupNode<T>[]): T | undefin
 type DimensionValue = { key: string; label: string };
 const unassigned = { key: "unassigned", label: "Unassigned" };
 const pair = (id: number | null | undefined, code: string | null | undefined, name: string | null | undefined): DimensionValue =>
-  id == null || !name ? unassigned : { key: String(id), label: code ? `${code} — ${name}` : name };
+  id == null || !name ? unassigned : { key: String(id), label: name };
 
 function dimension(item: LedgerGroupItem, field: LedgerGroupFieldId, months: Month[]): DimensionValue {
   const row = "d" in item ? item : null;

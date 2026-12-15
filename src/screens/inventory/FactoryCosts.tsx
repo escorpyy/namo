@@ -58,7 +58,7 @@ export function FactoryCosts({ rows, ledgers, bills, onChange, readOnly, error, 
             <div key={i} className="grid grid-cols-[minmax(0,2fr)_110px_minmax(0,1.4fr)_28px] items-center gap-1.5">
               <SelectInput name={`cost-ledger-${i}`} label={`Cost ${i + 1} ledger`} value={r.generalLedgerId} disabled={readOnly} onChange={(v) => set(i, { generalLedgerId: v })}>
                 <option value="">Choose ledger</option>
-                {ledgers.map((l) => <option key={l.id} value={String(l.id)}>{l.code} · {l.name}</option>)}
+                {ledgers.map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}
                 {r.generalLedgerId && !ledgers.some((l) => String(l.id) === r.generalLedgerId) && <option value={r.generalLedgerId}>Ledger {r.generalLedgerId}</option>}
               </SelectInput>
               <TextInput name={`cost-amount-${i}`} label={`Cost ${i + 1} amount`} value={r.amount} readOnly={readOnly || !!r.purchaseBillId} max={18} onChange={(v) => set(i, { amount: v.replace(/[^0-9.]/g, "") })} />

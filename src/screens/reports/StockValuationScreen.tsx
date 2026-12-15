@@ -61,7 +61,7 @@ export default function StockValuationScreen(p: {
                   {data.rows.map((r) => (
                     <Fragment key={r.productId}>
                       <tr className="cursor-pointer border-b border-slate-100 hover:bg-slate-50" onClick={() => setOpen(open === r.productId ? null : r.productId)} aria-expanded={open === r.productId}>
-                        <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5">{open === r.productId ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span className="font-mono text-[12px] text-slate-500">{r.code}</span> {r.description}</span></td>
+                        <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5">{open === r.productId ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{r.description}</span></td>
                         <td className="px-3 py-2 text-slate-600">{METHOD[r.method]}{r.missingCost && <span title="A receipt has no cost" className="ml-1 text-amber-700">?</span>}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{q(r.qty)} <span className="text-slate-400">{r.unit}</span></td>
                         <td className="px-3 py-2 text-right tabular-nums">{groupIN(Number(r.rate).toFixed(2))}</td>
