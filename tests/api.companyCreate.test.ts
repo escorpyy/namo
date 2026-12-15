@@ -60,7 +60,7 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
     expect(codes.map((c) => c.code)).toEqual(series("GL", 12));
     expect((await rows(sql`select code from "AccountGroup" where "companyId" = ${id} order by code`)).map((g) => g.code)).toEqual(series("AG", 5));
     const subs = await rows(sql`select g.code g, s.code s from "AccountSubGroup" s join "AccountGroup" g on g.id = s."accountGroupId" where g."companyId" = ${id} order by 1, 2`);
-    for (const g of series("AG", 5)) { const mine = subs.filter((x) => x.g === g).map((x) => x.s); expect(mine).toEqual(series("AS", mine.length)); }
+    expect(subs.map((x) => x.s).sort()).toEqual(series("AS", subs.length)); // one unbroken run across the chart, no code used twice
     // the next code the rules suggest carries straight on
     expect((await call("POST", "/api/code-rules/general-ledger/suggest", { companyId: id })).body.code).toBe("GL013");
     expect((await call("POST", "/api/code-rules/narrations/suggest", { companyId: id, name: "x" })).body.code).toBe("NR001");

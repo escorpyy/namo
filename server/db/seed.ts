@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "./index";
 import * as S from "./schema";
-import { seedCompanyDefaults } from "../services/companyDefaults";
+import { codeIn, seedCompanyDefaults } from "../services/companyDefaults";
 
 // Idempotent: dobara chalane par sirf wahi data banta hai jo abhi missing hai.
 const hasRows = async (table: any, companyId: number) =>
@@ -53,7 +53,7 @@ async function main() {
       await db.insert(S.subArea).values([
         { areaId: bag.id, code: "S01", name: "Kathmandu", shortName: "KTM" },
         { areaId: bag.id, code: "S02", name: "Lalitpur", shortName: "LTP" },
-        { areaId: gan.id, code: "S01", name: "Pokhara", shortName: "PKR" },
+        { areaId: gan.id, code: "S03", name: "Pokhara", shortName: "PKR" },
       ]);
     }
 
@@ -71,8 +71,8 @@ async function main() {
         const [ex] = await db.select().from(S.accountSubGroup).where(and(eq(S.accountSubGroup.accountGroupId, groupId), eq(S.accountSubGroup.code, code)));
         return ex ?? (await db.insert(S.accountSubGroup).values({ accountGroupId: groupId, code, description }).returning())[0];
       };
-      const debtors = await sub(g1.id, "AS004", "Sundry Debtors");
-      const creditors = await sub(g3.id, "AS001", "Sundry Creditors");
+      const debtors = await sub(g1.id, codeIn("FULL", "AG001/AS004"), "Sundry Debtors");
+      const creditors = await sub(g3.id, codeIn("FULL", "AG003/AS001"), "Sundry Creditors");
       const [ktm] = await db.select().from(S.subArea).where(eq(S.subArea.shortName, "KTM"));
       const [agt] = await db.select().from(S.agent).where(and(eq(S.agent.companyId, co.id), eq(S.agent.code, "AGT1")));
       const demo: { code: string; name: string; type: "CUSTOMER" | "VENDOR" | "BOTH"; sub: { id: number; accountGroupId: number }; city: string; pan: string; credit?: [string, number]; terms?: number }[] = [
@@ -127,7 +127,7 @@ async function main() {
       await db.insert(S.productSubGroup).values([
         { productGroupId: pgs[0].id, code: "PS01", name: "Rice & Grains" },
         { productGroupId: pgs[0].id, code: "PS02", name: "Oil & Ghee" },
-        { productGroupId: pgs[1].id, code: "PS01", name: "Mobiles" },
+        { productGroupId: pgs[1].id, code: "PS03", name: "Mobiles" },
       ]);
     }
 
@@ -169,8 +169,8 @@ async function main() {
       const grp = async (code: string) => (await db.select().from(S.accountGroup).where(and(eq(S.accountGroup.companyId, co.id), eq(S.accountGroup.code, code))))[0];
       const sub = async (groupCode: string, subCode: string, description: string) => {
         const g = await grp(groupCode);
-        const [ex] = await db.select().from(S.accountSubGroup).where(and(eq(S.accountSubGroup.accountGroupId, g.id), eq(S.accountSubGroup.code, subCode)));
-        return ex ?? (await db.insert(S.accountSubGroup).values({ accountGroupId: g.id, code: subCode, description }).returning())[0];
+        const [ex] = await db.select().from(S.accountSubGroup).where(and(eq(S.accountSubGroup.accountGroupId, g.id), eq(S.accountSubGroup.code, codeIn("FULL", `${groupCode}/${subCode}`))));
+        return ex ?? (await db.insert(S.accountSubGroup).values({ accountGroupId: g.id, code: codeIn("FULL", `${groupCode}/${subCode}`), description }).returning())[0];
       };
       const gl = async (code: string, name: string, sub: { id: number; accountGroupId: number }, nb: "DEBIT" | "CREDIT") => {
         const [ex] = await db.select().from(S.generalLedger).where(and(eq(S.generalLedger.companyId, co.id), eq(S.generalLedger.code, code)));
@@ -266,8 +266,8 @@ async function main() {
       let vatInput = await gl("GL070");
       if (!vatInput) {
         const [group] = await db.select().from(S.accountGroup).where(and(eq(S.accountGroup.companyId, co.id), eq(S.accountGroup.code, "AG001")));
-        const [existingSub] = await db.select().from(S.accountSubGroup).where(and(eq(S.accountSubGroup.accountGroupId, group.id), eq(S.accountSubGroup.code, "AS005")));
-        const taxSub = existingSub ?? (await db.insert(S.accountSubGroup).values({ accountGroupId: group.id, code: "AS005", description: "Duties & Taxes" }).returning())[0];
+        const [existingSub] = await db.select().from(S.accountSubGroup).where(and(eq(S.accountSubGroup.accountGroupId, group.id), eq(S.accountSubGroup.code, codeIn("FULL", "AG001/AS005"))));
+        const taxSub = existingSub ?? (await db.insert(S.accountSubGroup).values({ accountGroupId: group.id, code: codeIn("FULL", "AG001/AS005"), description: "Duties & Taxes" }).returning())[0];
         vatInput = (await db.insert(S.generalLedger).values({ companyId: co.id, code: "GL070", name: "VAT Input (Receivable)", accountGroupId: taxSub.accountGroupId, accountSubGroupId: taxSub.id, normalBalance: "DEBIT" }).returning())[0];
       }
       const ensureTerm = async (t: typeof S.purchaseTerm.$inferInsert) => {
@@ -287,24 +287,24 @@ async function main() {
       const sales = await gl("GL020");
       const otherExpenses = (await gl("GL032")) ?? sales; // an older seeded database has no Other Expenses ledger
       await db.insert(S.salesTerm).values([
-        { companyId: co.id, code: "DISC", name: "Trade Discount", category: "GENERAL", nature: "DEDUCTIVE", sequence: 10, isProductwise: true, defaultCalcType: "PERCENT", defaultValue: "5", calcBase: "ITEM_VALUE", generalLedgerId: sales?.id ?? null },
+        { companyId: co.id, code: "SDISC", name: "Trade Discount", category: "GENERAL", nature: "DEDUCTIVE", sequence: 10, isProductwise: true, defaultCalcType: "PERCENT", defaultValue: "5", calcBase: "ITEM_VALUE", generalLedgerId: sales?.id ?? null },
         { companyId: co.id, code: "PACK", name: "Packing Charges", category: "COSTING", nature: "ADDITIVE", sequence: 40, isProductwise: false, defaultCalcType: "AMOUNT", defaultValue: "0", calcBase: "ITEM_VALUE", generalLedgerId: sales?.id ?? null },
-        { companyId: co.id, code: "ROUND", name: "Round Off", category: "ROUNDED", nature: "ADDITIVE", sequence: 900, isProductwise: false, defaultCalcType: "AMOUNT", defaultValue: "0", calcBase: "RUNNING_TOTAL", isMandatory: true, isEditable: false, generalLedgerId: otherExpenses?.id ?? null },
+        { companyId: co.id, code: "SROUND", name: "Round Off", category: "ROUNDED", nature: "ADDITIVE", sequence: 900, isProductwise: false, defaultCalcType: "AMOUNT", defaultValue: "0", calcBase: "RUNNING_TOTAL", isMandatory: true, isEditable: false, generalLedgerId: otherExpenses?.id ?? null },
       ]);
     }
     // Output VAT is a liability, so keep it separate from sales and make the default available
     // even when an older company already has its original sales-term rows.
     {
-      const [existing] = await db.select({ id: S.salesTerm.id }).from(S.salesTerm).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "VAT")));
+      const [existing] = await db.select({ id: S.salesTerm.id }).from(S.salesTerm).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "SVAT")));
       if (!existing) {
         const [outputVat] = await db.select().from(S.generalLedger).where(and(eq(S.generalLedger.companyId, co.id), eq(S.generalLedger.code, "GL071")));
         if (outputVat) await db.insert(S.salesTerm).values({
-          companyId: co.id, code: "VAT", name: "Output VAT", category: "GENERAL", nature: "ADDITIVE", sequence: 90,
+          companyId: co.id, code: "SVAT", name: "Output VAT", category: "GENERAL", nature: "ADDITIVE", sequence: 90,
           isProductwise: false, defaultCalcType: "PERCENT", defaultValue: "13", calcBase: "ITEM_VALUE",
           vatTreatment: "OUTPUT_VAT", generalLedgerId: outputVat.id,
         });
       }
-      await db.update(S.salesTerm).set({ vatTreatment: "OUTPUT_VAT" }).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "VAT"), eq(S.salesTerm.name, "Output VAT"), eq(S.salesTerm.vatTreatment, "NONE")));
+      await db.update(S.salesTerm).set({ vatTreatment: "OUTPUT_VAT" }).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "SVAT"), eq(S.salesTerm.name, "Output VAT"), eq(S.salesTerm.vatTreatment, "NONE")));
     }
   }
 

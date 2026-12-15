@@ -11,17 +11,25 @@ import { inActorTx, type Actor, type Tx } from "./purchase/common";
 export type ChartScope = "FULL" | "MANDATORY";
 
 // A new company's codes run in unbroken series (AG001.., GL001..), as the Code Numbering rules would give them, not with the gaps left by the
-// full catalogue. Keys are the catalogue codes (a sub group as "group/sub"); sub groups count from AS001 inside each group.
+// full catalogue. Keys are the catalogue codes (a sub group as "group/sub"); sub group codes are unique across the whole chart (AS001, AS002 ... in catalogue order), never repeated from one group to the next.
 const MANDATORY_CODES: Record<string, string> = {
   AG001: "AG001", AG003: "AG002", AG004: "AG003", AG005: "AG004", AG007: "AG005",
-  "AG001/AS001": "AS001", "AG001/AS003": "AS002", "AG001/AS005": "AS003", "AG003/AS006": "AS001", "AG004/AS005": "AS001",
-  "AG005/AS001": "AS001", "AG005/AS002": "AS002", "AG007/AS001": "AS001", "AG007/AS002": "AS002",
+  "AG001/AS001": "AS001", "AG001/AS003": "AS002", "AG001/AS005": "AS003", "AG003/AS006": "AS004", "AG004/AS005": "AS005",
+  "AG005/AS001": "AS006", "AG005/AS002": "AS007", "AG007/AS001": "AS008", "AG007/AS002": "AS009",
   GL001: "GL001", GL003: "GL002", GL070: "GL003", GL072: "GL004", GL071: "GL005", GL019: "GL006",
   GL020: "GL007", GL021: "GL008", GL051: "GL009", GL040: "GL010", GL041: "GL011", GL050: "GL012",
 };
 // The code a catalogue entry gets in a company of this scope.
+// Full catalogue: groups and ledgers keep their catalogue code; a sub group's code is its place in SUBGROUP_CATALOGUE, so no two share one.
+let fullSubCodes: Map<string, string> | null = null;
 export const codeIn = (scope: ChartScope, key: string) => {
-  if (scope === "FULL") return key.split("/").pop()!;
+  if (scope === "FULL") {
+    if (!key.includes("/")) return key;
+    fullSubCodes ??= new Map(SUBGROUP_CATALOGUE.map(([g, s], i) => [`${g}/${s}`, `AS${String(i + 1).padStart(3, "0")}`]));
+    const code = fullSubCodes.get(key);
+    if (!code) throw new Error(`No sub group ${key} in the catalogue.`);
+    return code;
+  }
   const code = MANDATORY_CODES[key];
   if (!code) throw new Error(`No new-company code is set for ${key}.`);
   return code;
