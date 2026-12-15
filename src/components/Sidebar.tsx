@@ -12,6 +12,7 @@ import {
     "cash-bank",
     "rpt-day-book",
     "rpt-journal",
+    "rpt-receipt-payment",
     "rpt-debit-note",
     "rpt-credit-note",
     "rpt-purchase",

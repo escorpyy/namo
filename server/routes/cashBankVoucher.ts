@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as V from "../services/cashBankVoucher";
+import { receiptPaymentRegister, type ReceiptPaymentKind, type ReceiptPaymentStatus } from "../services/receiptPaymentRegister";
 import { db } from "../db";
 import { ageingReport, advanceTotal, applicationsOf, applyAdvancesFor, openAdvances, openDocuments, outstandingReport, outstandingTotal, undoApplicationFor, type SettlementKind } from "../services/billSettlement";
 import { INSTRUMENTS, MAX_ENTRY_LINES } from "../../shared/cashBankVoucher";
@@ -50,6 +51,20 @@ cashBankVoucherRouter.get("/open-documents", wrap(async (req, res) => {
   const o = { companyId: companyOf(req), kind: kind as SettlementKind, generalLedgerId: whole(q(req, "generalLedgerId"), "generalLedgerId"), all: q(req, "all") === "1" };
   const rowsOut = await openDocuments(db, o);
   res.json({ rows: rowsOut, ...(await outstandingTotal(db, o)) });
+}));
+
+cashBankVoucherRouter.get("/register", wrap(async (req, res) => {
+  const kind = q(req, "kind") ?? "BOTH";
+  const status = q(req, "status") ?? "POSTED";
+  if (!["RECEIPT", "PAYMENT", "BOTH"].includes(kind)) throw new HttpError(400, "kind must be RECEIPT, PAYMENT, or BOTH.", "kind");
+  if (!["DRAFT", "POSTED", "REVERSED", "ALL"].includes(status)) throw new HttpError(400, "Invalid register status.", "status");
+  res.json(await receiptPaymentRegister({
+    companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), fiscalYear: q(req, "fiscalYear")?.slice(0, 15),
+    from: q(req, "from"), to: q(req, "to"), kind: kind as ReceiptPaymentKind, status: status as ReceiptPaymentStatus,
+    cashBankLedgerId: optWhole(q(req, "cashBankLedgerId"), "cashBankLedgerId"), generalLedgerId: optWhole(q(req, "generalLedgerId"), "generalLedgerId"),
+    subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), instrumentType: q(req, "instrumentType"), search: q(req, "search")?.slice(0, 80),
+    limit: optWhole(q(req, "limit"), "limit"), offset: optWhole(q(req, "offset"), "offset"),
+  }));
 }));
 
 const kindOf = (v: unknown): SettlementKind => {

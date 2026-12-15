@@ -419,6 +419,15 @@ export interface CbDoc {
 export interface CbListRow { id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; status: CbStatus; isReversal: boolean; cashBankLedgerName: string; payeeReference: string; totalReceipts: string; totalPayments: string }
 export interface CbBalance { net: string; side: "DR" | "CR"; amount: string }
 export interface CbWrite { result: { id: number; [k: string]: unknown }; document: CbDoc }
+export type ReceiptPaymentRegisterKind = "RECEIPT" | "PAYMENT" | "BOTH";
+export interface ReceiptPaymentRegisterRow {
+  id: number; branchId: number; voucherNumber: string; voucherDate: string; fiscalYear: string; status: CbStatus; isReversal: boolean; reversalOfId: number | null;
+  cashBankLedgerId: number | null; cashBankLedgerCode: string; cashBankLedgerName: string; particulars: string; payeeReference: string; remarks: string;
+  instrumentType: string | null; chequeNumber: string | null; chequeDate: string | null; receiptAmount: string; paymentAmount: string;
+}
+export interface ReceiptPaymentRegisterResult {
+  total: number; summary: { receipts: string; payments: string }; rows: ReceiptPaymentRegisterRow[];
+}
 
 export const vatApi = {
   registers: (p: { companyId: number; branchId?: number; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
@@ -455,6 +464,8 @@ export const cashBankApi = {
   openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean }) =>
     req<{ rows: OpenDocument[]; count: number; total: string }>(`/api/cash-bank-vouchers/open-documents?${qstr({ ...p, all: p.all ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; date: string; excludeId?: number }) => req<CbBalance>(`/api/cash-bank-vouchers/balance?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number; fiscalYear: string; from?: string; to?: string; kind?: ReceiptPaymentRegisterKind; status?: string; cashBankLedgerId?: number; generalLedgerId?: number; subLedgerId?: number; instrumentType?: string; search?: string; limit?: number; offset?: number }) =>
+    req<ReceiptPaymentRegisterResult>(`/api/cash-bank-vouchers/register?${qstr(p)}`),
 };
 
 // ---- Bank reconciliation: statement matching is separate from Cash Reports and cash/bank vouchers ----
