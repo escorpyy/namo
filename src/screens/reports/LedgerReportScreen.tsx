@@ -4,22 +4,30 @@ import { ledgerReportApi, type LedgerReportLookups, type LedgerReportResult, typ
 import { Combobox, type ComboOption } from "../../components/Combobox";
 import { DateInput } from "../../components/DateInput";
 import { adToBs } from "../../lib/nepaliDate";
-import { amount, balanceOf, balanceText, buildBlocks, csvCell, fmtMinor, minor, money, monthsOf, pickInitialMonth, todayLocal, voucherRef, type LedgerBlock } from "../../lib/ledgerReportLayout";
+import { amount, balanceOf, balanceText, buildBlocks, csvCell, DETAIL_GROUPS, detailShowAll, fmtMinor, minor, money, monthsOf, netBlockOf, parseDetailShow, pickInitialMonth, qtyText, rateText, todayLocal, voucherRef, type DetailKey, type DetailShow, type LedgerBlock } from "../../lib/ledgerReportLayout";
 import { buildLedgerGroupTree, buildServerGroupTree, firstLedgerGroupRow, groupTotalOf, LEDGER_GROUP_FIELDS, type LedgerGroupFieldId, type LedgerGroupNode } from "../../lib/ledgerReportGrouping";
 import type { StatusInfo } from "../../types";
 
 type Ledger = LedgerReportLookups["ledgers"][number];
-type Query = {
+export type Query = {
   from: string; to: string;
   ledgerIds: number[]; allLedgers: boolean; // nothing chosen yet = neither: the screen waits for a ledger instead of querying everything
-  subLedgerId: number | ""; productId: number | ""; voucherType: string; status: string; search: string;
+  /** Other criteria are things to include: none ticked in a list = no limit; the two statuses always keep at least one ticked. */
+  subLedgerIds: number[]; productIds: number[]; posted: boolean; drafts: boolean; search: string;
 };
 type Remembered = { recent: number[]; all: boolean };
 
 const PAGE_SIZE = 200;
 const ALL = "__all", MULTI = "__multi";
-const STATUS_OPTIONS: ComboOption[] = [{ value: "POSTED", label: "Posted only" }, { value: "ALL", label: "Posted + drafts" }, { value: "DRAFT", label: "Drafts only" }];
-const TYPE_OPTIONS: ComboOption[] = [{ value: "ALL", label: "All types" }, { value: "JOURNAL", label: "Journal" }, { value: "CASH_BANK", label: "Cash / bank" }];
+const DETAIL_STORE = "ledgerReport.detailFields";
+const FIND_LIMIT = 200; // a long list (products) shows this many matches at a time; typing narrows it
+/** The "other criteria" as the API takes them (Posted only with nothing ticked in the lists is the plain default and sends nothing special). */
+export const filterParams = (q: Query) => ({
+  subLedgerId: q.subLedgerIds.join(",") || undefined,
+  productId: q.productIds.join(",") || undefined,
+  status: q.posted && q.drafts ? "ALL" : q.drafts ? "DRAFT" : "POSTED",
+});
+const defaultCriteria = () => ({ subLedgerIds: [] as number[], productIds: [] as number[], posted: true, drafts: false, search: "" });
 
 const storeKey = (companyId: number) => `namo.ledgerReport.${companyId}`;
 function readRemembered(companyId: number): Remembered {
@@ -44,17 +52,71 @@ const balanceSides = (value: string) => {
   return { debit: n > 0n ? n : 0n, credit: n < 0n ? -n : 0n };
 };
 
-function RowDetail({ r }: { r: LedgerReportRow }) {
-  const h = "mb-1 text-[12px] font-semibold text-slate-500";
-  const hasProducts = r.products.length > 0; // only vouchers recorded with products have product lines; cash, bank and journal vouchers do not
+/** Under the product lines of a bill: the items total, each term with its sign, and the net amount the party's ledger carries. */
+function NetSummary({ block }: { block: NonNullable<ReturnType<typeof netBlockOf>> }) {
+  const row = "flex justify-between gap-4";
   return (
-    <div className={`grid gap-4 text-[12px] ${hasProducts ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
-      <div><h3 className={h}>Voucher detail</h3><p><b>{r.sourceLabel}:</b> {r.sourceNumber}</p><p><b>Ledger:</b> {r.ledgerName} <span className="font-mono text-[11px] text-slate-500">{r.ledgerCode}</span>{r.subLedgerName ? ` · ${r.subLedgerName}` : ""}</p><p><b>Reference:</b> {r.reference || "—"}</p><p><b>Remarks:</b> {r.remarks || "—"}</p><p><b>Narration:</b> {r.narration || "—"}</p>
-        {r.parts.length > 1 && <div className="mt-1"><b>Breakup:</b>{r.parts.map((x, i) => <div key={i} className="flex justify-between gap-4 tabular-nums"><span>{x.narration}</span><span className="whitespace-nowrap">{Number(x.debit) ? `${money(x.debit)} Dr` : `${money(x.credit)} Cr`}</span></div>)}</div>}</div>
-      <div><h3 className={h}>Posting trail</h3><p><b>Status:</b> {r.posted ? "Posted" : "Draft"}</p><p><b>Posted at:</b> {r.postedAt ? new Date(r.postedAt).toLocaleString() : "—"}</p><p><b>Posted by:</b> {r.postedByName || "—"}</p><p><b>Voucher kind:</b> {r.voucherLabel}</p><p><b>Reversal link:</b> {r.reversalOfId ? `Reverses voucher ID ${r.reversalOfId}` : r.hasReversal ? "A posted reversal exists" : "—"}</p></div>
-      {hasProducts && <div><h3 className={h}>Products / lines</h3><div className="space-y-1">{r.products.map((x) => <div key={x.id} className="rounded border border-slate-200 bg-white px-2 py-1"><b>{x.description}</b> <span className="font-mono text-[11px] text-slate-500">{x.code}</span><div className="text-[11px] text-slate-500">{x.qty} {x.unit}{x.altQty ? ` · ${x.altQty} ${x.altUnit}` : ""} × {money(x.rate)} · {money(x.amount)}</div>{(x.location || x.batch || x.expiry) && <div className="text-[10px] text-slate-400">{[x.location, x.batch && `Batch ${x.batch}`, x.expiry && `Expires ${x.expiry}`].filter(Boolean).join(" · ")}</div>}</div>)}</div></div>}
+    <div className="mt-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-[12px] tabular-nums">
+      <div className={`${row} font-medium`}><span>Total</span><span>{fmtMinor(block.basic)}</span></div>
+      {block.terms.map((t, i) => <div key={i} className={`${row} text-slate-600`}><span className="truncate">{t.sign} {t.name}</span><span>{fmtMinor(t.amount)}</span></div>)}
+      {block.other !== 0n && <div className={`${row} text-slate-500`}><span>Other adjustments</span><span>{fmtMinor(block.other)}</span></div>}
+      <div className={`${row} mt-1 border-t border-slate-300 pt-1 font-semibold text-slate-900`}><span>Net amount</span><span>{fmtMinor(block.net)}</span></div>
+      <p className={`mt-1 text-[10px] ${block.ties ? "text-emerald-700" : "text-slate-500"}`}>{block.ties ? "✓ Matches this ledger line" : `This ledger line is ${fmtMinor(block.ledgerLine)}, a part of the bill`}</p>
     </div>
   );
+}
+
+type CheckItem = { id: number; label: string; find: string };
+/** A searchable list of checkboxes: tick what to include; nothing ticked means no limit. Enter in the search box ticks the first match. */
+export function CheckList({ title, items, selected, onChange, placeholder, emptyText }: { title: string; items: CheckItem[]; selected: number[]; onChange: (ids: number[]) => void; placeholder: string; emptyText: string }) {
+  const [find, setFind] = useState("");
+  const f = find.trim().toLowerCase();
+  const matches = items.filter((x) => !f || x.find.includes(f));
+  const shown = matches.slice(0, FIND_LIMIT), chosen = new Set(selected);
+  const pick = (id: number, on: boolean) => onChange(on ? (chosen.has(id) ? selected : [...selected, id]) : selected.filter((x) => x !== id));
+  return (
+    <fieldset className="rounded-lg border border-slate-200 bg-white p-3">
+      <legend className="sr-only">{title}</legend>
+      <div className="mb-2 flex items-center gap-3 text-[12px]"><span className="font-semibold text-slate-800">{title}</span><button type="button" className="text-cobalt-700 hover:underline" onClick={() => onChange([])}>Clear</button><span className="ml-auto text-slate-400">{selected.length ? `${selected.length} selected` : "All (none ticked)"}</span></div>
+      <label className="mb-2 flex items-center gap-2 rounded border border-slate-300 bg-white px-2 py-1"><Search size={13} className="text-slate-400" /><input value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); const hit = matches[0]; if (hit) { pick(hit.id, true); setFind(""); } } }} placeholder={placeholder} className="w-full bg-transparent text-[12px] outline-none" /></label>
+      <div className="max-h-44 space-y-0.5 overflow-y-auto">
+        {shown.map((x) => <label key={x.id} className="flex items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-slate-50"><input type="checkbox" checked={chosen.has(x.id)} onChange={(e) => pick(x.id, e.target.checked)} className="h-4 w-4 accent-cobalt-700" /><span className="truncate">{x.label}</span></label>)}
+        {matches.length === 0 && <p className="px-1 py-2 text-[12px] text-slate-500">{items.length ? `Nothing matches “${find}”.` : emptyText}</p>}
+        {matches.length > shown.length && <p className="px-1 py-1 text-[11px] text-slate-400">Showing the first {FIND_LIMIT} of {matches.length}: type to narrow.</p>}
+      </div>
+    </fieldset>
+  );
+}
+
+export function RowDetail({ r, show = detailShowAll() }: { r: LedgerReportRow; show?: DetailShow }) {
+  const h = "mb-1 text-[12px] font-semibold text-slate-500";
+  const net = netBlockOf(r);
+  const showProducts = show.products && r.products.length > 0; // only vouchers recorded with products have product lines; cash, bank and journal vouchers do not
+  const showNet = show.terms && !!net;
+  const voucher = [
+    show.voucher && <p key="voucher"><b>{r.sourceLabel}:</b> {r.sourceNumber}</p>,
+    show.ledger && <p key="ledger"><b>Ledger:</b> {r.ledgerName} <span className="font-mono text-[11px] text-slate-500">{r.ledgerCode}</span>{r.subLedgerName ? ` · ${r.subLedgerName}` : ""}</p>,
+    show.reference && <p key="reference"><b>Reference:</b> {r.reference || "—"}</p>,
+    show.remarks && <p key="remarks"><b>Remarks:</b> {r.remarks || "—"}</p>,
+    show.narration && <p key="narration"><b>Narration:</b> {r.narration || "—"}</p>,
+    show.breakup && r.parts.length > 1 && <div key="breakup" className="mt-1"><b>Breakup:</b>{r.parts.map((x, i) => <div key={i} className="flex justify-between gap-4 tabular-nums"><span>{x.narration}</span><span className="whitespace-nowrap">{Number(x.debit) ? `${amount(x.debit)} Dr` : `${amount(x.credit)} Cr`}</span></div>)}</div>,
+  ].filter(Boolean);
+  const trail = [
+    show.status && <p key="status"><b>Status:</b> {r.posted ? "Posted" : "Draft"}</p>,
+    show.postedAt && <p key="postedAt"><b>Posted date:</b> {r.postedAt ? new Date(r.postedAt).toLocaleString() : "—"}</p>,
+    show.postedBy && <p key="postedBy"><b>Posted by:</b> {r.postedByName || "—"}</p>,
+    show.voucherKind && <p key="voucherKind"><b>Voucher kind:</b> {r.voucherLabel}</p>,
+    show.reversal && <p key="reversal"><b>Reversal link:</b> {r.reversalOfId ? `Reverses voucher ID ${r.reversalOfId}` : r.hasReversal ? "A posted reversal exists" : "—"}</p>,
+  ].filter(Boolean);
+  const sections = [
+    voucher.length > 0 && <div key="voucher"><h3 className={h}>Voucher detail</h3>{voucher}</div>,
+    trail.length > 0 && <div key="trail"><h3 className={h}>Posting trail</h3>{trail}</div>,
+    (showProducts || showNet) && <div key="products"><h3 className={h}>Products / lines</h3>
+      {showProducts && <div className="space-y-1">{r.products.map((x, i) => <div key={`${x.id}-${i}`} className="rounded border border-slate-200 bg-white px-2 py-1"><b>{x.description}</b><div className="text-[11px] tabular-nums text-slate-500">{qtyText(x.qty)} {x.unit}{x.altQty ? ` · ${qtyText(x.altQty)} ${x.altUnit}` : ""} × {rateText(x.rate)} · {amount(x.amount)}</div>{(x.location || x.batch || x.expiry) && <div className="text-[10px] text-slate-400">{[x.location, x.batch && `Batch ${x.batch}`, x.expiry && `Expires ${x.expiry}`].filter(Boolean).join(" · ")}</div>}</div>)}</div>}
+      {showNet && net && <NetSummary block={net} />}</div>,
+  ].filter(Boolean);
+  if (!sections.length) return <p className="text-[12px] text-slate-500">Nothing to show for this line. Choose the fields to show under Filters, "Show in Details".</p>;
+  return <div className={`grid gap-4 text-[12px] ${sections.length >= 3 ? "md:grid-cols-3" : sections.length === 2 ? "md:grid-cols-2" : ""}`}>{sections}</div>;
 }
 
 /** Opening / brought-forward / carried-forward / closing line of one ledger. */
@@ -77,10 +139,13 @@ export default function LedgerReportScreen(p: {
   const months = useMemo(() => monthsOf(p.fyStart, p.fyEnd, p.calendar), [p.fyStart, p.fyEnd, p.calendar]);
   const makeQuery = (): Query => {
     const m = pickInitialMonth(months, todayLocal());
-    return { from: m?.from ?? p.fyStart, to: m?.to ?? p.fyEnd, ledgerIds: [], allLedgers: false, subLedgerId: "", productId: "", voucherType: "ALL", status: "POSTED", search: "" };
+    return { from: m?.from ?? p.fyStart, to: m?.to ?? p.fyEnd, ledgerIds: [], allLedgers: false, ...defaultCriteria() };
   };
   const [query, setQuery] = useState<Query>(makeQuery);
   const [draft, setDraft] = useState<Query>(query);
+  // Which fields the Details of a line show: a view choice (no new fetch), remembered in this browser.
+  const [detailShow, setDetailShow] = useState<DetailShow>(() => { try { return parseDetailShow(localStorage.getItem(DETAIL_STORE)); } catch { return detailShowAll(); } });
+  const [draftShow, setDraftShow] = useState<DetailShow>(detailShow);
   const [lookups, setLookups] = useState<LedgerReportLookups | null>(null);
   const [remembered, setRemembered] = useState<Remembered>({ recent: [], all: false });
   const [page, setPage] = useState(1);
@@ -95,7 +160,7 @@ export default function LedgerReportScreen(p: {
   const [viewMode, setViewMode] = useState<"summary" | "lines" | "details">("lines");
   const [groupByFields, setGroupByFields] = useState<LedgerGroupFieldId[]>([]);
   const [groupByOpen, setGroupByOpen] = useState(false);
-  const drillOrigin = useRef<Pick<Query, "ledgerIds" | "allLedgers" | "subLedgerId"> | null>(null);
+  const drillOrigin = useRef<Pick<Query, "ledgerIds" | "allLedgers" | "subLedgerIds"> | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState("");
   const [dateRangeOpen, setDateRangeOpen] = useState(false);
@@ -109,7 +174,7 @@ export default function LedgerReportScreen(p: {
   const single = !query.allLedgers && query.ledgerIds.length === 1;
   const ledgers = lookups?.ledgers ?? [];
   const ledgerById = useMemo(() => new Map(ledgers.map((l) => [l.id, l])), [ledgers]);
-  const scopeKey = `${query.allLedgers ? "all" : query.ledgerIds.join(",")}|${query.subLedgerId}|${query.productId}|${query.voucherType}|${query.status}|${query.search}`;
+  const scopeKey = `${query.allLedgers ? "all" : query.ledgerIds.join(",")}|${query.subLedgerIds.join(",")}|${query.productIds.join(",")}|${query.posted}|${query.drafts}|${query.search}`;
 
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
 
@@ -146,8 +211,7 @@ export default function LedgerReportScreen(p: {
     setLoading(true); setError("");
     if (resultScope.current !== scopeKey) setResult(null); // another ledger or filter: do not show the old rows; a new period or page keeps them, dimmed, until the new ones arrive
     ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
-      ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, subLedgerId: query.subLedgerId, productId: query.productId,
-      voucherType: query.voucherType, status: query.status, search: query.search.trim(), page, pageSize: PAGE_SIZE, ...groupParams })
+      ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, ...filterParams(query), search: query.search.trim(), page, pageSize: PAGE_SIZE, ...groupParams })
       .then((data) => { if (current === requestNo.current) { resultScope.current = scopeKey; setResult(data); } })
       .catch((e: Error) => { if (current === requestNo.current) setError(e.message || "Could not load the ledger."); })
       .finally(() => { if (current === requestNo.current) setLoading(false); });
@@ -177,7 +241,7 @@ export default function LedgerReportScreen(p: {
     if (v === MULTI) return;
     drillOrigin.current = null;
     const scope = v === "" ? { ledgerIds: [], allLedgers: false } : v === ALL ? { ledgerIds: [], allLedgers: true } : { ledgerIds: [Number(v)], allLedgers: false };
-    setQuery((q) => ({ ...q, ...scope, subLedgerId: "" })); setPage(1); setExpanded(null);
+    setQuery((q) => ({ ...q, ...scope, subLedgerIds: [] })); setPage(1); setExpanded(null);
     remember(scope);
   };
   const monthIdx = months.findIndex((m) => m.from === query.from && m.to === query.to);
@@ -195,20 +259,26 @@ export default function LedgerReportScreen(p: {
   }, [ledgers, ledgerById, remembered.recent, query.ledgerIds.length]);
   const ledgerValue = query.allLedgers ? ALL : query.ledgerIds.length > 1 ? MULTI : query.ledgerIds.length === 1 ? String(query.ledgerIds[0]) : "";
   const subsOfLedger = useMemo(() => single ? (lookups?.subLedgers ?? []).filter((s) => s.generalLedgerId === query.ledgerIds[0]) : [], [single, lookups, query.ledgerIds]);
+  const productItems = useMemo<CheckItem[]>(() => (lookups?.products ?? []).map((x) => ({ id: x.id, label: x.description, find: `${x.description} ${x.code}`.toLowerCase() })), [lookups]);
+  const draftScope = draft.allLedgers || draft.ledgerIds.length !== 1; // more than one ledger in play: say which ledger each sub-ledger belongs to
+  const subItems = useMemo<CheckItem[]>(() => (lookups?.subLedgers ?? []).filter((s) => draft.allLedgers || !draft.ledgerIds.length || draft.ledgerIds.includes(s.generalLedgerId))
+    .map((s) => ({ id: s.id, label: draftScope ? `${s.name} · ${ledgerById.get(s.generalLedgerId)?.name ?? ""}` : s.name, find: `${s.name} ${s.code}`.toLowerCase() })), [lookups, draft.allLedgers, draft.ledgerIds, draftScope, ledgerById]);
 
-  const activeFilters = [query.subLedgerId !== "", query.productId !== "", query.voucherType !== "ALL", query.status !== "POSTED", query.search.trim() !== ""].filter(Boolean).length;
+  const activeFilters = [query.subLedgerIds.length > 0, query.productIds.length > 0, !(query.posted && !query.drafts), query.search.trim() !== ""].filter(Boolean).length;
 
   // ---- filter dialog (the less common criteria; everything here is applied together) ----------------------------------------
-  const openFilters = () => { setDateRangeOpen(false); setDateRangeError(""); setDraft({ ...query, ledgerIds: [...query.ledgerIds] }); setDialogError(""); setLedgerFilter(""); setFiltersOpen(true); };
+  const openFilters = () => { setDateRangeOpen(false); setDateRangeError(""); setDraft({ ...query, ledgerIds: [...query.ledgerIds] }); setDraftShow(detailShow); setDialogError(""); setLedgerFilter(""); setFiltersOpen(true); };
   const closeFilters = () => { setFiltersOpen(false); filterButtonRef.current?.focus(); };
   const updateDraft = <K extends keyof Query>(key: K, value: Query[K]) => setDraft((old) => ({ ...old, [key]: value }));
   const applyDraft = (e?: React.FormEvent) => {
     e?.preventDefault();
     setQuery({ ...draft, ledgerIds: [...draft.ledgerIds] }); setPage(1); setExpanded(null);
+    setDetailShow(draftShow); try { localStorage.setItem(DETAIL_STORE, JSON.stringify(draftShow)); } catch { /* not remembered, still applied */ }
     remember({ ledgerIds: draft.ledgerIds, allLedgers: draft.allLedgers });
     closeFilters();
   };
-  const clearDraftFilters = () => setDraft((old) => ({ ...old, subLedgerId: "", productId: "", voucherType: "ALL", status: "POSTED", search: "" }));
+  const clearDraftFilters = () => setDraft((old) => ({ ...old, ...defaultCriteria() }));
+  const toggleIn = <T,>(list: T[], item: T, on: boolean) => on ? (list.includes(item) ? list : [...list, item]) : list.filter((x) => x !== item);
   useEffect(() => { if (filtersOpen) panelRef.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [filtersOpen]);
 
   // ---- data to draw ----------------------------------------------------------------------------------------------------------
@@ -217,7 +287,7 @@ export default function LedgerReportScreen(p: {
   const rows = result?.rows ?? [];
   const showSub = rows.some((r) => r.subLedgerName);
   const cols = showSub ? 7 : 6;
-  const summary = single && !query.subLedgerId ? result?.summary.find((s) => s.generalLedgerId === query.ledgerIds[0]) : undefined;
+  const summary = single && query.subLedgerIds.length === 0 ?result?.summary.find((s) => s.generalLedgerId === query.ledgerIds[0]) : undefined;
   const summaryRows = result?.summary ?? [];
   const availableGroupFields = useMemo(() => viewMode === "summary" ? LEDGER_GROUP_FIELDS.filter((f) => f.summary) : LEDGER_GROUP_FIELDS, [viewMode]);
   const activeGroupByFields = useMemo(() => groupByFields.filter((field) => availableGroupFields.some((f) => f.id === field)), [groupByFields, availableGroupFields]);
@@ -291,8 +361,7 @@ export default function LedgerReportScreen(p: {
       const all: LedgerReportRow[] = [];
       for (let pg = 1; pg <= 100; pg++) {
         const r = await ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
-          ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, subLedgerId: query.subLedgerId, productId: query.productId,
-          voucherType: query.voucherType, status: query.status, search: query.search.trim(), page: pg, pageSize: 200, ...groupParams });
+          ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, ...filterParams(query), search: query.search.trim(), page: pg, pageSize: 200, ...groupParams });
         all.push(...r.rows);
         if (!r.rows.length || all.length >= r.total) break;
       }
@@ -316,19 +385,18 @@ export default function LedgerReportScreen(p: {
   const combo = (value: string, options: ComboOption[], fieldName: string, onChange: (v: string) => void, placeholder: string, extra?: { required?: boolean; onCommit?: () => void; disabled?: boolean }) =>
     <Combobox value={value} options={options} onChange={onChange} fieldName={fieldName} placeholder={placeholder} required={extra?.required} disabled={extra?.disabled} onCommit={extra?.onCommit} />;
   const quickPicks = (remembered.recent.length ? remembered.recent.map((id) => ledgerById.get(id)).filter((l): l is Ledger => !!l) : ledgers.filter((l) => l.isActive)).slice(0, 8);
-  const draftSubs = (lookups?.subLedgers ?? []).filter((s) => draft.allLedgers || !draft.ledgerIds.length || draft.ledgerIds.includes(s.generalLedgerId));
   const lf = ledgerFilter.trim().toLowerCase(), draftLedgerList = ledgers.filter((x) => !lf || `${x.code} ${x.name}`.toLowerCase().includes(lf));
   const periodNote = monthValue === "custom" ? `${shownDate(query.from, p.calendar)} → ${shownDate(query.to, p.calendar)}` : "";
   const drillIntoLedger = (ledgerId: number) => {
-    if (!drillOrigin.current) drillOrigin.current = { ledgerIds: [...query.ledgerIds], allLedgers: query.allLedgers, subLedgerId: query.subLedgerId };
-    const selectedSubLedger = query.subLedgerId !== "" && lookups?.subLedgers.some((s) => s.id === query.subLedgerId && s.generalLedgerId === ledgerId);
-    setQuery((q) => ({ ...q, ledgerIds: [ledgerId], allLedgers: false, subLedgerId: selectedSubLedger ? q.subLedgerId : "" }));
+    if (!drillOrigin.current) drillOrigin.current = { ledgerIds: [...query.ledgerIds], allLedgers: query.allLedgers, subLedgerIds: [...query.subLedgerIds] };
+    const keepSubLedgers = query.subLedgerIds.filter((id) => lookups?.subLedgers.some((s) => s.id === id && s.generalLedgerId === ledgerId));
+    setQuery((q) => ({ ...q, ledgerIds: [ledgerId], allLedgers: false, subLedgerIds: keepSubLedgers }));
     setPage(1); setExpanded(null); setViewMode("lines");
   };
   const returnToSummary = () => {
     const origin = drillOrigin.current;
     if (origin) {
-      setQuery((q) => ({ ...q, ledgerIds: [...origin.ledgerIds], allLedgers: origin.allLedgers, subLedgerId: origin.subLedgerId }));
+      setQuery((q) => ({ ...q, ledgerIds: [...origin.ledgerIds], allLedgers: origin.allLedgers, subLedgerIds: [...origin.subLedgerIds] }));
       drillOrigin.current = null;
       setPage(1); setExpanded(null);
     }
@@ -382,7 +450,7 @@ export default function LedgerReportScreen(p: {
           <td className={`${td} whitespace-nowrap text-right tabular-nums ${Number(r.credit) ? "text-slate-900" : "text-slate-300"}`}>{Number(r.credit) ? amount(r.credit) : "—"}</td>
           <td className={`${td} whitespace-nowrap text-right font-medium tabular-nums`}>{balanceText(r.running)}</td>
         </tr>
-        {open && <tr className="border-b border-slate-200 bg-slate-50"><td colSpan={cols} className="px-10 py-3"><RowDetail r={r} /></td></tr>}
+        {open && <tr className="border-b border-slate-200 bg-slate-50"><td colSpan={cols} className="px-10 py-3"><RowDetail r={r} show={detailShow} /></td></tr>}
       </Fragment>
     );
   };
@@ -428,7 +496,7 @@ export default function LedgerReportScreen(p: {
           <div className="mt-0.5 truncate text-[12px] text-slate-700">{particulars(r)}{r.subLedgerName ? ` · ${r.subLedgerName}` : ""}</div>
           <div className="mt-1.5 grid grid-cols-3 gap-2 border-t border-slate-100 pt-1.5 text-[11px]"><div><div className="text-slate-400">Debit</div><b className="tabular-nums">{Number(r.debit) ? amount(r.debit) : "—"}</b></div><div><div className="text-slate-400">Credit</div><b className="tabular-nums">{Number(r.credit) ? amount(r.credit) : "—"}</b></div><div className="text-right"><div className="text-slate-400">Balance</div><b className="tabular-nums">{balanceText(r.running)}</b></div></div>
         </button>
-        {open && <div className="border-t border-slate-200 bg-slate-50 p-3"><RowDetail r={r} /></div>}
+        {open && <div className="border-t border-slate-200 bg-slate-50 p-3"><RowDetail r={r} show={detailShow} /></div>}
       </article>;
     });
     return [<section key={key} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2"><h3 className="text-[12px] font-semibold text-slate-700">{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{totals.count} rows{totals.count > node.rows.length ? ` · ${node.rows.length} on this page` : ""}</span></h3>{body}<div className="flex justify-between border-t border-slate-200 pt-1 text-[10px] text-slate-500"><span>Subtotal</span><span className="tabular-nums">Dr {amount(fmtMinor(totals.debit))} · Cr {amount(fmtMinor(totals.credit))} · Net {balanceOf(totals.debit - totals.credit)}</span></div></section>];
@@ -439,7 +507,7 @@ export default function LedgerReportScreen(p: {
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white">
       <div ref={barRef} className="lr-bar flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-1" role="toolbar" aria-label="Ledger report controls">
         <div className="w-full min-w-[12rem] sm:w-[17rem]">{combo(ledgerValue, ledgerOptions, "ledger-picker", chooseLedger, lookups ? "Select ledger — type code or name" : "Loading ledgers…", { onCommit: focusLines, disabled: !lookups })}</div>
-        {subsOfLedger.length > 0 && <div className="w-full sm:w-[12rem]">{combo(String(query.subLedgerId), [{ value: "", label: "All sub-ledgers" }, ...subsOfLedger.map((s) => ({ value: String(s.id), label: s.name }))], "ledger-sub-ledger", (v) => { setQuery((q) => ({ ...q, subLedgerId: v ? Number(v) : "" })); setPage(1); setExpanded(null); }, "All sub-ledgers", { onCommit: focusLines })}</div>}
+        {subsOfLedger.length > 0 && <div className="w-full sm:w-[12rem]">{combo(query.subLedgerIds.length > 1 ? MULTI : query.subLedgerIds.length === 1 ? String(query.subLedgerIds[0]) : "", [{ value: "", label: "All sub-ledgers" }, ...(query.subLedgerIds.length > 1 ? [{ value: MULTI, label: `${query.subLedgerIds.length} sub-ledgers selected` }] : []), ...subsOfLedger.map((s) => ({ value: String(s.id), label: s.name }))], "ledger-sub-ledger", (v) => { if (v === MULTI) return; setQuery((q) => ({ ...q, subLedgerIds: v ? [Number(v)] : [] })); setPage(1); setExpanded(null); }, "All sub-ledgers", { onCommit: focusLines })}</div>}
         <div className="flex items-center gap-1">
           <button type="button" className="btn px-1.5" onClick={() => stepMonth(-1)} disabled={monthIdx <= 0} aria-label="Previous month" title="Previous month"><ChevronLeft size={14} /></button>
           <div className="w-[9.5rem]" title={`${shownDate(query.from, p.calendar)} → ${shownDate(query.to, p.calendar)}`}>{combo(monthValue, monthOptions, "ledger-month", (v) => { if (v === "fy") setPeriod(p.fyStart, p.fyEnd); else if (v !== "custom") { const m = months[Number(v)]; if (m) setPeriod(m.from, m.to); } }, "Choose month", { required: true, onCommit: focusLines })}</div>
@@ -493,26 +561,37 @@ export default function LedgerReportScreen(p: {
             <form className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4" onSubmit={applyDraft}>
               {dialogError && <div role="alert" className="mb-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">{dialogError}</div>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <fieldset className="rounded-lg border border-slate-200 bg-white p-3 sm:row-span-2">
+                <fieldset className="rounded-lg border border-slate-200 bg-white p-3">
                   <legend className="sr-only">Ledgers</legend>
-                  <div className="mb-2 flex items-center gap-3 text-[12px]"><span className="font-semibold text-slate-800">Ledgers</span><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraft((old) => ({ ...old, allLedgers: false, ledgerIds: ledgers.filter((x) => x.isActive).map((x) => x.id) }))}>All active</button><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraft((old) => ({ ...old, allLedgers: false, ledgerIds: [], subLedgerId: "" }))}>Clear</button><span className="ml-auto text-slate-400">{draft.allLedgers ? "All ledgers" : draft.ledgerIds.length ? `${draft.ledgerIds.length} selected` : "None selected"}</span></div>
-                  <label className="mb-2 flex items-center gap-2 rounded border border-slate-300 bg-white px-2 py-1"><Search size={13} className="text-slate-400" /><input value={ledgerFilter} onChange={(e) => setLedgerFilter(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); const hit = draftLedgerList[0]; if (hit) { setDraft((old) => old.ledgerIds.includes(hit.id) ? old : { ...old, allLedgers: false, subLedgerId: "", ledgerIds: [...old.ledgerIds, hit.id] }); setLedgerFilter(""); } } }} placeholder="Find a ledger by code or name, Enter to tick the first match…" className="w-full bg-transparent text-[12px] outline-none" /></label>
+                  <div className="mb-2 flex items-center gap-3 text-[12px]"><span className="font-semibold text-slate-800">Ledgers</span><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraft((old) => ({ ...old, allLedgers: false, ledgerIds: ledgers.filter((x) => x.isActive).map((x) => x.id) }))}>All active</button><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraft((old) => ({ ...old, allLedgers: false, ledgerIds: [], subLedgerIds: [] }))}>Clear</button><span className="ml-auto text-slate-400">{draft.allLedgers ? "All ledgers" : draft.ledgerIds.length ? `${draft.ledgerIds.length} selected` : "None selected"}</span></div>
+                  <label className="mb-2 flex items-center gap-2 rounded border border-slate-300 bg-white px-2 py-1"><Search size={13} className="text-slate-400" /><input value={ledgerFilter} onChange={(e) => setLedgerFilter(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); const hit = draftLedgerList[0]; if (hit) { setDraft((old) => old.ledgerIds.includes(hit.id) ? old : { ...old, allLedgers: false, subLedgerIds: [], ledgerIds: [...old.ledgerIds, hit.id] }); setLedgerFilter(""); } } }} placeholder="Find a ledger by code or name, Enter to tick the first match…" className="w-full bg-transparent text-[12px] outline-none" /></label>
                   <div className="max-h-64 space-y-0.5 overflow-y-auto">
-                    <label className="flex items-center gap-2 rounded px-1 py-1 text-[12px] font-medium hover:bg-slate-50"><input type="checkbox" checked={draft.allLedgers} onChange={(e) => setDraft((old) => ({ ...old, allLedgers: e.target.checked, ledgerIds: e.target.checked ? [] : old.ledgerIds, subLedgerId: "" }))} className="h-4 w-4 accent-cobalt-700" /> All ledgers</label>
-                    {draftLedgerList.map((x) => <label key={x.id} className={`flex items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-slate-50 ${x.isActive ? "" : "text-slate-400"}`}><input type="checkbox" checked={draft.ledgerIds.includes(x.id)} onChange={(e) => setDraft((old) => ({ ...old, allLedgers: false, subLedgerId: "", ledgerIds: e.target.checked ? [...old.ledgerIds, x.id] : old.ledgerIds.filter((id) => id !== x.id) }))} className="h-4 w-4 accent-cobalt-700" /><span className="truncate">{x.name}{x.isActive ? "" : " (inactive)"}</span><span className="font-mono text-[11px] text-slate-500">{x.code}</span></label>)}
+                    <label className="flex items-center gap-2 rounded px-1 py-1 text-[12px] font-medium hover:bg-slate-50"><input type="checkbox" checked={draft.allLedgers} onChange={(e) => setDraft((old) => ({ ...old, allLedgers: e.target.checked, ledgerIds: e.target.checked ? [] : old.ledgerIds, subLedgerIds: [] }))} className="h-4 w-4 accent-cobalt-700" /> All ledgers</label>
+                    {draftLedgerList.map((x) => <label key={x.id} className={`flex items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-slate-50 ${x.isActive ? "" : "text-slate-400"}`}><input type="checkbox" checked={draft.ledgerIds.includes(x.id)} onChange={(e) => setDraft((old) => ({ ...old, allLedgers: false, subLedgerIds: [], ledgerIds: e.target.checked ? [...old.ledgerIds, x.id] : old.ledgerIds.filter((id) => id !== x.id) }))} className="h-4 w-4 accent-cobalt-700" /><span className="truncate">{x.name}{x.isActive ? "" : " (inactive)"}</span><span className="font-mono text-[11px] text-slate-500">{x.code}</span></label>)}
                     {draftLedgerList.length === 0 && <p className="px-1 py-2 text-[12px] text-slate-500">No ledger matches “{ledgerFilter}”.</p>}
                   </div>
                 </fieldset>
-                <fieldset className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                <fieldset className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3">
                   <legend className="sr-only">Other criteria</legend>
                   <div className="flex items-center text-[12px]"><span className="font-semibold text-slate-800">Other criteria</span><button type="button" className="ml-auto text-cobalt-700 hover:underline" onClick={clearDraftFilters}>Clear these</button></div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block text-[11px] font-medium text-slate-500">Sub-ledger{combo(String(draft.subLedgerId), [{ value: "", label: "All sub-ledgers" }, ...draftSubs.map((x) => ({ value: String(x.id), label: x.name }))], "ledger-sub-ledger-filter", (v) => updateDraft("subLedgerId", v ? Number(v) : ""), "All sub-ledgers")}</label>
-                    <label className="block text-[11px] font-medium text-slate-500">Product{combo(String(draft.productId), [{ value: "", label: "All products" }, ...(lookups?.products ?? []).map((x) => ({ value: String(x.id), label: x.description }))], "ledger-product", (v) => updateDraft("productId", v ? Number(v) : ""), "All products")}</label>
-                    <label className="block text-[11px] font-medium text-slate-500">Voucher type{combo(draft.voucherType, TYPE_OPTIONS, "ledger-voucher-type", (v) => updateDraft("voucherType", v || "ALL"), "All types", { required: true })}</label>
-                    <label className="block text-[11px] font-medium text-slate-500">Status{combo(draft.status, STATUS_OPTIONS, "ledger-status", (v) => updateDraft("status", v || "POSTED"), "Choose status", { required: true })}</label>
+                  <div>
+                    <div className="mb-1 text-[11px] font-medium text-slate-500">Status</div>
+                    <div className="flex gap-4">
+                      <label className="flex items-center gap-2 rounded px-1 py-0.5 text-[12px] hover:bg-slate-50"><input type="checkbox" checked={draft.posted} disabled={draft.posted && !draft.drafts} onChange={(e) => updateDraft("posted", e.target.checked)} className="h-4 w-4 accent-cobalt-700" /> Posted</label>
+                      <label className="flex items-center gap-2 rounded px-1 py-0.5 text-[12px] hover:bg-slate-50"><input type="checkbox" checked={draft.drafts} disabled={draft.drafts && !draft.posted} onChange={(e) => updateDraft("drafts", e.target.checked)} className="h-4 w-4 accent-cobalt-700" /> Drafts</label>
+                    </div>
                   </div>
                   <label className="block text-[11px] font-medium text-slate-500">Search<span className="mt-0.5 flex items-center gap-2 rounded border border-slate-300 bg-white px-2 py-1.5"><Search size={14} className="text-slate-400" /><input value={draft.search} onChange={(e) => updateDraft("search", e.target.value)} placeholder="Voucher, narration, remarks, ledger or product…" className="w-full bg-transparent text-[12px] outline-none" /></span></label>
+                </fieldset>
+                <CheckList title="Sub-ledgers" items={subItems} selected={draft.subLedgerIds} onChange={(ids) => updateDraft("subLedgerIds", ids)} placeholder="Find a sub-ledger by name or code, Enter to tick the first match…" emptyText="No sub-ledgers for the chosen ledgers." />
+                <CheckList title="Products" items={productItems} selected={draft.productIds} onChange={(ids) => updateDraft("productIds", ids)} placeholder="Find a product by name or code, Enter to tick the first match…" emptyText="No products yet." />
+                <fieldset className="rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2">
+                  <legend className="sr-only">Show in Details</legend>
+                  <div className="mb-2 flex items-center gap-3 text-[12px]"><span className="font-semibold text-slate-800">Show in Details</span><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraftShow(detailShowAll())}>All</button><button type="button" className="text-cobalt-700 hover:underline" onClick={() => setDraftShow(detailShowAll(false))}>None</button><span className="ml-auto text-slate-400">What the opened line of the report shows</span></div>
+                  <div className="grid gap-x-6 gap-y-2 sm:grid-cols-3">{DETAIL_GROUPS.map((g) => <div key={g.title}>
+                    <div className="mb-1 text-[11px] font-medium text-slate-500">{g.title}</div>
+                    {g.fields.map((f) => <label key={f.key} className="flex items-center gap-2 rounded px-1 py-0.5 text-[12px] hover:bg-slate-50"><input type="checkbox" checked={draftShow[f.key as DetailKey]} onChange={(e) => setDraftShow((old) => ({ ...old, [f.key]: e.target.checked }))} className="h-4 w-4 accent-cobalt-700" /><span>{f.label}</span></label>)}
+                  </div>)}</div>
                 </fieldset>
               </div>
             </form>
@@ -593,7 +672,7 @@ export default function LedgerReportScreen(p: {
                           <div className="mt-0.5 truncate text-[12px] text-slate-700">{particulars(r)}{r.subLedgerName ? ` · ${r.subLedgerName}` : ""}</div>
                           <div className="mt-1.5 grid grid-cols-3 gap-2 border-t border-slate-100 pt-1.5 text-[11px]"><div><div className="text-slate-400">Debit</div><b className="tabular-nums">{Number(r.debit) ? amount(r.debit) : "—"}</b></div><div><div className="text-slate-400">Credit</div><b className="tabular-nums">{Number(r.credit) ? amount(r.credit) : "—"}</b></div><div className="text-right"><div className="text-slate-400">Balance</div><b className="tabular-nums">{balanceText(r.running)}</b></div></div>
                         </button>
-                        {open && <div className="border-t border-slate-200 bg-slate-50 p-3"><RowDetail r={r} /></div>}
+                        {open && <div className="border-t border-slate-200 bg-slate-50 p-3"><RowDetail r={r} show={detailShow} /></div>}
                       </article>); })}
                     {b.end && <div className="flex justify-between px-1 pb-1 text-[12px] font-semibold text-slate-800"><span>{b.end.label}</span><span className="tabular-nums">{balanceOf(b.end.balance)}</span></div>}
                   </section>)}

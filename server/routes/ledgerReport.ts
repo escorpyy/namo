@@ -13,12 +13,13 @@ const billVoucher = sql`(EXISTS (SELECT 1 FROM "PurchaseBill" b WHERE b."journal
   OR EXISTS (SELECT 1 FROM "SalesInvoice" s2 WHERE s2."journalVoucherId" = v.id)
   OR EXISTS (SELECT 1 FROM "ReturnNote" r2 WHERE r2."journalVoucherId" = v.id OR r2."reversalVoucherId" = v.id))`;
 const idsFilter = (ids: number[], column: SQL) => ids.length ? sql`AND ${column} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})` : sql``;
-function selectedIds(raw: string | undefined): number[] {
+function selectedIds(raw: string | undefined, what = "ledgers", field = "ledgerIds"): number[] {
   if (!raw) return [];
   const ids = [...new Set(raw.split(",").map((v) => Number(v)))];
-  if (ids.length > 100 || ids.some((v) => !Number.isSafeInteger(v) || v <= 0)) throw new HttpError(400, "Select up to 100 valid ledgers.", "ledgerIds");
+  if (ids.length > 100 || ids.some((v) => !Number.isSafeInteger(v) || v <= 0)) throw new HttpError(400, `Select up to 100 valid ${what}.`, field);
   return ids;
 }
+const inList = (values: (string | number)[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
 
 ledgerReportRouter.get("/lookups", wrap(async (req, res) => {
   const companyId = companyOf(req);
@@ -55,24 +56,27 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
   if (start < fyStart || end > fyEnd) throw new HttpError(400, `Choose dates within fiscal year ${fiscalYear} (${fyStart} to ${fyEnd}).`, "from");
 
   const ledgerIds = selectedIds(q(req, "ledgerIds"));
-  const subLedgerId = q(req, "subLedgerId") ? whole(q(req, "subLedgerId"), "subLedgerId") : null;
+  // Sub-ledgers and products accept one id or a comma list: a line is kept when it belongs to ANY ticked one.
+  const subLedgerIds = selectedIds(q(req, "subLedgerId"), "sub-ledgers", "subLedgerId");
   const page = Math.max(1, Math.min(100000, Number(q(req, "page") || 1) || 1));
   const pageSize = Math.max(20, Math.min(200, Number(q(req, "pageSize") || 100) || 100));
   const offset = (page - 1) * pageSize;
-  const status = q(req, "status") || "POSTED";
-  if (!["POSTED", "DRAFT", "ALL"].includes(status)) throw new HttpError(400, "Status must be POSTED, DRAFT or ALL.", "status");
+  // status: POSTED, DRAFT or ALL, or a list such as "POSTED,DRAFT" (both ticked = ALL).
+  const statuses = [...new Set((q(req, "status") || "POSTED").split(",").map((v) => v.trim()))];
+  if (statuses.some((v) => !["POSTED", "DRAFT", "ALL"].includes(v))) throw new HttpError(400, "Status must be POSTED, DRAFT or ALL.", "status");
+  const status = statuses.includes("ALL") || (statuses.includes("POSTED") && statuses.includes("DRAFT")) ? "ALL" : statuses[0];
   const voucherType = q(req, "voucherType") || "ALL";
   if (!["ALL", "JOURNAL", "CASH_BANK"].includes(voucherType)) throw new HttpError(400, "Invalid voucher type.", "voucherType");
-  const productId = q(req, "productId") ? whole(q(req, "productId"), "productId") : null;
+  const productIds = selectedIds(q(req, "productId"), "products", "productId");
   const search = (q(req, "search") || "").trim().slice(0, 120);
   const ledgerScope = idsFilter(ledgerIds, sql`g.id`);
-  // With a sub-ledger chosen, its statement carries its own opening balance, period totals and running balance (never the whole ledger's).
-  const subOnLine = subLedgerId ? sql`AND l."subLedgerId" = ${subLedgerId}` : sql``;
-  const subOnOpening = subLedgerId ? sql`AND o."subLedgerId" = ${subLedgerId}` : sql``;
-  const subOnOpeningRows = subLedgerId ? sql`AND ob."subLedgerId" = ${subLedgerId}` : sql``;
+  // With sub-ledgers chosen, the statement carries only their own opening balance, period totals and running balance (never the whole ledger's).
+  const subOnLine = subLedgerIds.length ? sql`AND l."subLedgerId" IN (${inList(subLedgerIds)})` : sql``;
+  const subOnOpening = subLedgerIds.length ? sql`AND o."subLedgerId" IN (${inList(subLedgerIds)})` : sql``;
+  const subOnOpeningRows = subLedgerIds.length ? sql`AND ob."subLedgerId" IN (${inList(subLedgerIds)})` : sql``;
 
   // Stock ledgers move by themselves with the stock (see stockLedgerAuto); not for a sub-ledger statement.
-  const auto = subLedgerId ? [] : await stockAutoRows(db, { companyId, branchId, fiscalYear, start, end });
+  const auto = subLedgerIds.length ? [] : await stockAutoRows(db, { companyId, branchId, fiscalYear, start, end });
   const autoSql = stockAutoSql(auto);
 
   // Summary grouping stays stable at the ledger/party-master level; transaction totals remain calculated independently below.
@@ -137,8 +141,8 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
   if (status === "POSTED") filters.push(sql`x.posted = true`);
   if (status === "DRAFT") filters.push(sql`x.posted = false`);
   if (voucherType !== "ALL") filters.push(sql`x.kind = ${voucherType}`);
-  if (subLedgerId) filters.push(sql`x."subLedgerId" = ${subLedgerId}`);
-  if (productId) filters.push(sql`x."productIds" @> to_jsonb(ARRAY[${productId}]::int[])`);
+  if (subLedgerIds.length) filters.push(sql`x."subLedgerId" IN (${inList(subLedgerIds)})`);
+  if (productIds.length) filters.push(sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(x."productIds") AS pid(v) WHERE pid.v::int IN (${inList(productIds)}))`);
   if (search) filters.push(sql`(x."voucherNumber" ILIKE ${`%${search}%`} OR COALESCE(x.remarks,'') ILIKE ${`%${search}%`} OR COALESCE(x.narration,'') ILIKE ${`%${search}%`} OR COALESCE(x.reference,'') ILIKE ${`%${search}%`} OR x."ledgerName" ILIKE ${`%${search}%`} OR COALESCE(x."subLedgerName",'') ILIKE ${`%${search}%`} OR x.products::text ILIKE ${`%${search}%`})`);
   const where = sql.join(filters, sql` AND `);
   const rowOrder = ledgerIds.length !== 1 ? sql`"ledgerCode", d, "voucherNumber", "voucherId", "lineId"` : sql`d, "voucherNumber", "voucherId", "lineId"`;
@@ -194,7 +198,11 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         COALESCE(sp.products, pp.products, rp.products, '[]'::jsonb) AS products,
         COALESCE(sp.ids, pp.ids, rp.ids, '[]'::jsonb) AS "productIds",
         CASE WHEN si.id IS NOT NULL THEN 'sales-invoices' WHEN ia.id IS NOT NULL THEN 'purchase-import-assessments' WHEN pb.id IS NOT NULL THEN 'purchase-bills' WHEN rn.kind = 'SALES' THEN 'sales-returns' WHEN rn.id IS NOT NULL THEN 'purchase-returns' ELSE 'journal' END AS "sourceScreen",
-        COALESCE(si.id, ia.id, pb.id, rn.id, v.id) AS "sourceId"
+        COALESCE(si.id, ia.id, pb.id, rn.id, v.id) AS "sourceId",
+        COALESCE(stt.terms, ptt.terms, rtt.terms, '[]'::jsonb) AS terms,
+        CASE WHEN si.id IS NOT NULL THEN jsonb_build_object('basic', si."basicAmount"::text, 'terms', si."termAmount"::text, 'total', si."totalAmount"::text)
+          WHEN ia.id IS NULL AND pb.id IS NOT NULL THEN jsonb_build_object('basic', pb."basicAmount"::text, 'terms', pb."termAmount"::text, 'total', pb."totalAmount"::text)
+          WHEN rn.id IS NOT NULL THEN jsonb_build_object('basic', rn."basicAmount"::text, 'terms', rn."termAmount"::text, 'total', rn."totalAmount"::text) END AS "docTotals"
       FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id = l."journalVoucherId"
       JOIN "GeneralLedger" g ON g.id = l."generalLedgerId" LEFT JOIN "SubLedger" s ON s.id = l."subLedgerId"
       LEFT JOIN "User" u ON u.id = v."postedBy" LEFT JOIN "JournalVoucher" rv ON rv."reversalOfId" = v.id AND rv."isPosted" = true
@@ -223,6 +231,24 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
           jsonb_agg(p.id) AS ids
         FROM "ReturnNoteLine" nl JOIN "Product" p ON p.id = nl."productId" JOIN "ProductUnit" pu ON pu.id = nl."unitId" WHERE nl."returnNoteId" = rn.id
       ) rp ON true
+      -- The bill's terms by name (header and line-level ones added together, zero ones left out): the "+/- terms = net" block of the line's detail.
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('name', n.name, 'nature', n.nature, 'amount', n.amt::text) ORDER BY n.seq, n.name) AS terms
+        FROM (SELECT tm.name, t.nature::text AS nature, SUM(t."finalAmount") AS amt, MIN(t.sequence) AS seq
+          FROM "SalesDocumentTerm" t JOIN "SalesTerm" tm ON tm.id = t."termId"
+          WHERE t."documentType" = 'SALES_INVOICE' AND t."documentId" = si.id GROUP BY tm.name, t.nature HAVING SUM(t."finalAmount") <> 0) n
+      ) stt ON true
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('name', n.name, 'nature', n.nature, 'amount', n.amt::text) ORDER BY n.seq, n.name) AS terms
+        FROM (SELECT tm.name, t.nature::text AS nature, SUM(t."finalAmount") AS amt, MIN(t.sequence) AS seq
+          FROM "PurchaseDocumentTerm" t JOIN "PurchaseTerm" tm ON tm.id = t."termId"
+          WHERE t."documentType" = 'PURCHASE_BILL' AND t."documentId" = pb.id AND ia.id IS NULL GROUP BY tm.name, t.nature HAVING SUM(t."finalAmount") <> 0) n
+      ) ptt ON true
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('name', n.name, 'nature', n.nature, 'amount', n.amt::text) ORDER BY n.seq, n.name) AS terms
+        FROM (SELECT t."termName" AS name, t.nature, SUM(t.amount) AS amt, MIN(t.sequence) AS seq
+          FROM "ReturnNoteTerm" t WHERE t."returnNoteId" = rn.id GROUP BY t."termName", t.nature HAVING SUM(t.amount) <> 0) n
+      ) rtt ON true
       WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear}
         AND v."voucherDate" BETWEEN ${start}::date AND ${end}::date ${idsFilter(ledgerIds, sql`g.id`)} ${subOnLine}
       UNION ALL
@@ -231,7 +257,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         v."payeeReference", v."reversalOfId", (rv.id IS NOT NULL), g.code, g.name,
         ${grouped ? sql`sg.id, sg.code, sg.description, ag.id, ag.code, ag.description, COALESCE(ledgerParty."agentId", g."agentId"), a.code, a.name, COALESCE(pt."subAreaId", g."subAreaId"), sa.code, sa.name, ar.id, ar.code, ar.name, NULL::int, NULL::text, NULL::text` : attrNoneCb},
         s.code, s.name,
-        l.debit::text, l.credit::text, v."voucherNumber", 'Cash / bank voucher', '[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id
+        l.debit::text, l.credit::text, v."voucherNumber", 'Cash / bank voucher', '[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id, '[]'::jsonb, NULL::jsonb
       FROM "CashBankVoucherLine" l JOIN "CashBankVoucher" v ON v.id = l."cashBankVoucherId"
       JOIN "GeneralLedger" g ON g.id = l."generalLedgerId" LEFT JOIN "SubLedger" s ON s.id = l."subLedgerId"
       ${grouped ? sql`LEFT JOIN "AccountSubGroup" sg ON sg.id = g."accountSubGroupId" JOIN "AccountGroup" ag ON ag.id = g."accountGroupId"
@@ -249,7 +275,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         NULL::text, NULL::int, false, g.code, g.name,
         ${grouped ? sql`sg.id, sg.code, sg.description, ag.id, ag.code, ag.description, COALESCE(ledgerParty."agentId", g."agentId"), a.code, a.name, COALESCE(pt."subAreaId", g."subAreaId"), sa2.code, sa2.name, ar.id, ar.code, ar.name, NULL::int, NULL::text, NULL::text` : attrNoneCb},
         NULL::text, NULL::text,
-        sa.dr::text, sa.cr::text, 'STOCK'::text, 'Stock valuation (automatic)', '[]'::jsonb, '[]'::jsonb, 'inv-stock-valuation'::text, 0
+        sa.dr::text, sa.cr::text, 'STOCK'::text, 'Stock valuation (automatic)', '[]'::jsonb, '[]'::jsonb, 'inv-stock-valuation'::text, 0, '[]'::jsonb, NULL::jsonb
       FROM ${autoSql} JOIN "GeneralLedger" g ON g.id = sa.gl
       ${grouped ? sql`LEFT JOIN "AccountSubGroup" sg ON sg.id = g."accountSubGroupId" JOIN "AccountGroup" ag ON ag.id = g."accountGroupId"
       LEFT JOIN "Party" ledgerParty ON ledgerParty."generalLedgerId" = g.id
@@ -269,7 +295,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         JSONB_AGG(JSONB_BUILD_OBJECT('narration', x.narration, 'debit', x.debit, 'credit', x.credit)) OVER w AS parts
       FROM keyed x WINDOW w AS (PARTITION BY x.k ORDER BY x."lineId" ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
     ), raw AS (
-      SELECT m."lineId", m."voucherId", m."generalLedgerId", m."subLedgerId", m."d", m."voucherNumber", m."kind", m."voucherLabel", m."posted", m."postedAt", m."postedBy", m."postedByName", m."remarks", m."reference", m."reversalOfId", m."hasReversal", m."ledgerCode", m."ledgerName", m."accountSubGroupId", m."accountSubGroupCode", m."accountSubGroupName", m."accountGroupId", m."accountGroupCode", m."accountGroupName", m."agentId", m."agentCode", m."agentName", m."subAreaId", m."subAreaCode", m."subAreaName", m."areaId", m."areaCode", m."areaName", m."invoiceAgentId", m."invoiceAgentCode", m."invoiceAgentName", m."subLedgerCode", m."subLedgerName", m."sourceNumber", m."sourceLabel", m."products", m."productIds", m."sourceScreen", m."sourceId", m."allNarration" AS narration, m.parts,
+      SELECT m."lineId", m."voucherId", m."generalLedgerId", m."subLedgerId", m."d", m."voucherNumber", m."kind", m."voucherLabel", m."posted", m."postedAt", m."postedBy", m."postedByName", m."remarks", m."reference", m."reversalOfId", m."hasReversal", m."ledgerCode", m."ledgerName", m."accountSubGroupId", m."accountSubGroupCode", m."accountSubGroupName", m."accountGroupId", m."accountGroupCode", m."accountGroupName", m."agentId", m."agentCode", m."agentName", m."subAreaId", m."subAreaCode", m."subAreaName", m."areaId", m."areaCode", m."areaName", m."invoiceAgentId", m."invoiceAgentCode", m."invoiceAgentName", m."subLedgerCode", m."subLedgerName", m."sourceNumber", m."sourceLabel", m."products", m."productIds", m."sourceScreen", m."sourceId", m."terms", m."docTotals", m."allNarration" AS narration, m.parts,
         GREATEST(m.net, 0)::numeric(18,2)::text AS debit, GREATEST(-m.net, 0)::numeric(18,2)::text AS credit
       FROM wound m WHERE m.rn = 1
     ), opening AS (

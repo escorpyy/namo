@@ -29,8 +29,18 @@ describe("ledger report source record (Ctrl+Enter)", () => {
     expect(route).toContain('COALESCE(si.id, ia.id, pb.id, rn.id, v.id) AS "sourceId"');
     expect(route).toContain(`'[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id`);
   });
-  it("adds the same two trailing columns to both halves of the UNION", () => {
+  it("adds the same trailing columns to every part of the UNION", () => {
     expect(route).toContain(`AS "productIds",\n        CASE WHEN si.id IS NOT NULL THEN 'sales-invoices'`);
-    expect(route).toContain(`'[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id\n      FROM "CashBankVoucherLine" l`);
+    // journal part: ..., sourceScreen, sourceId, terms, docTotals
+    expect(route).toContain(`AS "sourceId",\n        COALESCE(stt.terms, ptt.terms, rtt.terms, '[]'::jsonb) AS terms,`);
+    expect(route).toContain(`END AS "docTotals"\n      FROM "JournalVoucherLine" l`);
+    // cash/bank and stock parts end with the same two: no terms, no document totals
+    expect(route).toContain(`'[]'::jsonb, '[]'::jsonb, 'cash-bank'::text, v.id, '[]'::jsonb, NULL::jsonb\n      FROM "CashBankVoucherLine" l`);
+    expect(route).toContain(`'inv-stock-valuation'::text, 0, '[]'::jsonb, NULL::jsonb\n      FROM \${autoSql}`);
+    expect(route).toContain('m."sourceId", m."terms", m."docTotals"');
+  });
+  it("keeps zero-amount terms out and adds header and line-level amounts of a term together", () => {
+    expect(route).toContain('GROUP BY tm.name, t.nature HAVING SUM(t."finalAmount") <> 0');
+    expect(route).toContain('GROUP BY t."termName", t.nature HAVING SUM(t.amount) <> 0');
   });
 });

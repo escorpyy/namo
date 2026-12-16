@@ -16,17 +16,64 @@ export function minor(v: string): bigint {
   return m[1] ? -n : n;
 }
 
+/** "1234567" -> "12,34,567" (Indian grouping of whole-number digits). */
+const groupIndian = (digits: string) => digits.length > 3 ? `${digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${digits.slice(-3)}` : digits;
+
 /** Paisa -> "1,23,456.00" (Indian grouping), sign kept. */
 export function fmtMinor(v: bigint): string {
   const a = v < 0n ? -v : v;
-  const digits = (a / 100n).toString();
   const tail = String(a % 100n).padStart(2, "0");
-  const grouped = digits.length > 3 ? `${digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${digits.slice(-3)}` : digits;
-  return `${v < 0n ? "-" : ""}${grouped}.${tail}`;
+  return `${v < 0n ? "-" : ""}${groupIndian((a / 100n).toString())}.${tail}`;
 }
 
 /** A ledger amount as text: two decimals, Indian grouping ("250.000000" from the database becomes "250.00"). */
 export const amount = (v: string) => fmtMinor(minor(v));
+
+/**
+ * A decimal text with at least `min` and at most `max` decimals, rounded half up, Indian grouping, no floating point:
+ * "12.345678" with (2, 4) is "12.3457"; "5.000000" with (2, 3) is "5.00"; "0.125" with (2, 3) stays "0.125". Not a number counts as zero.
+ */
+export function fmtDecimal(v: string | null | undefined, min: number, max: number): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(v ?? "");
+  const sign = m?.[1] ?? "", int = m?.[2] ?? "0", frac = m?.[3] ?? "";
+  let scaled = BigInt(int) * 10n ** BigInt(max) + BigInt((frac + "0".repeat(max)).slice(0, max) || "0");
+  if (frac.length > max && frac.charCodeAt(max) >= 53) scaled += 1n;
+  const digits = scaled.toString().padStart(max + 1, "0");
+  const whole = digits.slice(0, digits.length - max);
+  const decimals = digits.slice(digits.length - max).replace(/0+$/, "").padEnd(min, "0");
+  return `${sign && scaled !== 0n ? "-" : ""}${groupIndian(whole)}${decimals ? `.${decimals}` : ""}`;
+}
+/** Quantities: 2 decimals, a third only when the quantity really has one (0.125 kg stays 0.125). */
+export const qtyText = (v: string | null | undefined) => fmtDecimal(v, 2, 3);
+/** Rates: 2 decimals, up to 4 when the rate really has them (a rate is stored to 6 and an amount follows from it). */
+export const rateText = (v: string | null | undefined) => fmtDecimal(v, 2, 4);
+
+/** What the "+/- terms = net" block of a bill line shows. All figures in paisa. */
+export type NetBlock = {
+  /** the items total, before any term */
+  basic: bigint;
+  /** each term by name with its sign: "+" adds to the bill, "−" takes off */
+  terms: { name: string; sign: "+" | "−"; amount: bigint }[];
+  /** whatever the stored bill total holds beyond items and listed terms (normally 0; shown as its own line when not) */
+  other: bigint;
+  /** the bill total: what the party's ledger is debited or credited */
+  net: bigint;
+  /** this ledger line's own figure (debit less credit, as an amount) */
+  ledgerLine: bigint;
+  /** true when this ledger line is the whole bill, i.e. the net above matches it */
+  ties: boolean;
+};
+/** null when the line is not a bill, or the bill has no terms to show. */
+export function netBlockOf(r: Pick<LedgerReportRow, "terms" | "docTotals" | "debit" | "credit">): NetBlock | null {
+  if (!r.docTotals) return null;
+  const basic = minor(r.docTotals.basic), net = minor(r.docTotals.total);
+  const terms = (r.terms ?? []).map((t) => ({ name: t.name, sign: t.nature === "DEDUCTIVE" ? "−" as const : "+" as const, amount: minor(t.amount) })).filter((t) => t.amount !== 0n);
+  const signed = terms.reduce((sum, t) => sum + (t.sign === "−" ? -t.amount : t.amount), 0n);
+  const other = net - basic - signed;
+  if (!terms.length && other === 0n) return null;
+  const line = minor(r.debit) - minor(r.credit), ledgerLine = line < 0n ? -line : line;
+  return { basic, terms, other, net, ledgerLine, ties: ledgerLine === net };
+}
 
 /** A signed balance as one figure on one side: "1,000.00 Dr" / "250.00 Cr" (debit is positive). */
 export const balanceOf = (v: bigint) => `${fmtMinor(v < 0n ? -v : v)} ${v < 0n ? "Cr" : "Dr"}`;
@@ -155,4 +202,31 @@ export function csvCell(v: string | number | null | undefined, kind: "text" | "n
   let s = String(v ?? "");
   if (kind === "text" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return `"${s.replaceAll('"', '""')}"`;
+}
+
+/** The fields of a ledger line's Details panel, in the order and groups they are drawn. The person ticks which ones to show. */
+export const DETAIL_GROUPS = [
+  { title: "Voucher detail", fields: [
+    { key: "voucher", label: "Voucher number" }, { key: "ledger", label: "Ledger / sub-ledger" }, { key: "reference", label: "Reference" },
+    { key: "remarks", label: "Remarks" }, { key: "narration", label: "Narration" }, { key: "breakup", label: "Breakup" },
+  ] },
+  { title: "Posting trail", fields: [
+    { key: "status", label: "Status" }, { key: "postedAt", label: "Posted date" }, { key: "postedBy", label: "Posted by" },
+    { key: "voucherKind", label: "Voucher kind" }, { key: "reversal", label: "Reversal link" },
+  ] },
+  { title: "Products", fields: [{ key: "products", label: "Product details" }, { key: "terms", label: "Terms and net amount" }] },
+] as const;
+export type DetailKey = (typeof DETAIL_GROUPS)[number]["fields"][number]["key"];
+export type DetailShow = Record<DetailKey, boolean>;
+export const DETAIL_KEYS: DetailKey[] = DETAIL_GROUPS.flatMap((g) => g.fields.map((f) => f.key));
+/** Every field shown, or none. */
+export const detailShowAll = (on = true): DetailShow => Object.fromEntries(DETAIL_KEYS.map((k) => [k, on])) as DetailShow;
+/** Reads a saved choice back: unknown or missing keys fall back to shown, so a field added later appears by itself. */
+export function parseDetailShow(raw: string | null | undefined): DetailShow {
+  const all = detailShowAll();
+  try {
+    const saved = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
+    if (saved && typeof saved === "object") for (const k of DETAIL_KEYS) if (typeof saved[k] === "boolean") all[k] = saved[k] as boolean;
+  } catch { /* unreadable: show everything */ }
+  return all;
 }

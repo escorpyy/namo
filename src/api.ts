@@ -245,6 +245,10 @@ const qstr = (o: Record<string, string | number | undefined | null>) =>
   Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
 
 export interface LedgerReportProduct { id: number; code: string; description: string; qty: string; unit: string; altQty?: string | null; altUnit?: string | null; rate: string; amount: string; location?: string | null; batch?: string | null; expiry?: string | null }
+/** One billing term of a bill, by name, with header and line-level amounts added together (always positive: `nature` gives the sign). */
+export interface LedgerReportTerm { name: string; nature: "ADDITIVE" | "DEDUCTIVE"; amount: string }
+/** The bill's stored totals: items total, the net of its terms (signed) and the total it posted to the party. */
+export interface LedgerReportDocTotals { basic: string; terms: string; total: string }
 export interface LedgerReportRow {
   lineId: number; voucherId: number; generalLedgerId: number; subLedgerId: number | null; d: string; voucherNumber: string;
   kind: "JOURNAL" | "CASH_BANK" | "STOCK"; voucherLabel: string; posted: boolean; postedAt: string | null; postedBy: number | null; postedByName: string | null;
@@ -257,7 +261,10 @@ export interface LedgerReportRow {
   subLedgerCode: string | null; subLedgerName: string | null; debit: string; credit: string;
   /** the voucher lines behind this row: more than one when a bill's entries on this ledger are shown as one net figure */
   parts: { narration: string | null; debit: string; credit: string }[];
-  sourceNumber: string; sourceLabel: string; /** the screen that owns the source record (App screen id) and the record's id there, so a line can open it */ sourceScreen: string; sourceId: number; products: LedgerReportProduct[]; productIds: number[]; running: string; total: number;
+  sourceNumber: string; sourceLabel: string; /** the screen that owns the source record (App screen id) and the record's id there, so a line can open it */ sourceScreen: string; sourceId: number; products: LedgerReportProduct[]; productIds: number[];
+  /** Sales invoices, purchase bills and returns only: the terms behind the bill and its stored totals. Missing on other lines. */
+  terms?: LedgerReportTerm[]; docTotals?: LedgerReportDocTotals | null;
+  running: string; total: number;
   /** Present only when the request asked for groupBy: the server's group key and label for each level, in the order asked. A null key is "Unassigned". */
   groupKeys?: (string | null)[]; groupLabels?: string[];
 }
@@ -284,7 +291,7 @@ export const dayBookApi = {
 
 export const ledgerReportApi = {
   lookups: (companyId: number) => req<LedgerReportLookups>(`/api/ledger-report/lookups?companyId=${companyId}`),
-  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; ledgerIds?: string; subLedgerId?: number | ""; page?: number; pageSize?: number; status?: string; voucherType?: string; productId?: number | ""; search?: string; groupBy?: string; monthBounds?: string }) =>
+  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; ledgerIds?: string; /** one id or a comma list */ subLedgerId?: number | string; page?: number; pageSize?: number; /** POSTED, DRAFT, ALL or a comma list */ status?: string; voucherType?: string; /** one id or a comma list */ productId?: number | string; search?: string; groupBy?: string; monthBounds?: string }) =>
     req<LedgerReportResult>(`/api/ledger-report?${qstr(p)}`),
 };
 

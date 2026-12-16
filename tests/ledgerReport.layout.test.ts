@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDay, amount, balanceOf, buildBlocks, csvCell, fmtMinor, minor, monthsOf, pickInitialMonth, todayLocal, voucherRef } from "../src/lib/ledgerReportLayout";
+import { addDay, amount, balanceOf, buildBlocks, csvCell, DETAIL_GROUPS, DETAIL_KEYS, detailShowAll, fmtDecimal, fmtMinor, minor, monthsOf, netBlockOf, parseDetailShow, pickInitialMonth, qtyText, rateText, todayLocal, voucherRef } from "../src/lib/ledgerReportLayout";
 import { buildLedgerGroupTree, firstLedgerGroupRow } from "../src/lib/ledgerReportGrouping";
 import type { LedgerReportRow, LedgerReportSummary } from "../src/api";
 
@@ -178,5 +178,90 @@ describe("ledger report voucher label", () => {
   it("falls back to the voucher number and to the raw label for an unknown module", () => {
     expect(voucherRef({ sourceLabel: "Journal voucher", sourceNumber: "", voucherNumber: "JV-7" })).toBe("Journal ## JV-7");
     expect(voucherRef({ sourceLabel: "Stock transfer", sourceNumber: "ST-1", voucherNumber: "x" })).toBe("Stock transfer ## ST-1");
+  });
+});
+
+describe("ledger report detail numbers", () => {
+  it("shows amounts with exactly two decimals", () => {
+    expect(amount("1234.5")).toBe("1,234.50");
+    expect(amount("250.000000")).toBe("250.00");
+    expect(amount("0.005")).toBe("0.01");
+  });
+  it("shows quantities with two decimals, a third only when it is really there", () => {
+    expect(qtyText("5.000000")).toBe("5.00");
+    expect(qtyText("5")).toBe("5.00");
+    expect(qtyText("2.500000")).toBe("2.50");
+    expect(qtyText("0.125")).toBe("0.125");
+    expect(qtyText("12.1239")).toBe("12.124");
+    expect(qtyText("1234567.5")).toBe("12,34,567.50");
+  });
+  it("shows rates with two decimals, up to four when the rate has them", () => {
+    expect(rateText("100.000000")).toBe("100.00");
+    expect(rateText("12.345678")).toBe("12.3457");
+    expect(rateText("12.340000")).toBe("12.34");
+    expect(rateText("12.3050")).toBe("12.305");
+    expect(rateText("0.00004")).toBe("0.00");
+    expect(rateText("0.00005")).toBe("0.0001");
+  });
+  it("rounds half up without floating point and keeps the sign only for a non-zero result", () => {
+    expect(fmtDecimal("1.005", 2, 2)).toBe("1.01");
+    expect(fmtDecimal("-2.5", 2, 3)).toBe("-2.50");
+    expect(fmtDecimal("-0.0001", 2, 3)).toBe("0.00");
+    expect(fmtDecimal("9.9996", 2, 3)).toBe("10.00");
+    expect(fmtDecimal("", 2, 3)).toBe("0.00");
+    expect(fmtDecimal(null, 2, 3)).toBe("0.00");
+    expect(fmtDecimal("abc", 2, 3)).toBe("0.00");
+  });
+});
+
+describe("ledger report net amount block", () => {
+  const bill = { debit: "0", credit: "950.00", docTotals: { basic: "1000.000000", terms: "-50.000000", total: "950.000000" },
+    terms: [{ name: "Trade Discount", nature: "DEDUCTIVE" as const, amount: "100.000000" }, { name: "Freight", nature: "ADDITIVE" as const, amount: "50.000000" }] };
+  it("lists total, each term with its sign, and the net that matches the party's ledger line", () => {
+    expect(netBlockOf(bill)).toEqual({ basic: 100000n, terms: [{ name: "Trade Discount", sign: "−", amount: 10000n }, { name: "Freight", sign: "+", amount: 5000n }], other: 0n, net: 95000n, ledgerLine: 95000n, ties: true });
+  });
+  it("says so when a ledger's line is only a part of the bill", () => {
+    expect(netBlockOf({ ...bill, debit: "1000.00", credit: "0" })).toMatchObject({ net: 95000n, ledgerLine: 100000n, ties: false });
+  });
+  it("always adds up: anything the stored total holds beyond the items and listed terms shows as its own line", () => {
+    const b = netBlockOf({ ...bill, docTotals: { basic: "1000", terms: "-49.60", total: "950.40" } })!;
+    expect(b.other).toBe(40n);
+    expect(b.basic + b.terms.reduce((sum, t) => sum + (t.sign === "−" ? -t.amount : t.amount), 0n) + b.other).toBe(b.net);
+  });
+  it("is absent for a line that is not a bill, and for a bill without terms", () => {
+    expect(netBlockOf({ debit: "10", credit: "0", docTotals: null, terms: [] })).toBeNull();
+    expect(netBlockOf({ debit: "10", credit: "0", docTotals: undefined, terms: undefined })).toBeNull();
+    expect(netBlockOf({ debit: "0", credit: "1000", docTotals: { basic: "1000", terms: "0", total: "1000" }, terms: [] })).toBeNull();
+  });
+  it("ignores a zero term", () => {
+    expect(netBlockOf({ ...bill, terms: [...bill.terms, { name: "Round off", nature: "ADDITIVE", amount: "0.000000" }] })!.terms).toHaveLength(2);
+  });
+});
+
+describe("ledger report Details field choice", () => {
+  it("lists every field once, in groups, and the keys match the list", () => {
+    expect(DETAIL_KEYS.length).toBe(new Set(DETAIL_KEYS).size);
+    expect(DETAIL_GROUPS.flatMap((g) => g.fields.map((f) => f.key))).toEqual(DETAIL_KEYS);
+    for (const k of ["remarks", "narration", "postedBy", "postedAt", "products"]) expect(DETAIL_KEYS).toContain(k);
+  });
+  it("starts with everything shown, or everything hidden", () => {
+    expect(Object.values(detailShowAll())).not.toContain(false);
+    expect(Object.values(detailShowAll(false))).not.toContain(true);
+    expect(Object.keys(detailShowAll()).sort()).toEqual([...DETAIL_KEYS].sort());
+  });
+  it("reads a saved choice back, and falls back to everything shown when it is missing or unreadable", () => {
+    const saved = JSON.stringify({ ...detailShowAll(), remarks: false, narration: false });
+    const got = parseDetailShow(saved);
+    expect(got.remarks).toBe(false);
+    expect(got.narration).toBe(false);
+    expect(got.postedBy).toBe(true);
+    for (const bad of [null, undefined, "", "{not json", "42", "[]", "null"]) expect(parseDetailShow(bad)).toEqual(detailShowAll());
+  });
+  it("a field added later shows by itself, and junk values in the saved choice are ignored", () => {
+    const got = parseDetailShow(JSON.stringify({ remarks: false, postedBy: "no", unknownField: false }));
+    expect(got.remarks).toBe(false);
+    expect(got.postedBy).toBe(true);
+    expect(got.products).toBe(true);
+    expect(Object.keys(got)).not.toContain("unknownField");
   });
 });
