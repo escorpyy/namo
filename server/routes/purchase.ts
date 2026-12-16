@@ -190,6 +190,7 @@ const billInput = (b: any, base: { companyId: number; branchId: number; id?: num
 });
 
 purchaseRouter.get("/bills", wrap(async (req, res) => { res.json(await P.listPurchaseBills(filterOf(req))); }));
+purchaseRouter.get("/bills/register", wrap(async (req, res) => { res.json(await P.purchaseRegister(filterOf(req))); }));
 // A starting point for a bill from a confirmed challan (nothing is saved). Declared before "/bills/:id" so "from-challan" is not read as an id.
 purchaseRouter.get("/bills/from-challan/:challanId", wrap(async (req, res) => {
   const challanId = idOf(req, "challanId"); await owned("challan", challanId, companyOf(req));

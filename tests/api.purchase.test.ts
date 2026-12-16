@@ -798,4 +798,12 @@ describe.skipIf(!DB_READY)("Purchase documents (API)", () => {
       expect(r.body.field).toBe("purchaseType");
     });
   });
+  it("register: item lines with terms that add up to each bill total", async () => {
+    await mkBill({ terms: standardTerms() });
+    const r = await call("GET", `${base("bills")}/register?${qs()}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const bills = (r.body.rows as any[]).filter((b) => b.lines.length);
+    expect(bills.length).toBeGreaterThan(0);
+    for (const b of bills) expect(n2(b.lines.reduce((a: number, l: any) => a + Number(l.net), 0))).toBe(b.totalAmount);
+  });
 });

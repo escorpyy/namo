@@ -237,6 +237,9 @@ export interface PLookups {
 }
 export interface PListRow { id: number; branchId: number; vendorGLId: number; vendorCode: string; vendorName: string; fiscalYear: string; [k: string]: any }
 export interface PList { total: number; rows: PListRow[]; summary?: { basicAmount: string; termAmount: string; totalAmount: string } }
+export interface PRegisterLine { id: number; productId: number; locationId: number | null; productName: string; productCode: string; productType: string; hsn: string | null; productGroup: string; productSubGroup: string; stockCategory: string | null; location: string | null; unit: string; qty: string; rate: string; basic: string; net: string; terms: Record<string, string> }
+export interface PRegisterBill extends PListRow { branchName: string; accountGroup: string | null; accountSubGroup: string | null; area: string | null; subArea: string | null; sign: 1 | -1; pan: string | null; vendorInvoiceDate: string | null; lines: PRegisterLine[] }
+export interface PRegister { total: number; rows: PRegisterBill[]; termColumns: { id: number; name: string }[] }
 // A whole document as the server returns it (orders / challans / bills share the common header + lines + terms shape; extra fields differ).
 export interface PDoc { id: number; companyId: number; branchId: number; vendorGLId: number; fiscalYear: string; lines: Record<string, any>[]; terms?: Record<string, any>[]; [k: string]: any }
 export interface PWrite<D = PDoc> { result: Record<string, any>; document: D }
@@ -355,6 +358,7 @@ export const stockApi = {
 };
 
 export const purchaseApi = {
+  register: (p: Record<string, string | number | undefined>) => req<PRegister>(`/api/purchase/bills/register?${qstr(p)}`),
   lookups: (companyId: number) => req<PLookups>(`/api/purchase/lookups?companyId=${companyId}`),
   list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; purchaseType?: string; invoiceType?: string; limit?: number; offset?: number }) =>
     req<PList>(`/api/purchase/${kind}?${qstr(p)}`),

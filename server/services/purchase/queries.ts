@@ -7,6 +7,7 @@ import * as S from "../../db/schema";
 import { HttpError } from "../../routes/_util";
 import { type Tx } from "./common";
 import { ZERO, fmt, toMicro } from "./money";
+import { splitTermsOverLines } from "../../../shared/purchaseRegister";
 import { billedByChallanLine, billedByOrderLine, pending, receivedByOrderLine } from "./quantities";
 
 // READ side of the purchase documents: lists for the screens, one whole document with everything its screen shows, and the
@@ -253,6 +254,65 @@ export async function listPurchaseBills(f: DocListFilter) {
       summary: { basicAmount: amt(summary.basicAmount), termAmount: amt(summary.termAmount), totalAmount: amt(summary.totalAmount) },
       rows: rows.map(({ reversed, ...r }) => ({ ...r, invoiceDate: iso(r.invoiceDate), dueDate: iso(r.dueDate), basicAmount: amt(r.basicAmount), termAmount: amt(r.termAmount), totalAmount: amt(r.totalAmount), isAdditional: r.mainBillId !== null, state: billState(r.isPosted, r.reversalOfId, reversed, r.returnOfBillId) })),
     };
+  });
+}
+
+// The Purchase Register: the same bills as the list, each with its item lines, the vendor PAN and every term split over the lines.
+export async function purchaseRegister(f: DocListFilter) {
+  const list = await listPurchaseBills({ ...f, limit: f.limit ?? 1000 });
+  const ids = list.rows.map((r) => r.id);
+  if (!ids.length) return { ...list, rows: [], termColumns: [] as { id: number; name: string }[] };
+  return snapshot(async (tx) => {
+    const L = S.purchaseBillLine, T = S.purchaseDocumentTerm, M = S.purchaseTerm, AL = S.purchaseDocumentTermAllocation;
+    const lines = await tx.select({ id: L.id, billId: L.purchaseBillId, productId: L.productId, locationId: L.locationId, productName: S.product.description, productCode: S.product.code, productType: S.product.type, hsn: S.product.hsnSacCode,
+      productGroup: S.productGroup.name, productSubGroup: S.productSubGroup.name, stockCategory: S.stockCategory.name, location: S.location.name, unit: S.productUnit.code, qty: L.qty, rate: L.rate, basic: L.basicAmount })
+      .from(L).innerJoin(S.product, eq(S.product.id, L.productId)).innerJoin(S.productUnit, eq(S.productUnit.id, L.unitId))
+      .innerJoin(S.productSubGroup, eq(S.productSubGroup.id, S.product.productSubGroupId)).innerJoin(S.productGroup, eq(S.productGroup.id, S.productSubGroup.productGroupId))
+      .leftJoin(S.stockDetail, eq(S.stockDetail.productId, S.product.id)).leftJoin(S.stockCategory, eq(S.stockCategory.id, S.stockDetail.stockCategoryId)).leftJoin(S.location, eq(S.location.id, L.locationId))
+      .where(inArray(L.purchaseBillId, ids)).orderBy(asc(L.purchaseBillId), asc(L.lineNumber));
+    const terms = await tx.select({ id: T.id, billId: T.documentId, lineId: T.documentLineId, termId: T.termId, nature: T.nature, amount: T.finalAmount, name: M.name, sequence: M.sequence })
+      .from(T).innerJoin(M, eq(M.id, T.termId)).where(and(eq(T.documentType, "PURCHASE_BILL"), inArray(T.documentId, ids))).orderBy(asc(T.sequence), asc(T.id));
+    const allocations = terms.length ? await tx.select({ documentTermId: AL.documentTermId, lineId: AL.documentLineId, amount: AL.allocatedAmount }).from(AL).where(inArray(AL.documentTermId, terms.map((t) => t.id))) : [];
+    const pans = await tx.select({ glId: S.party.generalLedgerId, pan: S.party.panNo }).from(S.party).where(inArray(S.party.generalLedgerId, [...new Set(list.rows.map((r) => r.vendorGLId))]));
+    const invDates = await tx.select({ id: S.purchaseBill.id, d: S.purchaseBill.vendorInvoiceDate }).from(S.purchaseBill).where(inArray(S.purchaseBill.id, ids));
+    // the vendor's own groups and area (the party's sub area wins over the ledger's)
+    const vendors = await tx.select({ glId: S.generalLedger.id, accountGroup: S.accountGroup.description, accountSubGroup: S.accountSubGroup.description, subArea: S.subArea.name, area: S.area.name })
+      .from(S.generalLedger).innerJoin(S.accountGroup, eq(S.accountGroup.id, S.generalLedger.accountGroupId)).leftJoin(S.accountSubGroup, eq(S.accountSubGroup.id, S.generalLedger.accountSubGroupId))
+      .leftJoin(S.party, eq(S.party.generalLedgerId, S.generalLedger.id)).leftJoin(S.subArea, eq(S.subArea.id, sql`coalesce(${S.party.subAreaId}, ${S.generalLedger.subAreaId})`)).leftJoin(S.area, eq(S.area.id, S.subArea.areaId))
+      .where(inArray(S.generalLedger.id, [...new Set(list.rows.map((r) => r.vendorGLId))]));
+    const branches = await tx.select({ id: S.branch.id, name: S.branch.name }).from(S.branch).where(eq(S.branch.companyId, f.companyId));
+    // a reversal of a purchase return adds goods back, so the register needs to know what was reversed
+    const reversedIds = list.rows.map((r) => r.reversalOfId).filter((x): x is number => !!x);
+    const returnIds = new Set(reversedIds.length ? (await tx.select({ id: S.purchaseBill.id }).from(S.purchaseBill).where(and(inArray(S.purchaseBill.id, reversedIds), sql`${S.purchaseBill.returnOfBillId} is not null`))).map((r) => r.id) : []);
+    const vendorBy = new Map(vendors.map((r) => [r.glId, r]));
+    const branchBy = new Map(branches.map((r) => [r.id, r.name]));
+    const panBy = new Map(pans.map((r) => [r.glId, r.pan]));
+    const invDateBy = new Map(invDates.map((r) => [r.id, iso(r.d)]));
+
+    const rows = list.rows.map((bill) => {
+      const own = lines.filter((l) => l.billId === bill.id);
+      const split = splitTermsOverLines(
+        own.map((l) => ({ id: l.id, basic: toMicro(l.basic) })),
+        terms.filter((t) => t.billId === bill.id).map((t) => ({ id: t.id, termId: t.termId, lineId: t.lineId, nature: t.nature, amount: toMicro(t.amount) })),
+        allocations.map((a) => ({ documentTermId: a.documentTermId, lineId: a.lineId, amount: toMicro(a.amount) })),
+      );
+      return {
+        ...bill, branchName: branchBy.get(bill.branchId) ?? "",
+        accountGroup: vendorBy.get(bill.vendorGLId)?.accountGroup ?? null, accountSubGroup: vendorBy.get(bill.vendorGLId)?.accountSubGroup ?? null,
+        area: vendorBy.get(bill.vendorGLId)?.area ?? null, subArea: vendorBy.get(bill.vendorGLId)?.subArea ?? null,
+        // -1: this document takes purchases away (a return, or the reversal of a bill; the reversal of a return adds them back)
+        sign: ((bill.returnOfBillId !== null) !== (bill.reversalOfId !== null && !returnIds.has(bill.reversalOfId)) ? -1 : 1) as 1 | -1,
+        pan: panBy.get(bill.vendorGLId) ?? null, vendorInvoiceDate: invDateBy.get(bill.id) ?? null,
+        lines: own.map((l) => {
+          const m = split.get(l.id)!;
+          const net = [...m.values()].reduce((a, v) => a + v, toMicro(l.basic));
+          return { id: l.id, productId: l.productId, locationId: l.locationId, productName: l.productName, productCode: l.productCode, productType: l.productType, hsn: l.hsn,
+            productGroup: l.productGroup, productSubGroup: l.productSubGroup, stockCategory: l.stockCategory, location: l.location, unit: l.unit, qty: l.qty, rate: l.rate, basic: amt(l.basic), net: fmt(net, 2), terms: Object.fromEntries([...m].map(([termId, v]) => [termId, fmt(v, 2)])) as Record<number, string> };
+        }),
+      };
+    });
+    const columns = new Map(terms.slice().sort((a, b) => a.sequence - b.sequence || a.termId - b.termId).map((t) => [t.termId, t.name]));
+    return { ...list, rows, termColumns: [...columns].map(([id, name]) => ({ id, name })) };
   });
 }
 
