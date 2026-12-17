@@ -37,7 +37,10 @@ interface Opts {
   /** live totals of the whole document, for the per-line and header summaries */
   preview: PurchasePreview;
   errors: Errs; clearError: (...k: string[]) => void;
-  setTerms: (t: TermRow[]) => void;
+  /** `done` marks the scope just applied; it goes in the same form change as the terms */
+  setTerms: (t: TermRow[], done: { lines?: LineRow[]; headerTermsSet?: boolean }) => void;
+  /** the header terms have been applied (or were saved) */
+  headerTermsSet?: boolean;
   contextKey: string; noun: string;
   /** a document already saved shows the amounts it was saved with */
   saved: boolean;
@@ -58,7 +61,7 @@ export function useTermsDialog(o: Opts) {
   const open = (sc: TermScope) => {
     const scoped = terms.filter((t) => inScope(t, sc)).map((t) => ({ ...t }));
     // editing: every term of this kind, the ones not on the document yet at zero; viewing: only what the document carries
-    setDraft(ro ? scoped : dialogTermRows(lookups?.terms ?? [], scoped, { productwise: sc.scope === "line", lineNumber: sc.scope === "line" ? sc.lineNumber : undefined }));
+    setDraft(ro ? scoped : dialogTermRows(lookups?.terms ?? [], scoped, { productwise: sc.scope === "line", lineNumber: sc.scope === "line" ? sc.lineNumber : undefined }, !(sc.scope === "header" ? o.headerTermsSet : lines[sc.lineIndex]?.termsSet)));
     setDlg(sc);
     // a line's terms start on the value (what gets typed), not on the Percent / Amount list
     window.setTimeout(() => ((sc.scope === "line" ? document.querySelector<HTMLElement>('[data-term-dialog] [data-field$=".v"]:not(:disabled)') : null) ?? document.querySelector<HTMLElement>('[data-term-dialog] [data-field^="T."]:not(:disabled)') ?? document.querySelector<HTMLElement>("[data-term-dialog] button"))?.focus(), 40);
@@ -79,7 +82,8 @@ export function useTermsDialog(o: Opts) {
     if (!dlg) return;
     // outside this scope, or an inactive term the dialog never showed: both stay on the document unchanged
     const kept = terms.filter((t) => !isBlankTerm(t) && (!inScope(t, dlg) || isHiddenTerm(t, masters)));
-    o.setTerms([...kept, ...dialogTermsToApply(draft, masters)]);
+    o.setTerms([...kept, ...dialogTermsToApply(draft, masters)],
+      dlg.scope === "header" ? { headerTermsSet: true } : { lines: lines.map((l, i) => (i === dlg.lineIndex ? { ...l, termsSet: true } : l)) });
     o.clearError(...Object.keys(o.errors).filter((k) => k === "terms" || k.startsWith("T.")));
     close(true);
   };

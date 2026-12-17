@@ -53,7 +53,7 @@ const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line",
 export interface BForm {
   numberSeriesId: string; docNumber: string; invoiceDate: string; invoiceType: "LOCAL" | "IMPORT"; purchaseType: string; vendorGLId: string; subLedgerId: string; agentId: string; vendorInvoiceNo: string; vendorInvoiceDate: string;
   dueDays: string; dueDate: string; remarks: string; tdsApplicable: boolean; purchaseChallanId: string; purchaseOrderId: string; importCostForBillId: string; importCostAllocationBasis: "VALUE" | "QUANTITY"; importCostTreatment: "CIF" | "LANDED_ONLY"; challanNo: string; orderNo: string;
-  lines: LineRow[]; terms: TermRow[]; imp: Record<string, string>;
+  lines: LineRow[]; terms: TermRow[]; headerTermsSet?: boolean; imp: Record<string, string>;
 }
 const iso10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");
 // One bill, open in one tab of the purchase bill workspace. The workspace owns the lookups, the list and the tabs; this screen owns the document.
@@ -94,7 +94,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           const calculated = calculatedLineAmount(foreignRow, prods.get(str(l.productId)));
           const amount = l.foreignAmount == null ? calculated : trimDec(l.foreignAmount);
           return { ...foreignRow, basicAmount: amount, amountEdited: l.foreignAmount != null && toPaise(amount) !== toPaise(calculated) };
-        }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc), imp,
+        }).map((row) => ({ ...row, termsSet: true })) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc), headerTermsSet: true, imp,
       };
     },
     toPayload: (f, doc) => {
@@ -203,7 +203,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   const T = useTermsDialog({
     lines: f?.lines ?? [], terms: f?.terms ?? [], lookups: lk, products, masters, readOnly: ro, saved: !!doc, preview: invoicePreview,
     savedBasic: doc ? str(doc.basicAmount) : undefined, savedNet: doc ? str(doc.totalAmount) : undefined,
-    errors: s.errors, clearError: s.clearError, setTerms: (terms) => s.patch({ terms }), contextKey: String(p.companyId), noun: "bill",
+    errors: s.errors, clearError: s.clearError, setTerms: (terms, done) => s.patch({ terms, ...done }), headerTermsSet: f?.headerTermsSet, contextKey: String(p.companyId), noun: "bill",
   });
   const termsRef = useRef(T);
   termsRef.current = T;

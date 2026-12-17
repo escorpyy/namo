@@ -179,3 +179,17 @@ describe("alwaysShowTerms", () => {
     expect(rows.map((r) => r.termId)).toEqual(["5"]);
   });
 });
+
+describe("terms dialog after the terms were applied", () => {
+  const masters = [
+    { id: 1, code: "DISC", name: "Discount", category: "GENERAL", nature: "DEDUCTIVE", sequence: 10, isProductwise: true, isActive: true, defaultCalcType: "PERCENT", defaultValue: "5.000000" },
+    { id: 2, code: "FEE", name: "Fee", category: "GENERAL", nature: "ADDITIVE", sequence: 20, isProductwise: true, isActive: true, defaultCalcType: "AMOUNT", defaultValue: "7.000000" },
+  ] as unknown as Term[];
+  it("fills master defaults only the first time; later a missing term stays at zero and is not re-applied", () => {
+    const first = dialogTermRows(masters, [], { productwise: true, lineNumber: 1 });
+    expect(first.map((r) => r.rate || r.inputAmount)).toEqual(["5", "7"]);
+    const later = dialogTermRows(masters, [], { productwise: true, lineNumber: 1 }, false);
+    expect(later.map((r) => r.rate || r.inputAmount)).toEqual(["0", "0"]);
+    expect(dialogTermsToApply(later, new Map(masters.map((m) => [String(m.id), m])))).toEqual([]);
+  });
+});

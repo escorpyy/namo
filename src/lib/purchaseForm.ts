@@ -12,6 +12,8 @@ export type Term = PLookups["terms"][number];
 
 export interface LineRow {
   key: string;
+  /** this line's terms have been applied (or were saved): the terms dialog no longer fills in master defaults for it */
+  termsSet?: boolean;
   productId: string;
   altQty: string;
   altUnitId: string;
@@ -233,17 +235,21 @@ const defaultTermRow = (m: Term, lineNumber?: number): TermRow => blankTerm({
 });
 
 // The rows the terms dialog opens with: every active term of its kind (line-wise for a line, document-wise for the header) in the master's
-// sequence order. A term already on the document keeps its values; every other term starts at its master default, so the user only changes the ones that need a different value.
+// sequence order. A term already on the document keeps its values. Every other term starts at its master default the FIRST time only (`defaults`): once
+// terms have been applied or saved, a term that is not on the document was left at zero on purpose, so it stays at zero.
 // An inactive term is never shown, even when the document already carries it (see isHiddenTerm: the document keeps it untouched). A saved COSTING
 // term, which the picker never offers, stays visible at the end instead of vanishing.
-export function dialogTermRows(masters: Term[], existing: TermRow[], scope: { productwise: boolean; lineNumber?: number }): TermRow[] {
+export function dialogTermRows(masters: Term[], existing: TermRow[], scope: { productwise: boolean; lineNumber?: number }, defaults = true): TermRow[] {
   const offered = pickableTerms(masters, { excludeCategory: "COSTING", productwiseOnly: scope.productwise })
     .filter((m) => m.isActive)
     .sort((a, b) => a.sequence - b.sequence || a.code.localeCompare(b.code));
   const used = new Set<string>();
   const rows = offered.map((m) => {
     const found = existing.find((t) => t.termId === String(m.id) && !used.has(t.key));
-    if (!found) return defaultTermRow(m, scope.lineNumber);
+    if (!found) {
+      const row = defaultTermRow(m, scope.lineNumber);
+      return defaults ? row : { ...row, rate: row.calcType === "PERCENT" ? "0" : "", inputAmount: row.calcType === "AMOUNT" ? "0" : "" };
+    }
     used.add(found.key);
     return found;
   });

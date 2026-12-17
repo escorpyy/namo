@@ -42,7 +42,7 @@ export interface SalesScreenProps {
 
 export interface SForm {
   numberSeriesId: string; docNumber: string; invoiceDate: string; invoiceType: "LOCAL" | "EXPORT"; salesType: "GOODS_SALES" | "SERVICE_SALES"; exp: ExportValues; customerGLId: string; subLedgerId: string; agentId: string;
-  dueDays: string; dueDate: string; remarks: string; lines: LineRow[]; terms: TermRow[];
+  dueDays: string; dueDate: string; remarks: string; lines: LineRow[]; terms: TermRow[]; headerTermsSet?: boolean;
   salesChallanId: string; // the delivery note this invoice bills ("" = a direct invoice)
 }
 
@@ -111,7 +111,7 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
           const calculated = calculatedLineAmount(foreignRow, prods.get(str(l.productId)));
           const amount = l.foreignAmount == null ? calculated : trimDec(l.foreignAmount);
           return { ...foreignRow, basicAmount: amount, amountEdited: l.foreignAmount != null && toPaise(amount) !== toPaise(calculated) };
-        }) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc),
+        }).map((row) => ({ ...row, termsSet: true })) : [blankLine()], terms: (d.terms ?? []).map(termFromDoc), headerTermsSet: true,
       };
     },
     toPayload: (f, doc) => {
@@ -232,7 +232,7 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
   const T = useTermsDialog({
     lines: f?.lines ?? [], terms: f?.terms ?? [], lookups: lk, products, masters, readOnly: ro, saved: !!doc, preview: f ? preview : emptyPreview,
     savedBasic: doc ? String(doc.basicAmount) : undefined, savedNet: doc ? String(doc.totalAmount) : undefined,
-    errors: s.errors, clearError: s.clearError, setTerms: (terms) => s.patch({ terms }), contextKey: String(p.companyId), noun: "invoice",
+    errors: s.errors, clearError: s.clearError, setTerms: (terms, done) => s.patch({ terms, ...done }), headerTermsSet: f?.headerTermsSet, contextKey: String(p.companyId), noun: "invoice",
   });
 
   // ---- the customer panel: balance, credit limit and recent invoices ----
