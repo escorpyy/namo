@@ -214,3 +214,17 @@ describe("rounding term", () => {
     expect(() => price(["1000.30"], [round({ lineKey: 1 })])).toThrow(/whole document/);
   });
 });
+
+describe("header terms follow line terms", () => {
+  it("5 x 10 = 50, less 10 on the line = 40, and the header term is charged on 40", () => {
+    for (const discountSequence of [10, 99]) {
+      const out = priceTerms([{ key: 1, basicAmount: toMicro("50") }], [
+        { key: 0, termId: 1, sequence: 90, nature: "ADDITIVE", calcBase: "ITEM_VALUE", calcType: "PERCENT", rate: toMicro("13"), isOverridden: false, lineKey: null },
+        { key: 1, termId: 2, sequence: discountSequence, nature: "DEDUCTIVE", calcBase: "ITEM_VALUE", calcType: "AMOUNT", inputAmount: toMicro("10"), isOverridden: false, lineKey: 1 },
+      ]);
+      expect(fmt(out.results.get(0)!.baseAmount, 2)).toBe("40.00");
+      expect(fmt(out.results.get(0)!.finalAmount, 2)).toBe("5.20");
+      expect(fmt(out.total, 2)).toBe("45.20");
+    }
+  });
+});

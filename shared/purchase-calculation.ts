@@ -123,7 +123,9 @@ export type EngineTerm = {
 export type EngineResult = { key: number; baseAmount: Micro; calculatedAmount: Micro; finalAmount: Micro; signed: Micro; nature: "ADDITIVE" | "DEDUCTIVE" };
 export type EngineOutput = { results: Map<number, EngineResult>; itemTotal: Micro; termNet: Micro; total: Micro };
 
-/** Price all terms in stable sequence order. This is the single implementation used for previews and persisted bills. */
+/**
+ * Price all terms: every line-wise term first, then the document-wise (header) terms, each group in stable sequence order. So a header term is
+ * always charged on the amount AFTER the line terms (VAT on the discounted value), whatever the two sequences are. This is the single implementation used for previews and persisted bills. */
 export function priceTerms(lines: EngineLine[], terms: EngineTerm[]): EngineOutput {
   const lineBy = new Map(lines.map((line) => [line.key, line]));
   const itemTotal = lines.reduce((a, line) => a + line.basicAmount, ZERO);
@@ -131,7 +133,9 @@ export function priceTerms(lines: EngineLine[], terms: EngineTerm[]): EngineOutp
   // (a charge with a higher sequence, a mistyped sequence on the master) can be added after the rounding and break the whole-rupee total.
   const order = terms
     .map((term, i) => ({ term, i }))
-    .sort((a, b) => Number(!!a.term.rounded) - Number(!!b.term.rounded) || a.term.sequence - b.term.sequence || a.i - b.i)
+    .sort((a, b) => Number(!!a.term.rounded) - Number(!!b.term.rounded)
+      || Number(a.term.lineKey === null || a.term.lineKey === undefined) - Number(b.term.lineKey === null || b.term.lineKey === undefined)
+      || a.term.sequence - b.term.sequence || a.i - b.i)
     .map((item) => item.term);
   const results = new Map<number, EngineResult>();
   let docRunning = itemTotal;
@@ -147,7 +151,8 @@ export function priceTerms(lines: EngineLine[], terms: EngineTerm[]): EngineOutp
     if (term.rounded) {
       base = docRunning; // a rounding term always works on the running total, whatever its master says
     } else if (term.calcBase === "ITEM_VALUE") {
-      base = inLine ? lineBy.get(term.lineKey as number)!.basicAmount : itemTotal;
+      // header: the item value after line terms (all of them are priced by now); line: the line's own amount before any term
+      base = inLine ? lineBy.get(term.lineKey as number)!.basicAmount : sum([...lineRunning.values()]);
     } else if (term.calcBase === "RUNNING_TOTAL") {
       base = inLine ? lineRunning.get(term.lineKey as number)! : docRunning;
     } else {

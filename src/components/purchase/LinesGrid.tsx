@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { PLookups } from "../../api";
 import { blankLine, calculatedLineAmount, dateOrderErr, derivedQty, effectiveQty, isBlankLine, lineAmount, quantityPrecisionErr, trimDec, type LineKind, type LineRow, type Product } from "../../lib/purchaseForm";
@@ -197,11 +197,15 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
     onAddRow: () => addRow(), lastRowBlank: () => isBlankLine(lines[lines.length - 1]), leave: (el, dir) => focusStep(el, dir),
     onCellEnter: (cell, el) => {
       if (cell.col === "more" && hasMore) { setBatchFor(cell.row); return true; }
-      if (cell.col === "terms" && hasTerms && onOpenTerms && lines[cell.row]?.productId) { onOpenTerms(cell.row, () => gridRows.stepFrom(el, 1)); return true; }
+      if (cell.col === "terms" && hasTerms && onOpenTerms && lines[cell.row]?.productId) { onOpenTerms(cell.row, () => stepRef.current(el, 1)); return true; }
       return false;
     },
   });
   const rowSel = gridRows.rowSel;
+  // A dialog (line terms, "More") carries on after it has changed the bill. It must step with the grid as it is THEN: the one from the
+  // render that opened it still holds the old lines and terms, and adding the next line with it would undo what the dialog applied.
+  const stepRef = useRef(gridRows.stepFrom);
+  stepRef.current = gridRows.stepFrom;
   const afterCombo = gridRows.afterCombo;
 
   const leaveTable = (el: HTMLElement, i: number) => {
@@ -309,7 +313,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
                     : <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title="Calculated basic amount">{money(lineAmount(l, p))}</span>)}
                   {hasTerms && onOpenTerms && (() => {
                     const summary = termSummary?.(i) ?? { amount: "0.00", count: 0 };
-                    return <button type="button" data-field={`L.${i}.terms`} data-nav={`line-terms-${i}`} disabled={!l.productId} onClick={(event) => { const trigger = event.currentTarget; onOpenTerms(i, () => gridRows.stepFrom(trigger, 1)); }} title={`Edit terms for line ${i + 1}${summary.count ? ` · ${summary.count} term${summary.count === 1 ? "" : "s"}` : ""}`} className={`${kind === "bill" ? "h-7" : "h-8"} w-full px-1 text-right tabular-nums text-cobalt-700 underline decoration-cobalt-200 underline-offset-4 hover:bg-cobalt-50 disabled:text-slate-500 disabled:no-underline focus-visible:outline-2 focus-visible:outline-cobalt-700`}>{summary.amount.startsWith("-") ? `− ${money(summary.amount.slice(1))}` : money(summary.amount || "0")}{summary.count > 0 && <span className="ml-1 text-[10px] text-slate-500 no-underline">({summary.count})</span>}</button>;
+                    return <button type="button" data-field={`L.${i}.terms`} data-nav={`line-terms-${i}`} disabled={!l.productId} onClick={(event) => { const trigger = event.currentTarget; onOpenTerms(i, () => stepRef.current(trigger, 1)); }} title={`Edit terms for line ${i + 1}${summary.count ? ` · ${summary.count} term${summary.count === 1 ? "" : "s"}` : ""}`} className={`${kind === "bill" ? "h-7" : "h-8"} w-full px-1 text-right tabular-nums text-cobalt-700 underline decoration-cobalt-200 underline-offset-4 hover:bg-cobalt-50 disabled:text-slate-500 disabled:no-underline focus-visible:outline-2 focus-visible:outline-cobalt-700`}>{summary.amount.startsWith("-") ? `− ${money(summary.amount.slice(1))}` : money(summary.amount || "0")}{summary.count > 0 && <span className="ml-1 text-[10px] text-slate-500 no-underline">({summary.count})</span>}</button>;
                   })()}
                   {hasTerms && <span data-readonly="true" className="text-right tabular-nums font-medium text-slate-700" title={kind === "bill" ? "Basic amount (line amount ± line terms)" : "Net amount (basic ± terms)"}>{lineNet(lineAmount(l, p), (termSummary?.(i) ?? { amount: "0.00" }).amount)}</span>}
                   {kind === "order" && (off
@@ -343,7 +347,7 @@ export function LinesGrid({ kind, lines, onChange, lookups, products, readOnly, 
         return <BatchDialog title={`Line ${batchFor + 1} — more details`} product={p ? `${p.code} — ${p.description}` : ""} isStock={compactTracking ? false : kind === "bill" ? asksLocation(l) : p?.type === "STOCK"} locations={lookups.locations} tracksBatch={!!p?.tracksBatch} tracksExpiry={!!p?.tracksExpiry} value={{ locationId: l.locationId, batchNo: l.batchNo, manufactureDate: l.manufactureDate, expiryDate: l.expiryDate }}
           calendar={calendar} readOnly={readOnly}
           onClose={() => { const i = batchFor; setBatchFor(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-field="L.${i}.more"]`)?.focus()); }}
-          onApply={(v) => { const i = batchFor; patch(i, v); setBatchFor(null); requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`[data-field="L.${i}.more"]`); if (el) gridRows.stepFrom(el, 1); }); }} />;
+          onApply={(v) => { const i = batchFor; patch(i, v); setBatchFor(null); requestAnimationFrame(() => { const el = document.querySelector<HTMLElement>(`[data-field="L.${i}.more"]`); if (el) stepRef.current(el, 1); }); }} />;
       })()}
       {errors.lines && <p className="px-3 py-1.5 text-[12px] text-rose-700">{errors.lines}</p>}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 bg-slate-50 px-3 py-2.5">

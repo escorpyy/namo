@@ -60,7 +60,8 @@ export function useTermsDialog(o: Opts) {
     // editing: every term of this kind, the ones not on the document yet at zero; viewing: only what the document carries
     setDraft(ro ? scoped : dialogTermRows(lookups?.terms ?? [], scoped, { productwise: sc.scope === "line", lineNumber: sc.scope === "line" ? sc.lineNumber : undefined }));
     setDlg(sc);
-    window.setTimeout(() => (document.querySelector<HTMLElement>('[data-term-dialog] [data-field^="T."]:not(:disabled)') ?? document.querySelector<HTMLElement>("[data-term-dialog] button"))?.focus(), 40);
+    // a line's terms start on the value (what gets typed), not on the Percent / Amount list
+    window.setTimeout(() => ((sc.scope === "line" ? document.querySelector<HTMLElement>('[data-term-dialog] [data-field$=".v"]:not(:disabled)') : null) ?? document.querySelector<HTMLElement>('[data-term-dialog] [data-field^="T."]:not(:disabled)') ?? document.querySelector<HTMLElement>("[data-term-dialog] button"))?.focus(), 40);
   };
   const close = (continueAfterApply = false) => {
     const prev = dlg;
@@ -152,7 +153,7 @@ export function useTermsDialog(o: Opts) {
       let incomplete = liveLines === 0;
       const priced = lines.filter((l) => !isBlankLine(l)).flatMap((l, i) => {
         const p = products.get(l.productId), q = effectiveQty(l, p);
-        if (!p || !q || !parseDec(q) || parseDec(q)!.n <= 0n || !l.rate || !parseDec(l.rate) || !!l.altQty !== !!l.altUnitId) { incomplete = true; return []; }
+        if (!p || !q || !parseDec(q) || parseDec(q)!.n <= 0n || !l.rate || !parseDec(l.rate) || (!!l.altQty && !l.altUnitId)) { incomplete = true; return []; }
         const amount = lineAmount(l, p);
         return amount ? [{ lineNumber: i + 1, basicAmount: amount }] : (incomplete = true, []);
       });
