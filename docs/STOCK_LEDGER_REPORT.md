@@ -54,3 +54,11 @@ Not in this first version: stored valuation per movement, serial numbers, a per-
 - Click a row to open the source: purchase bill, purchase challan, sales invoice, sales challan, return, or stock entry.
 - Stock Valuation: the closing value agrees by construction; a test checks it.
 - Opening stock rows are shown (source "Opening stock") and have no document to open.
+
+## Opening and closing of a group
+
+Group headers, "totals only" rows and the grand total show **In** and **Out** as the sum of their lines, and **Opening** and **Closing** from the ledger's own running balances: the stock before the group's first line and after its last. So September, grouped by month, opens with what August closed with, and a document-type or party group shows the stock that really stood before and after its lines.
+
+- Quantity is read per location + batch; value per product (value has no location of its own), so value opening and closing show a dash when lines are split by location or batch.
+- When a filter hides a line between two shown ones, opening + in - out would not equal closing; the group then shows a dash for opening and closing (never a wrong figure).
+- With no filter, opening + in - out = closing, in quantity and in value (tests check it).

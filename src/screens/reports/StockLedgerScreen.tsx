@@ -4,7 +4,7 @@ import { stockApi, type StockLedgerResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { DateInput } from "../../components/DateInput";
 import { reportFilterError } from "../../components/reports/ReportFilters";
-import { DIMENSIONS, collapse, dimensionLabel, filterRows, layout, ledgerColumns, ledgerRows, type LedgerColumn, type LedgerRow } from "../../lib/stockLedger";
+import { DIMENSIONS, collapse, dimensionLabel, filterRows, layout, ledgerColumns, ledgerRows, splitsBuckets, type LedgerColumn, type LedgerRow } from "../../lib/stockLedger";
 import type { Filters, Sort } from "../../lib/purchaseRegister";
 import { moveColumn, orderColumns, readStored, store, withSetup, type Setup } from "../../lib/purchaseRegisterSetups";
 import { Menu, monthRange, monthsOf } from "./PurchaseRegisterScreen";
@@ -21,17 +21,21 @@ const quantity = (v: number) => {
   const grouped = whole.length > 3 ? whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + whole.slice(-3) : whole;
   return `${v < 0 ? "-" : ""}${grouped}${frac ? "." + frac : ""}`;
 };
+/** a balance the report cannot tell for the lines on screen shows as a dash, not as zero */
+const dash = (v: number | null | undefined, show: (n: number) => string) => (v === null ? "—" : show(v ?? 0));
 const date = (v: string | null, calendar: "BS" | "AD") => !v ? "—" : calendar === "BS" ? adToBs(v) ?? v : v;
 const csvCell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 const VALUED_STORE = "namo.stockLedger.valued";
 const SHOWN_STORE = "namo.stockLedger.columns";
 const ORDER_STORE = "namo.stockLedger.columnOrder";
 const setupStore = (companyId: number) => `namo.stockLedger.setups.${companyId}`;
+const BALANCE = new Set(["openQty", "closeQty", "openValue", "closeValue"]);
 const numeric = (c: LedgerColumn) => c.kind === "qty" || c.kind === "money" || c.kind === "rate";
 
 function cellText(c: LedgerColumn, r: LedgerRow, calendar: "BS" | "AD"): string {
   const v = c.value(r);
   if (c.kind === "date") return date(v as string | null, calendar);
+  if (v === null && r.kind === "GROUP" && BALANCE.has(c.id)) return "—"; // a group whose opening or closing cannot be told (a filter hid lines between)
   if (v === null || v === "") return "";
   if (c.kind === "money" || c.kind === "rate") return money(v as number);
   if (c.kind === "qty") return quantity(v as number);
@@ -84,9 +88,10 @@ export default function StockLedgerScreen(p: {
   const allRows = useMemo(() => data ? ledgerRows(data, p.calendar) : [], [data, p.calendar]);
   const rows = useMemo(() => filterRows(allRows, filters, search), [allRows, filters, search]);
   const columns = useMemo(() => ledgerColumns(valued), [valued]);
-  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, sort, columns }), [rows, levels, totalsOnly, sort, columns]);
+  const split = splitsBuckets(levels, filters);
+  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, sort, columns, split }), [rows, levels, totalsOnly, sort, columns, split]);
   const bodyRows = useMemo(() => entries.flatMap((e) => e.kind === "row" ? [e.row] : []), [entries]);
-  const grand = useMemo(() => rows.length ? collapse(rows, "total") : null, [rows]);
+  const grand = useMemo(() => rows.length ? collapse(rows, "total", split) : null, [rows, split]);
   const summed = totalsOnly && levels.length > 0;
   const unmatched = valued && rows.some((r) => r.missingCost);
 
@@ -239,10 +244,10 @@ export default function StockLedgerScreen(p: {
         {sort ? <button type="button" className="text-blue-700" onClick={() => setSort(null)}>Reset order</button> : null}
         <span className="ml-auto flex flex-wrap gap-x-4 gap-y-1">
           <span>{grand ? grand.lines.toLocaleString() : 0} lines</span>
-          <span>Opening <b className="tabular-nums text-slate-800">{quantity(grand?.openQty ?? 0)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {money(grand?.openValue ?? 0)}</b> : null}</span>
+          <span>Opening <b className="tabular-nums text-slate-800">{dash(grand?.openQty, quantity)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {dash(grand?.openValue, money)}</b> : null}</span>
           <span>In <b className="tabular-nums text-slate-800">{quantity(grand?.inQty ?? 0)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {money(grand?.inValue ?? 0)}</b> : null}</span>
           <span>Out <b className="tabular-nums text-slate-800">{quantity(grand?.outQty ?? 0)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {money(grand?.outValue ?? 0)}</b> : null}</span>
-          <span>Closing <b className="tabular-nums text-slate-800">{quantity(grand?.closeQty ?? 0)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {money(grand?.closeValue ?? 0)}</b> : null}{grand?.unit === "Mixed" ? <span className="text-slate-500"> (mixed units)</span> : null}</span>
+          <span>Closing <b className="tabular-nums text-slate-800">{dash(grand?.closeQty, quantity)}</b>{valued ? <b className="tabular-nums text-slate-800"> · {dash(grand?.closeValue, money)}</b> : null}{grand?.unit === "Mixed" ? <span className="text-slate-500"> (mixed units)</span> : null}</span>
         </span>
       </div>
       {valued ? <p className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-1 text-[11.5px] text-slate-500">

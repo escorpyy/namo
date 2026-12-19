@@ -3,7 +3,7 @@ import { div, mul, roundTo, toMicro, ZERO, type Micro } from "../server/services
 import { replayProduct, valueAfterEach, type CostMethod, type CostMovement } from "../server/services/stockCostReplay";
 import type { Mov } from "../server/services/stockValuation";
 import type { StockLedgerResult, StockLedgerRow } from "../src/api";
-import { collapse, filterRows, layout, ledgerColumns, ledgerRows } from "../src/lib/stockLedger";
+import { collapse, filterRows, layout, ledgerColumns, ledgerRows, splitsBuckets } from "../src/lib/stockLedger";
 
 // The costing rules as they were written inline in Stock Valuation before they moved to stockCostReplay.ts. Kept here as the reference:
 // the value of the stock after the last movement of `list`, worked out from scratch.
@@ -174,5 +174,70 @@ describe("Stock Ledger Report screen logic", () => {
   it("without values the value columns are not offered", () => {
     expect(ledgerColumns(false).some((c) => c.kind === "money")).toBe(false);
     expect(ledgerColumns(true).some((c) => c.id === "closeValue")).toBe(true);
+  });
+});
+
+describe("Stock Ledger Report: a group's opening and closing are the stock that really stood at its start and end", () => {
+  const line = (o: Partial<StockLedgerRow>) => apiRow({ openValue: "0.00", ...o });
+  const rice = (valued: boolean) => ledgerRows(result(valued, [
+    line({ key: "o", kind: "OPENING", docLabel: "Opening balance", docNo: "", docId: null, screen: null, party: "", openQty: "10", balanceQty: null, bucketQty: null, ...(valued ? { openValue: "1000.00", value: "0.00", balanceValue: null } : {}) }),
+    line({ key: "a", date: "2026-08-10", qty: "10", balanceQty: "20", bucketQty: "20", ...(valued ? { value: "2000.00", balanceValue: "3000.00" } : {}) }),
+    line({ key: "b", date: "2026-08-20", qty: "-5", balanceQty: "15", bucketQty: "15", docLabel: "Sales invoice", sourceType: "SALES_INVOICE", party: "Customer B", ...(valued ? { value: "-1000.00", balanceValue: "2000.00" } : {}) }),
+    line({ key: "c", date: "2026-09-10", qty: "-3", balanceQty: "12", bucketQty: "12", docLabel: "Sales invoice", sourceType: "SALES_INVOICE", party: "Customer C", ...(valued ? { value: "-600.00", balanceValue: "1400.00" } : {}) }),
+  ]), "AD");
+  const totals = (rows: ReturnType<typeof rice>, levels: string[]) => Object.fromEntries(layout(rows, { levels, totalsOnly: true, sort: null, columns: ledgerColumns(false) })
+    .flatMap((e) => (e.kind === "row" ? [[e.row.dims[levels[0]], e.row]] : [])));
+
+  it("by month: September opens with what August closed with", () => {
+    const m = totals(rice(false), ["month"]);
+    expect(m["2026-08 August"]).toMatchObject({ openQty: 10, inQty: 10, outQty: 5, closeQty: 15 });
+    expect(m["2026-09 September"]).toMatchObject({ openQty: 15, inQty: 0, outQty: 3, closeQty: 12 });
+  });
+
+  it("by document type: each type shows the stock before its first and after its last line", () => {
+    const d = totals(rice(false), ["docType"]);
+    expect(d["Opening balance"]).toMatchObject({ openQty: 10, closeQty: 10 });
+    expect(d["Purchase bill"]).toMatchObject({ openQty: 10, inQty: 10, closeQty: 20 });
+    expect(d["Sales invoice"]).toBeDefined();
+  });
+
+  it("with value: the month's opening and closing value are the product's value at its start and end", () => {
+    const m = totals(rice(true), ["month"]);
+    expect(m["2026-08 August"]).toMatchObject({ openValue: 1000, closeValue: 2000 });
+    expect(m["2026-09 September"]).toMatchObject({ openValue: 2000, closeValue: 1400 });
+  });
+
+  it("a filter that hides a line between two shown ones leaves opening and closing unknown, not wrong", () => {
+    const shown = filterRows(rice(false), { party: ["Vendor A", "Customer C"] }, "");
+    const g = collapse(shown, "g");
+    expect(shown.map((r) => r.key)).toEqual(["a", "c"]);
+    expect(g).toMatchObject({ inQty: 10, outQty: 3, openQty: null, closeQty: null });
+  });
+
+  it("a filter that keeps an unbroken run still gives the true balances", () => {
+    const g = collapse(filterRows(rice(false), { docType: ["Sales invoice"] }, ""), "g");
+    expect(g).toMatchObject({ openQty: 20, inQty: 0, outQty: 8, closeQty: 12 });
+  });
+
+  it("by location: quantity is each location's own; value is not told per location", () => {
+    const two = ledgerRows(result(true, [
+      line({ key: "o1", kind: "OPENING", locationId: 1, location: "Store", docLabel: "Opening balance", docNo: "", docId: null, screen: null, party: "", openQty: "10", balanceQty: null, bucketQty: null, openValue: "1000.00", value: "0.00", balanceValue: null }),
+      line({ key: "m1", date: "2026-08-05", locationId: 2, location: "Shop", qty: "4", balanceQty: "14", bucketQty: "4", value: "400.00", balanceValue: "1400.00" }),
+      line({ key: "m2", date: "2026-08-06", locationId: 1, location: "Store", docLabel: "Sales invoice", qty: "-6", balanceQty: "8", bucketQty: "4", value: "-600.00", balanceValue: "800.00" }),
+    ]), "AD");
+    const by = totals(two, ["location"]);
+    expect(by["Store"]).toMatchObject({ openQty: 10, outQty: 6, closeQty: 4, openValue: null, closeValue: null });
+    expect(by["Shop"]).toMatchObject({ openQty: 0, inQty: 4, closeQty: 4 });
+    expect(splitsBuckets(["location"], {})).toBe(true);
+    expect(splitsBuckets(["product"], { batch: ["B1"] })).toBe(true);
+    expect(splitsBuckets(["month"], { docType: ["Purchase bill"] })).toBe(false);
+  });
+
+  it("the whole report (no filter) still adds up: opening + in - out = closing", () => {
+    for (const valued of [false, true]) {
+      const g = collapse(rice(valued), "all");
+      expect(g.openQty! + g.inQty - g.outQty).toBe(g.closeQty);
+      if (valued) expect(g.openValue! + g.inValue - g.outValue).toBe(g.closeValue);
+    }
   });
 });
