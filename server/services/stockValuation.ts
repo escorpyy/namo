@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { div, fmt, mul, roundTo, ZERO, toMicro, type Micro } from "./purchase/money";
+import { valueAfterEach } from "./stockCostReplay";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -8,6 +9,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 //   WEIGHTED_AVERAGE : rate = all purchases and opening stock (qty x cost) / their qty, up to the date.      value = balance x rate
 //   FIFO             : issues (sales, purchase returns; less sales returns) use the oldest receipts first; value = what is left of the newer receipts.
 //   STANDARD_COST    : rate = the product's standard (purchase) rate from the stock master.                  value = balance x rate
+// (the rules themselves live in stockCostReplay.ts, which the Stock Ledger Report also uses, so the two always agree)
 // Receipt cost comes from the purchase side (landed rate, so cost assessments count), the opening stock rate (see namo.purchase_line_cost) or, for goods made
 // in-house, the unit cost on a Finished Goods Receipt (a stock entry line that carries a unitCost). Other stock entries (transfers, adjustments, issues,
 // returns) are not receipts at cost: they move quantity and are valued at the product's costing rate.
@@ -15,7 +17,38 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 //   COGS = opening stock + purchases + direct costs - closing stock.
 
 const PURCHASE_SIDE = new Set(["OPENING_STOCK", "PURCHASE_CHALLAN", "PURCHASE_BILL"]);
-type Mov = { productId: number; locationId: number | null; batchNo: string | null; id: number; d: string; qty: Micro; side: boolean; cost: Micro | null };
+/** `st`: the source document type; `side`: on the purchase side (see above); `cost`: the receipt's unit cost, when the movement is one and `withCost` was asked. */
+export type Mov = { productId: number; locationId: number | null; batchNo: string | null; id: number; sid: number; d: string; qty: Micro; side: boolean; cost: Micro | null; st: string };
+
+/** Every movement up to `asOf` (all of them when it is left out), by product, date, id. Cost lookups are skipped when `withCost` is false. */
+export async function loadMovements(tx: Tx | typeof db, q: { companyId: number; branchId?: number; asOf?: string; productId?: number; withCost?: boolean }): Promise<Mov[]> {
+  const asOf = q.asOf ?? "9999-12-31";
+  const withCost = q.withCost !== false;
+  const rows = (await tx.execute(sql`
+    SELECT m."productId", m."locationId", m."batchNo", m.id, m."sourceId" AS sid, m."movementDate"::text AS d, m.qty::text AS qty, m."sourceType" AS st,
+           ${withCost ? sql`(m."sourceType" = 'STOCK_ENTRY' AND EXISTS (SELECT 1 FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL))` : sql`false`} AS fg,
+           ${withCost ? sql`CASE m."sourceType"
+             WHEN 'OPENING_STOCK' THEN (SELECT o.rate::text FROM "StockOpeningBalance" o WHERE o.id = m."sourceLineId")
+             WHEN 'PURCHASE_BILL' THEN "namo"."purchase_line_cost"(m."sourceLineId")::text
+             WHEN 'PURCHASE_CHALLAN' THEN "namo"."purchase_challan_line_cost"(m."sourceLineId")::text
+             WHEN 'STOCK_ENTRY' THEN (SELECT l."unitCost"::text FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL)
+           END` : sql`NULL::text`} AS cost
+      FROM "StockMovement" m
+     WHERE m."companyId" = ${q.companyId} AND m."movementDate" <= ${asOf}::date
+       ${q.branchId ? sql`AND m."branchId" = ${q.branchId}` : sql``} ${q.productId ? sql`AND m."productId" = ${q.productId}` : sql``}
+     ORDER BY m."productId", m."movementDate", m.id`)) as any[];
+  return rows.map((r) => ({
+    productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo, id: Number(r.id), sid: Number(r.sid), d: r.d, qty: toMicro(r.qty),
+    side: PURCHASE_SIDE.has(r.st) || r.fg === true, cost: r.cost == null ? null : toMicro(r.cost), st: r.st,
+  }));
+}
+
+/** The valuation method and standard rate of every stock product of a company. */
+export async function loadCostInfo(tx: Tx | typeof db, companyId: number) {
+  return new Map(((await tx.execute(sql`
+    SELECT p.id, p.code, p.description, u.code AS unit, sd."valuationMethod" AS method, sd."purchaseRate"::text AS std
+      FROM "Product" p JOIN "StockDetail" sd ON sd."productId" = p.id JOIN "ProductUnit" u ON u.id = sd."baseUnitId" WHERE p."companyId" = ${companyId}`)) as any[]).map((r) => [Number(r.id), r]));
+}
 
 export type ValuationRow = {
   productId: number; code: string; description: string; unit: string; method: "FIFO" | "WEIGHTED_AVERAGE" | "STANDARD_COST";
@@ -24,30 +57,12 @@ export type ValuationRow = {
 };
 
 export async function stockValuation(tx: Tx | typeof db, q: { companyId: number; branchId?: number; asOf?: string; productId?: number }) {
-  const asOf = q.asOf ?? "9999-12-31";
-  const movs = (await tx.execute(sql`
-    SELECT m."productId", m."locationId", m."batchNo", m.id, m."movementDate"::text AS d, m.qty::text AS qty, m."sourceType" AS st,
-           (m."sourceType" = 'STOCK_ENTRY' AND EXISTS (SELECT 1 FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL)) AS fg,
-           CASE m."sourceType"
-             WHEN 'OPENING_STOCK' THEN (SELECT o.rate::text FROM "StockOpeningBalance" o WHERE o.id = m."sourceLineId")
-             WHEN 'PURCHASE_BILL' THEN "namo"."purchase_line_cost"(m."sourceLineId")::text
-             WHEN 'PURCHASE_CHALLAN' THEN "namo"."purchase_challan_line_cost"(m."sourceLineId")::text
-             WHEN 'STOCK_ENTRY' THEN (SELECT l."unitCost"::text FROM "StockEntryLine" l WHERE l.id = m."sourceLineId" AND l."unitCost" IS NOT NULL)
-           END AS cost
-      FROM "StockMovement" m
-     WHERE m."companyId" = ${q.companyId} AND m."movementDate" <= ${asOf}::date
-       ${q.branchId ? sql`AND m."branchId" = ${q.branchId}` : sql``} ${q.productId ? sql`AND m."productId" = ${q.productId}` : sql``}
-     ORDER BY m."productId", m."movementDate", m.id`)) as any[];
-  const info = new Map(((await tx.execute(sql`
-    SELECT p.id, p.code, p.description, u.code AS unit, sd."valuationMethod" AS method, sd."purchaseRate"::text AS std
-      FROM "Product" p JOIN "StockDetail" sd ON sd."productId" = p.id JOIN "ProductUnit" u ON u.id = sd."baseUnitId" WHERE p."companyId" = ${q.companyId}`)) as any[]).map((r) => [Number(r.id), r]));
+  const movs = await loadMovements(tx, q);
+  const info = await loadCostInfo(tx, q.companyId);
   const locs = new Map(((await tx.execute(sql`SELECT id, name FROM "Location" WHERE "companyId" = ${q.companyId}`)) as any[]).map((r) => [Number(r.id), String(r.name)]));
 
   const byProduct = new Map<number, Mov[]>();
-  for (const r of movs) {
-    const m: Mov = { productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo, id: Number(r.id), d: r.d, qty: toMicro(r.qty), side: PURCHASE_SIDE.has(r.st) || r.fg === true, cost: r.cost == null ? null : toMicro(r.cost) };
-    (byProduct.get(m.productId) ?? byProduct.set(m.productId, []).get(m.productId)!).push(m);
-  }
+  for (const m of movs) (byProduct.get(m.productId) ?? byProduct.set(m.productId, []).get(m.productId)!).push(m);
 
   const rows: ValuationRow[] = [];
   let total = ZERO;
@@ -59,24 +74,7 @@ export async function stockValuation(tx: Tx | typeof db, q: { companyId: number;
     // also when nothing was ever bought or opened (e.g. only goods returned from before this system): there is no cost to value them at
     const missingCost = list.some((m) => m.side && m.qty > ZERO && m.cost === null) || !list.some((m) => m.side && m.qty > ZERO);
     const method = p.method as ValuationRow["method"];
-    let value = ZERO;
-    if (balance > ZERO) {
-      if (method === "FIFO") {
-        // receipts in order; everything issued (sales and purchase returns) eats the oldest first
-        const layers = list.filter((m) => m.side && m.qty > ZERO).map((m) => ({ qty: m.qty, cost: m.cost ?? ZERO }));
-        // what went out, less what came back (sales returns and reversed sales are not new receipts: they undo an issue)
-        let issued = list.reduce((a, m) => a + (m.qty < ZERO ? -m.qty : !m.side ? -m.qty : ZERO), ZERO);
-        if (issued < ZERO) issued = ZERO;
-        for (const l of layers) { const take = issued < l.qty ? issued : l.qty; l.qty -= take; issued -= take; if (issued === ZERO) break; }
-        value = layers.reduce((a, l) => a + roundTo(mul(l.qty, l.cost), 2), ZERO);
-      } else if (method === "STANDARD_COST") {
-        value = roundTo(mul(balance, toMicro(p.std ?? 0)), 2);
-      } else {
-        const bought = list.filter((m) => m.side).reduce((a, m) => a + m.qty, ZERO);
-        const cost = list.filter((m) => m.side).reduce((a, m) => a + mul(m.qty, m.cost ?? ZERO), ZERO);
-        value = bought > ZERO ? roundTo(mul(balance, div(cost, bought)), 2) : ZERO;
-      }
-    }
+    const value = valueAfterEach(list, method, toMicro(p.std ?? 0))[list.length - 1];
     const rate = balance > ZERO && value > ZERO ? div(value, balance) : ZERO;
     const bk = new Map<string, { locationId: number | null; batchNo: string | null; qty: Micro }>();
     for (const m of list) { const k = `${m.locationId ?? 0}|${m.batchNo ?? ""}`; const b = bk.get(k) ?? bk.set(k, { locationId: m.locationId, batchNo: m.batchNo, qty: ZERO }).get(k)!; b.qty += m.qty; }

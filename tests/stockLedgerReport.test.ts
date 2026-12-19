@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import { div, mul, roundTo, toMicro, ZERO, type Micro } from "../server/services/purchase/money";
+import { replayProduct, valueAfterEach, type CostMethod, type CostMovement } from "../server/services/stockCostReplay";
+import type { Mov } from "../server/services/stockValuation";
+import type { StockLedgerResult, StockLedgerRow } from "../src/api";
+import { collapse, filterRows, layout, ledgerColumns, ledgerRows } from "../src/lib/stockLedger";
+
+// The costing rules as they were written inline in Stock Valuation before they moved to stockCostReplay.ts. Kept here as the reference:
+// the value of the stock after the last movement of `list`, worked out from scratch.
+function reference(list: CostMovement[], method: CostMethod, standard: Micro): Micro {
+  const balance = list.reduce((a, m) => a + m.qty, ZERO);
+  if (balance <= ZERO) return ZERO;
+  if (method === "FIFO") {
+    const layers = list.filter((m) => m.side && m.qty > ZERO).map((m) => ({ qty: m.qty, cost: m.cost ?? ZERO }));
+    let issued = list.reduce((a, m) => a + (m.qty < ZERO ? -m.qty : !m.side ? -m.qty : ZERO), ZERO);
+    if (issued < ZERO) issued = ZERO;
+    for (const l of layers) { const take = issued < l.qty ? issued : l.qty; l.qty -= take; issued -= take; if (issued === ZERO) break; }
+    return layers.reduce((a, l) => a + roundTo(mul(l.qty, l.cost), 2), ZERO);
+  }
+  if (method === "STANDARD_COST") return roundTo(mul(balance, standard), 2);
+  const bought = list.filter((m) => m.side).reduce((a, m) => a + m.qty, ZERO);
+  const cost = list.filter((m) => m.side).reduce((a, m) => a + mul(m.qty, m.cost ?? ZERO), ZERO);
+  return bought > ZERO ? roundTo(mul(balance, div(cost, bought)), 2) : ZERO;
+}
+
+// small deterministic random numbers, so a failure can be repeated
+const random = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+function movements(seed: number, n: number): CostMovement[] {
+  const r = random(seed), out: CostMovement[] = [];
+  for (let i = 0; i < n; i++) {
+    const kind = r();
+    const q = toMicro(1 + Math.floor(r() * 40) + (r() < 0.3 ? 0.5 : 0));
+    // purchase receipts (with a cost, now and then none), issues, goods coming back (not a receipt), purchase returns (purchase side, out)
+    if (kind < 0.4) out.push({ qty: q, side: true, cost: r() < 0.9 ? toMicro(5 + Math.floor(r() * 300) / 4) : null });
+    else if (kind < 0.75) out.push({ qty: -q, side: false, cost: null });
+    else if (kind < 0.88) out.push({ qty: q, side: false, cost: null });
+    else out.push({ qty: -q, side: true, cost: toMicro(5 + Math.floor(r() * 300) / 4) });
+  }
+  return out;
+}
+
+describe("Stock cost replay: the value after each movement is the Stock Valuation value up to that movement", () => {
+  for (const method of ["FIFO", "WEIGHTED_AVERAGE", "STANDARD_COST"] as CostMethod[]) {
+    it(`${method}: matches the from-scratch rules after every movement (60 random histories)`, () => {
+      const standard = toMicro(42.5);
+      for (let seed = 1; seed <= 60; seed++) {
+        const list = movements(seed, 30);
+        const series = valueAfterEach(list, method, standard);
+        expect(series).toHaveLength(list.length);
+        for (let i = 0; i < list.length; i++) {
+          expect(series[i], `${method} seed ${seed} after movement ${i + 1}`).toBe(reference(list.slice(0, i + 1), method, standard));
+        }
+      }
+    });
+  }
+
+  it("FIFO worked by hand: 10 @ 100, 10 @ 200, sell 15 leaves 5 @ 200", () => {
+    const list: CostMovement[] = [
+      { qty: toMicro(10), side: true, cost: toMicro(100) }, { qty: toMicro(10), side: true, cost: toMicro(200) }, { qty: toMicro(-15), side: false, cost: null },
+    ];
+    expect(valueAfterEach(list, "FIFO", ZERO).map((v) => Number(v) / 1e6)).toEqual([1000, 3000, 1000]);
+  });
+
+  it("weighted average worked by hand: 10 @ 100, sell 5, buy 10 @ 200 values 15 at the average of all receipts (150)", () => {
+    const list: CostMovement[] = [
+      { qty: toMicro(10), side: true, cost: toMicro(100) }, { qty: toMicro(-5), side: false, cost: null }, { qty: toMicro(10), side: true, cost: toMicro(200) },
+    ];
+    expect(valueAfterEach(list, "WEIGHTED_AVERAGE", ZERO).map((v) => Number(v) / 1e6)).toEqual([1000, 500, 2250]);
+  });
+
+  it("a shortage (balance of zero or less) is worth nothing", () => {
+    const list: CostMovement[] = [{ qty: toMicro(5), side: true, cost: toMicro(10) }, { qty: toMicro(-8), side: false, cost: null }];
+    for (const m of ["FIFO", "WEIGHTED_AVERAGE", "STANDARD_COST"] as CostMethod[]) expect(valueAfterEach(list, m, toMicro(10))[1]).toBe(ZERO);
+  });
+});
+
+let nextId = 1;
+const mov = (d: string, qty: number, o: Partial<Mov> = {}): Mov => ({
+  productId: 1, locationId: null, batchNo: null, id: nextId++, sid: 1, d, qty: toMicro(qty), side: qty > 0 && o.st !== "SALES_RETURN", cost: null, st: qty > 0 ? "PURCHASE_BILL" : "SALES_INVOICE", ...o,
+});
+
+describe("Stock ledger replay of one product", () => {
+  const list = [
+    mov("2026-07-20", 10, { cost: toMicro(100), locationId: 1 }),
+    mov("2026-08-02", 10, { cost: toMicro(200), locationId: 2, batchNo: "B1" }),
+    mov("2026-08-10", -6, { locationId: 1 }),
+    mov("2026-08-20", 4, { cost: toMicro(150), locationId: 1 }),
+    mov("2026-08-25", -9, { locationId: 2, batchNo: "B1" }),
+  ];
+
+  it("quantity only: opening + movements = closing, with running balances", () => {
+    const r = replayProduct(list, "2026-08-01", null);
+    expect(r.openQty).toBe(toMicro(10));
+    expect(r.openValue).toBe(ZERO);
+    expect(r.moves.map((m) => Number(m.balance) / 1e6)).toEqual([20, 14, 18, 9]);
+    expect(r.closeQty).toBe(toMicro(9));
+    expect(r.moves.every((m) => m.after === null && m.delta === null)).toBe(true);
+    expect(r.closeValue).toBeNull();
+  });
+
+  it("the balance of a location and batch is its own", () => {
+    const r = replayProduct(list, "2026-08-01", null);
+    expect(r.moves.map((m) => `${m.mov.locationId}:${Number(m.bucket) / 1e6}`)).toEqual(["2:10", "1:4", "1:8", "2:1"]);
+  });
+
+  it("opening quantity is split by location and batch and adds up to the product", () => {
+    const r = replayProduct(list, "2026-08-15", null);
+    expect(r.openBuckets.map((b) => `${b.locationId}:${b.batchNo ?? ""}:${Number(b.qty) / 1e6}`).sort()).toEqual(["1::4", "2:B1:10"]);
+    expect(r.openBuckets.reduce((a, b) => a + b.qty, ZERO)).toBe(r.openQty);
+  });
+
+  it("with value: opening value + the change in value of every movement = closing value, at any starting day", () => {
+    for (const method of ["FIFO", "WEIGHTED_AVERAGE", "STANDARD_COST"] as CostMethod[]) {
+      for (const from of ["2026-07-01", "2026-07-25", "2026-08-02", "2026-08-15", "2026-09-01"]) {
+        const r = replayProduct(list, from, { method, standard: toMicro(120) });
+        const moved = r.moves.reduce((a, m) => a + m.delta!, ZERO);
+        expect(r.openValue + moved, `${method} from ${from}`).toBe(r.closeValue!);
+        expect(r.closeValue, `${method} from ${from}`).toBe(valueAfterEach(list, method, toMicro(120)).at(-1));
+        expect(r.openBuckets.reduce((a, b) => a + b.value, ZERO), `${method} from ${from}`).toBe(r.openValue);
+      }
+    }
+  });
+
+  it("a period with no movements still reports what was brought forward", () => {
+    const r = replayProduct(list, "2026-09-01", { method: "FIFO", standard: ZERO });
+    expect(r.moves).toHaveLength(0);
+    expect(r.openQty).toBe(r.closeQty);
+    expect(r.openValue).toBe(r.closeValue!);
+  });
+});
+
+// ---------- the browser side: grouping, filtering and totals ----------
+const apiRow = (o: Partial<StockLedgerRow>): StockLedgerRow => ({
+  key: "k", kind: "MOVEMENT", date: "2026-08-05", productId: 1, code: "P1", product: "Rice", unit: "KG", group: "Food", subGroup: "Grain", category: null,
+  locationId: null, location: null, batchNo: null, sourceType: "PURCHASE_BILL", docLabel: "Purchase bill", docNo: "PB-1", docId: 1, screen: "purchase-bills", party: "Vendor A",
+  qty: "0", openQty: "0", balanceQty: "0", bucketQty: "0", ...o,
+});
+const result = (valued: boolean, rows: StockLedgerRow[]): StockLedgerResult => ({ from: "2026-08-01", to: "2026-08-31", valued, rows });
+
+describe("Stock Ledger Report screen logic", () => {
+  const rows = ledgerRows(result(true, [
+    apiRow({ key: "o1", kind: "OPENING", docLabel: "Opening balance", docNo: "", docId: null, screen: null, party: "", qty: "0", openQty: "10", balanceQty: null, bucketQty: null, openValue: "1000.00", value: "0.00", balanceValue: null }),
+    apiRow({ key: "m1", qty: "10", balanceQty: "20", bucketQty: "20", openValue: "0.00", value: "2000.00", balanceValue: "3000.00", rate: "200", receiptCost: "200" }),
+    apiRow({ key: "m2", docLabel: "Sales invoice", docNo: "SI-1", screen: "sales-invoices", sourceType: "SALES_INVOICE", party: "Customer B", qty: "-4", balanceQty: "16", bucketQty: "16", openValue: "0.00", value: "-600.00", balanceValue: "2400.00", rate: "150" }),
+    apiRow({ key: "m3", productId: 2, code: "P2", product: "Oil", unit: "LTR", docLabel: "Sales invoice", docNo: "SI-2", qty: "-1", balanceQty: "-1", bucketQty: "-1", openValue: "0.00", value: "0.00", balanceValue: "0.00" }),
+  ]), "AD");
+
+  it("a group's closing is opening + in - out, in quantity and in value", () => {
+    const rice = collapse(rows.filter((r) => r.code === "P1"), "g");
+    expect(rice).toMatchObject({ openQty: 10, inQty: 10, outQty: 4, closeQty: 16, openValue: 1000, inValue: 2000, outValue: 600, closeValue: 2400 });
+  });
+
+  it("opening lines come first inside a product group, and group totals equal the last line's balance", () => {
+    const columns = ledgerColumns(true);
+    const entries = layout(rows, { levels: ["product"], totalsOnly: false, sort: null, columns });
+    const rice = entries.filter((e) => e.kind === "row" && e.row.code === "P1").map((e) => e.kind === "row" ? e.row.kind : "");
+    expect(rice).toEqual(["OPENING", "MOVEMENT", "MOVEMENT"]);
+    const header = entries.find((e) => e.kind === "group" && e.label.startsWith("Rice"));
+    expect(header && header.kind === "group" && header.row.closeQty).toBe(16);
+  });
+
+  it("totals only gives one row per group; sorting by a column reorders groups", () => {
+    const columns = ledgerColumns(false);
+    const totals = layout(rows, { levels: ["product"], totalsOnly: true, sort: { id: "closeQty", dir: 1 }, columns });
+    expect(totals.map((e) => e.kind === "row" ? e.row.code : "")).toEqual(["P2", "P1"]);
+  });
+
+  it("filters by document type and by search, and mixed units are flagged", () => {
+    expect(filterRows(rows, { docType: ["Sales invoice"] }, "").map((r) => r.key)).toEqual(["m2", "m3"]);
+    expect(filterRows(rows, {}, "customer b").map((r) => r.key)).toEqual(["m2"]);
+    expect(collapse(rows, "all").unit).toBe("Mixed");
+  });
+
+  it("without values the value columns are not offered", () => {
+    expect(ledgerColumns(false).some((c) => c.kind === "money")).toBe(false);
+    expect(ledgerColumns(true).some((c) => c.id === "closeValue")).toBe(true);
+  });
+});

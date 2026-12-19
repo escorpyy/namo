@@ -22,7 +22,7 @@ const ORDER_STORE = "namo.purchaseRegister.columnOrder";
 const setupStore = (companyId: number) => `namo.purchaseRegister.setups.${companyId}`;
 
 /** First and last AD day of the month that `ad` falls in, in the calendar on screen. */
-function monthRange(ad: string, calendar: "BS" | "AD"): [string, string] {
+export function monthRange(ad: string, calendar: "BS" | "AD"): [string, string] {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   if (calendar === "AD") {
     const [y, m] = ad.split("-").map(Number);
@@ -35,7 +35,7 @@ function monthRange(ad: string, calendar: "BS" | "AD"): [string, string] {
   return [first, iso(new Date(Date.parse(next) - 86_400_000))];
 }
 /** The months of the fiscal year, for the quick picks. */
-function monthsOf(start: string, end: string, calendar: "BS" | "AD") {
+export function monthsOf(start: string, end: string, calendar: "BS" | "AD") {
   const out: { label: string; from: string; to: string }[] = [];
   for (let day = start; day <= end && out.length < 18;) {
     const [from, to] = monthRange(day, calendar);
@@ -67,7 +67,7 @@ function SeqInput({ seq, onMove }: { seq: number; onMove: (to: number) => void }
 }
 
 /** A toolbar button with a panel under it; a click elsewhere or Escape closes it. */
-function Menu({ label, icon, open, onToggle, wide, children }: { label: string; icon?: ReactNode; open: boolean; onToggle: (open: boolean) => void; wide?: boolean; children: ReactNode }) {
+export function Menu({ label, icon, open, onToggle, wide, children }: { label: string; icon?: ReactNode; open: boolean; onToggle: (open: boolean) => void; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

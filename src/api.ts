@@ -352,7 +352,18 @@ export const journalApi = {
 
 export interface ProductPurchaseRow { billId: number; invoiceNumber: string; invoiceDate: string | null; vendorGLId: number; qty: string; rate: string }
 export interface StockBalanceRow { productId: number; code: string; description: string; locationId: number | null; batchNo: string | null; expiryDate: string | null; qty: string }
+/** One line of the Stock Ledger Report: an opening balance of a location + batch, or one stock movement. Value fields are there only when `valued`. */
+export interface StockLedgerRow {
+  key: string; kind: "OPENING" | "MOVEMENT"; date: string;
+  productId: number; code: string; product: string; unit: string; group: string; subGroup: string; category: string | null;
+  locationId: number | null; location: string | null; batchNo: string | null;
+  sourceType: string; docLabel: string; docNo: string; docId: number | null; screen: string | null; party: string;
+  qty: string; openQty: string; balanceQty: string | null; bucketQty: string | null;
+  openValue?: string; value?: string; balanceValue?: string | null; rate?: string | null; balanceRate?: string | null; receiptCost?: string | null; missingCost?: boolean;
+}
+export interface StockLedgerResult { from: string; to: string; valued: boolean; rows: StockLedgerRow[] }
 export const stockApi = {
+  ledger: (p: { companyId: number; branchId: number; from: string; to: string; valued?: boolean }) => req<StockLedgerResult>(`/api/stock/ledger?${qstr({ ...p, valued: p.valued ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId?: number; productId?: number }) => req<StockBalanceRow[]>(`/api/stock/balance?${qstr(p)}`),
   valuation: (p: { companyId: number; branchId?: number; asOf?: string }) => req<{ asOf: string | null; rows: StockValuationRow[]; totalValue: string }>(`/api/stock/valuation?${qstr(p)}`),
 };

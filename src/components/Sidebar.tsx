@@ -21,6 +21,7 @@ import {
     "rpt-sales-return",
     "rpt-cash",
     "rpt-bank",
+    "inv-stock-ledger",
     "opening-balance",
     "opening-bills",
     "stock-opening",

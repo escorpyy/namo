@@ -21,6 +21,7 @@ import OutstandingScreen from "./screens/reports/OutstandingScreen";
 import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
+import StockLedgerScreen from "./screens/reports/StockLedgerScreen";
 import LedgerReportScreen from "./screens/reports/LedgerReportScreen";
 import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen";
 import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
@@ -280,6 +281,13 @@ export default function App() {
           />
         ) : screen === "entry-control" ? (
           <EntryControlScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} />
+        ) : screen === "inv-stock-ledger" ? (
+          <StockLedgerScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
         ) : screen === "inv-stock-valuation" ? (
           <StockValuationScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
