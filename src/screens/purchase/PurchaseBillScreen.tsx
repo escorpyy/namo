@@ -658,9 +658,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           </section>
           <div className="shrink-0"><BillRemarksTable f={f} readOnly={ro} companyId={p.companyId} err={s.err} patch={s.patch} /></div>
 
-          {ro && doc && doc.lines.some((l) => Number(l.landedAmount) !== 0) && (
-            <p className="shrink-0 text-[12px] text-slate-600">Landed cost per line: {doc.lines.map((l) => `${l.lineNumber}: ${money(l.landedAmount)}`).join(" · ")}</p>
-          )}
 
           </div>
 
