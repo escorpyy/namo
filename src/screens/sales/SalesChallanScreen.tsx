@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { CheckCheck, FileText } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { salesChallanApi, type PDoc, type PLookups } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS, money } from "../../components/purchase/Bits";
@@ -99,8 +100,8 @@ export default function SalesChallanEntry(p: SalesScreenProps & EntryTabProps<CF
   const confirmed = !!doc?.isConfirmed;
   const actions = doc && (
     <>
-      {!confirmed && <button data-nav className="btn btn-primary" onClick={() => s.run({ action: "confirm", title: "Confirm challan?", body: <>Confirm <b className="font-mono">{doc.challanNumber}</b>? The goods leave stock and the challan can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.challanNumber}` })}><CheckCheck size={14} /> Confirm</button>}
-      {confirmed && <button data-nav className="btn btn-primary" onClick={() => p.onCreateInvoice(doc.id)}><FileText size={14} /> Create Invoice</button>}
+      {!confirmed && <FooterIconButton primary icon={CheckCheck} label="Confirm" onClick={() => s.run({ action: "confirm", title: "Confirm challan?", body: <>Confirm <b className="font-mono">{doc.challanNumber}</b>? The goods leave stock and the challan can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.challanNumber}` })} />}
+      {confirmed && <FooterIconButton primary icon={FileText} label="Create invoice" onClick={() => p.onCreateInvoice(doc.id)} />}
     </>
   );
 

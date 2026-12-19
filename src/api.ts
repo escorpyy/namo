@@ -6,6 +6,7 @@ import type { Row } from "./lib/form";
 import type { CodeMode, CodeRuleRow, CodeSuggestion } from "../shared/codeRules";
 import type { SeriesMode, SeriesRow } from "../shared/numberSeries";
 import type { GlRoleKey } from "../shared/glSetup";
+import type { CopyKind, CopyPlan } from "../shared/copyMasters";
 
 export class ApiError extends Error {
   constructor(
@@ -141,6 +142,16 @@ export const companyApi = {
   restore: (id: number) => req<{ ok: true }>(`/api/companies/${id}/restore`, { method: "POST" }),
   purge: (id: number, confirmCode: string) => req<{ ok: true }>(`/api/companies/${id}/permanent`, { method: "DELETE", body: JSON.stringify({ confirmCode }) }),
   create: (body: NewCompanyBody) => req<{ id: number; code: string; name: string; setup: CompanySetupMode }>("/api/companies", { method: "POST", body: JSON.stringify(body) }),
+};
+
+export interface CopyMasterKind { kind: CopyKind; label: string; singular: string; group: string; needs: string[]; note?: string }
+export interface CopyCompany { id: number; code: string; name: string }
+export interface CopyMasterResult { source: CopyCompany; target: CopyCompany; plan: CopyPlan; fingerprint: string; created?: Partial<Record<CopyKind, number>> }
+export interface CopyMasterBody { sourceCompanyId: number; targetCompanyId: number; kinds: CopyKind[]; includeInactive: boolean }
+export const copyMastersApi = {
+  kinds: () => req<CopyMasterKind[]>("/api/copy-masters/kinds"),
+  preview: (body: CopyMasterBody) => req<CopyMasterResult>("/api/copy-masters/preview", { method: "POST", body: JSON.stringify(body) }),
+  copy: (body: CopyMasterBody & { userId: number; expectedFingerprint: string }) => req<CopyMasterResult>("/api/copy-masters", { method: "POST", body: JSON.stringify(body) }),
 };
 
 export const glSetupApi = {

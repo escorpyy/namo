@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Send, Trash2 } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { purchaseApi, returnsApi, type PDoc, type PLookups, type ReturnDocumentRow } from "../../api";
 import { Combobox } from "../../components/Combobox";
 import { DateInput } from "../../components/DateInput";
@@ -259,7 +260,7 @@ export default function NewReturnForm(p: NewReturnFormProps) {
         stockPanel={<ProductInfoPanel lookups={lk} productId={focusedProduct} info={productInfo} calendar={p.calendar} currentRate="" />}
         ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFy} date={date} vendorGLId={partyId} subLedgerId={subLedgerId} calendar={p.calendar} />}
         footerMain={<CountStrip items={[[mode === "BILL" ? "Lines returning" : "Items", mode === "BILL" ? picked().length : lines.filter((l) => l.productId).length], ["Total qty", totalQty]]} />}
-        footerButtons={<button type="button" data-nav data-save-button className="btn btn-primary" disabled={busy} onClick={() => void post()}>Review and post</button>} />
+        footerButtons={<FooterIconButton primary data-save-button icon={Send} label="Review and post" disabled={busy} onClick={() => void post()} />} />
     </div>
   );
 }

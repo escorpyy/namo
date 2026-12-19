@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Plus, Undo2 } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { returnsApi, type PLookups, type ReturnNoteDoc, type ReturnRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
@@ -403,7 +404,7 @@ function Note(p: ReturnsProps & {
         stockPanel={<ProductInfoPanel lookups={p.lookups} productId="" info={noInfo} calendar={p.calendar} currentRate="" />}
         ledger={<VendorLedgerPeek companyId={p.companyId} branchId={p.branchId} branchName={p.branchName} fiscalYear={ledgerFy} date={doc.noteDate} vendorGLId={party ? String(party.id) : ""} subLedgerId="" calendar={p.calendar} />}
         footerMain={<CountStrip items={[["Goods", money(doc.basicAmount)], ...doc.terms.map((t): [string, string] => [t.name, `${t.nature === "DEDUCTIVE" ? "− " : ""}${money(t.amount)}`]), ["Total", money(doc.totalAmount)]]} />}
-        footerButtons={doc.state === "POSTED" && !reversing ? <button type="button" data-nav className="btn" onClick={() => setReversing(true)}>Reverse this return</button> : null} />
+        footerButtons={doc.state === "POSTED" && !reversing ? <FooterIconButton icon={Undo2} label="Reverse this return" onClick={() => setReversing(true)} /> : null} />
     </div>
   );
 }

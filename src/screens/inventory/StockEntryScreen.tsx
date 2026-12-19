@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, ClipboardList, RotateCcw } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { stockEntryApi, type OpenIssue, type ReceiptIssue, type CostBill, type CountSheetRow, type PDoc, type PLookups, type StockEntryType } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS } from "../../components/purchase/Bits";
@@ -211,8 +212,8 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
   };
   const actions = doc && (
     <>
-      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={() => s.run({ action: "confirm", title: `Confirm ${T.singular}?`, body: <>Confirm <b className="font-mono">{doc.entryNumber}</b>? {isCount ? "Only the differences from the books move the stock" : "The stock moves"} now and the entry can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.entryNumber}` })}><CheckCheck size={14} /> Confirm</button>}
-      {state === "CONFIRMED" && <button data-nav className="btn" onClick={() => void reverse()}><RotateCcw size={14} /> Reverse</button>}
+      {state === "DRAFT" && <FooterIconButton primary icon={CheckCheck} label="Confirm" onClick={() => s.run({ action: "confirm", title: `Confirm ${T.singular}?`, body: <>Confirm <b className="font-mono">{doc.entryNumber}</b>? {isCount ? "Only the differences from the books move the stock" : "The stock moves"} now and the entry can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.entryNumber}` })} />}
+      {state === "CONFIRMED" && <FooterIconButton icon={RotateCcw} label="Reverse" onClick={() => void reverse()} />}
     </>
   );
 

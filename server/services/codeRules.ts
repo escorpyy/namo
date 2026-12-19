@@ -3,6 +3,7 @@ import { CODE_SPECS, codeMax, codeSpec, exampleCode, nextCode, prefixOf, templat
 import { db } from "../db";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
+import { lockCompanyMasters } from "./masterWriteLock";
 
 // Code numbering (shared/codeRules.ts holds the rule language). A master with no saved rule uses its built-in default.
 // Only the SUGGESTION follows a rule: the code a user types is saved as typed.
@@ -45,9 +46,13 @@ export async function saveRule(companyId: number, key: string, input: { mode: un
   const template = input.template.trim().toUpperCase();
   const problems = templateProblems(spec, template);
   if (problems.length) throw new HttpError(400, problems[0], "template");
-  await db.insert(S.codeRule)
-    .values({ companyId, masterKey: key, mode: input.mode, template, updatedBy: userId })
-    .onConflictDoUpdate({ target: [S.codeRule.companyId, S.codeRule.masterKey], set: { mode: input.mode, template, updatedBy: userId, updatedAt: new Date() } });
+  const mode = input.mode as CodeMode;
+  await db.transaction(async (tx) => {
+    await lockCompanyMasters(tx, companyId);
+    await tx.insert(S.codeRule)
+      .values({ companyId, masterKey: key, mode, template, updatedBy: userId })
+      .onConflictDoUpdate({ target: [S.codeRule.companyId, S.codeRule.masterKey], set: { mode, template, updatedBy: userId, updatedAt: new Date() } });
+  });
   return (await listRules(companyId)).find((r) => r.key === key)!;
 }
 

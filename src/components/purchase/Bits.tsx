@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CalendarDays, Check, MapPin, Pencil, PanelRightClose, PanelRightOpen, Plus, Save, Search, Trash2, X } from "lucide-react";
+import { FooterIconButton } from "../FooterIconButton";
 import type { PListRow } from "../../api";
 import { fmtPaise, toPaise } from "../../lib/money";
 import type { DocScreen } from "../../screens/purchase/useDocScreen";
@@ -177,14 +178,14 @@ export function DocShell<F extends object>({ s, title, singular, number, branchN
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-5 py-2.5">
             {!view ? (
               <>
-                <button data-nav className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-                <button data-nav className="btn" onClick={s.cancel}><X size={14} /> Cancel <span className="kbd">Esc</span></button>
+                <FooterIconButton primary icon={Save} label={s.mode === "edit" ? "Update" : "Save"} shortcut="Ctrl+S" disabled={s.saving} onClick={() => void s.save()} />
+                <FooterIconButton icon={X} label="Cancel" shortcut="Esc" onClick={s.cancel} />
               </>
             ) : (
               <>
-                <button data-nav className="btn" onClick={() => s.newDoc()}><Plus size={14} /> New <span className="kbd">F3</span></button>
-                <button data-nav className="btn" disabled={!canEdit} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-                <button data-nav className="btn" disabled={!canDelete} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
+                <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={() => s.newDoc()} />
+                <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={!canEdit} onClick={s.edit} />
+                <FooterIconButton icon={Trash2} label="Delete" shortcut="Ctrl+Del" disabled={!canDelete} onClick={s.askDelete} />
                 {actions && <><span className="mx-1 h-6 w-px bg-slate-200" />{actions}</>}
               </>
             )}

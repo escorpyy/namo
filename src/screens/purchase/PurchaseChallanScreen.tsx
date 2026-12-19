@@ -1,6 +1,7 @@
 import { NumberField } from "../../components/purchase/NumberField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, FileText } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { purchaseApi, type PDoc, type PListRow, type PLookups } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { Combobox, type ComboOption } from "../../components/Combobox";
@@ -112,8 +113,8 @@ export default function PurchaseChallanEntry(p: PurchaseScreenProps & EntryTabPr
   const confirmed = !!doc?.isConfirmed;
   const actions = doc && (
     <>
-      {!confirmed && <button data-nav className="btn btn-primary" onClick={() => s.run({ action: "confirm", title: "Confirm challan?", body: <>Confirm <b className="font-mono">{doc.challanNumber}</b>? Stock is received and the challan can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.challanNumber}` })}><CheckCheck size={14} /> Confirm</button>}
-      {confirmed && <button data-nav className="btn btn-primary" onClick={() => p.onCreateBill(doc.id)}><FileText size={14} /> Create Bill</button>}
+      {!confirmed && <FooterIconButton primary icon={CheckCheck} label="Confirm" onClick={() => s.run({ action: "confirm", title: "Confirm challan?", body: <>Confirm <b className="font-mono">{doc.challanNumber}</b>? Stock is received and the challan can no longer be edited or deleted.</>, button: "Confirm", done: (d) => `Confirmed ${d.challanNumber}` })} />}
+      {confirmed && <FooterIconButton primary icon={FileText} label="Create bill" onClick={() => p.onCreateBill(doc.id)} />}
     </>
   );
 

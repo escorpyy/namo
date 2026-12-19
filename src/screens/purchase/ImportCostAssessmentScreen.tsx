@@ -2,6 +2,7 @@ import { NarrationInput } from "../../components/NarrationInput";
 import { takeRecord } from "../../lib/recordView";
 import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Copy, Download, FileCheck2, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { ApiError, importAssessmentApi, type ImportAssessmentPreview, type ImportAssessmentTermInput, type PLookups } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
@@ -888,17 +889,17 @@ export default function ImportCostAssessmentEntry(p: AssessmentEntryProps) {
         footerButtons={<>
           {editing ? (
             <>
-              <button type="button" className="btn btn-primary" data-nav data-save-button disabled={busy} onClick={() => void save()}><Save size={14} /> Save draft <span className="kbd">Ctrl+S</span></button>
-              <button type="button" data-nav className="btn" disabled={busy} onClick={cancel}><X size={14} /> Cancel <span className="kbd">Esc</span></button>
+              <FooterIconButton primary data-save-button icon={Save} label="Save draft" shortcut="Ctrl+S" disabled={busy} onClick={() => void save()} />
+              <FooterIconButton icon={X} label="Cancel" shortcut="Esc" disabled={busy} onClick={cancel} />
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-primary" onClick={() => p.onNew()}><Plus size={14} /> New assessment <span className="kbd">F3</span></button>
-              <button type="button" className="btn" disabled={!doc || busy} onClick={startCopy}><Copy size={14} /> Copy</button>
-              <button type="button" className="btn" disabled={!doc || doc.isPosted || !!doc.reversedAt} onClick={beginEdit}><Pencil size={14} /> Edit draft <span className="kbd">F2</span></button>
-              <button type="button" className="btn" disabled={!doc || doc.isPosted || !!doc.reversedAt} onClick={() => void deleteDraft()}><Trash2 size={14} /> Delete draft</button>
-              {canApply && <button type="button" className="btn btn-primary" disabled={busy || !!firstProblem} title={firstProblem ? `Not ready: ${firstProblem.label}` : undefined} onClick={() => void applyAssessment()}><FileCheck2 size={14} /> Apply assessment</button>}
-              {isApplied && <button type="button" className="btn" disabled={busy} onClick={() => void reverseAssessment()}><RotateCcw size={14} /> Reverse</button>}
+              <FooterIconButton primary icon={Plus} label="New assessment" shortcut="F3" onClick={() => p.onNew()} />
+              <FooterIconButton icon={Copy} label="Copy" disabled={!doc || busy} onClick={startCopy} />
+              <FooterIconButton icon={Pencil} label="Edit draft" shortcut="F2" disabled={!doc || doc.isPosted || !!doc.reversedAt} onClick={beginEdit} />
+              <FooterIconButton icon={Trash2} label="Delete draft" disabled={!doc || doc.isPosted || !!doc.reversedAt} onClick={() => void deleteDraft()} />
+              {canApply && <FooterIconButton primary icon={FileCheck2} label={firstProblem ? `Apply assessment (not ready: ${firstProblem.label})` : "Apply assessment"} disabled={busy || !!firstProblem} onClick={() => void applyAssessment()} />}
+              {isApplied && <FooterIconButton icon={RotateCcw} label="Reverse" disabled={busy} onClick={() => void reverseAssessment()} />}
             </>
           )}
           {doc?.reversedAt && <span className="text-[12px] text-amber-300">Reversed: {doc.reversalReason}</span>}

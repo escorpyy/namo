@@ -2,6 +2,7 @@ import { NumberField } from "../../components/purchase/NumberField";
 import type { OpenRequest } from "../../lib/openRequest";
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { Check, Lock, Ban } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import type { PDoc, PLookups } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS, money } from "../../components/purchase/Bits";
@@ -104,9 +105,9 @@ export default function PurchaseOrderEntry(p: PurchaseScreenProps & EntryTabProp
 
   const actions = doc && (
     <>
-      {status === "DRAFT" && <button data-nav className="btn" onClick={() => s.run({ action: "approve", title: "Approve order?", body: <>Approve <b className="font-mono">{doc.orderNumber}</b>? It can no longer be edited, and challans and bills can be raised against it.</>, button: "Approve", done: (d) => `Approved ${d.orderNumber}` })}><Check size={14} /> Approve</button>}
-      {status === "APPROVED" && <button data-nav className="btn" onClick={() => s.run({ action: "close", title: "Close order?", body: <>Close <b className="font-mono">{doc.orderNumber}</b>? Nothing more can be received or billed against it.</>, button: "Close order", done: (d) => `Closed ${d.orderNumber}` })}><Lock size={14} /> Close</button>}
-      {(status === "DRAFT" || status === "APPROVED") && <button data-nav className="btn" onClick={() => s.run({ action: "cancel", title: "Cancel order?", body: <>Cancel <b className="font-mono">{doc.orderNumber}</b>? This cannot be undone.</>, button: "Cancel order", danger: true, done: (d) => `Cancelled ${d.orderNumber}` })}><Ban size={14} /> Cancel order</button>}
+      {status === "DRAFT" && <FooterIconButton icon={Check} label="Approve" onClick={() => s.run({ action: "approve", title: "Approve order?", body: <>Approve <b className="font-mono">{doc.orderNumber}</b>? It can no longer be edited, and challans and bills can be raised against it.</>, button: "Approve", done: (d) => `Approved ${d.orderNumber}` })} />}
+      {status === "APPROVED" && <FooterIconButton icon={Lock} label="Close order" onClick={() => s.run({ action: "close", title: "Close order?", body: <>Close <b className="font-mono">{doc.orderNumber}</b>? Nothing more can be received or billed against it.</>, button: "Close order", done: (d) => `Closed ${d.orderNumber}` })} />}
+      {(status === "DRAFT" || status === "APPROVED") && <FooterIconButton icon={Ban} label="Cancel order" onClick={() => s.run({ action: "cancel", title: "Cancel order?", body: <>Cancel <b className="font-mono">{doc.orderNumber}</b>? This cannot be undone.</>, button: "Cancel order", danger: true, done: (d) => `Cancelled ${d.orderNumber}` })} />}
     </>
   );
 

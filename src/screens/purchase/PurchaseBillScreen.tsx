@@ -2,7 +2,8 @@ import { DateInput } from "../../components/DateInput";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import { useEntryControl } from "../../lib/useEntryControl";
-import { Copy, Pencil, PencilRuler, Plus, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
+import { Calculator, Copy, Pencil, PencilRuler, Plus, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { purchaseApi, type PDoc, type PListRow, type PLookups } from "../../api";
 import { type ComboOption } from "../../components/Combobox";
 import { Dialog, useDialog } from "../../components/Dialog";
@@ -513,12 +514,12 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   }, []);
   const actions = doc && (
     <>
-      {canCopy && <button data-nav className="btn" onClick={copyBill} title="Copy into a new draft (Ctrl+Shift+C)"><Copy size={14} /> Copy <span className="kbd">Ctrl+Shift+C</span></button>}
-      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={askPost} title="Post (Ctrl+Shift+Enter)"><Send size={14} /> Post <span className="kbd">Ctrl+Shift+Enter</span></button>}
-      {returnable && <button data-nav className="btn" onClick={askReturn}><Undo2 size={14} /> Return goods</button>}
-      {correctable && <button data-nav className="btn" onClick={askCorrect}><PencilRuler size={14} /> Reverse &amp; correct</button>}
+      {canCopy && <FooterIconButton icon={Copy} label="Copy into a new draft" shortcut="Ctrl+Shift+C" onClick={copyBill} />}
+      {state === "DRAFT" && <FooterIconButton primary icon={Send} label="Post" shortcut="Ctrl+Shift+Enter" onClick={askPost} />}
+      {returnable && <FooterIconButton icon={Undo2} label="Return goods" onClick={askReturn} />}
+      {correctable && <FooterIconButton icon={PencilRuler} label="Reverse & correct" onClick={askCorrect} />}
       {reversible && (
-        <button data-nav className="btn" onClick={() => {
+        <FooterIconButton icon={RotateCcw} label="Reverse" onClick={() => {
           const fy = lk?.fiscalYears.find((y) => y.code === p.fyCode);
           const d0 = defaultDate(fy), rv = { date: d0 < doc.invoiceDate ? doc.invoiceDate : d0, reason: "" };
           s.run({
@@ -532,7 +533,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
             ),
             done: (d) => `Reversed ${d.invoiceNumber}`,
           });
-        }}><RotateCcw size={14} /> Reverse</button>
+        }} />
       )}
     </>
   );
@@ -721,17 +722,17 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
               </button>} />
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {canNetCost && <button data-nav data-net-cost-button type="button" className="btn" onClick={() => setNetOpen(true)} title="Product-wise net cost: rate after line terms and after header terms, VAT left out (as saved)">Net cost <span className="kbd">Alt+Shift+N</span></button>}
+            {canNetCost && <FooterIconButton data-net-cost-button icon={Calculator} label="Net cost: rate after line and header terms, VAT left out" shortcut="Alt+Shift+N" onClick={() => setNetOpen(true)} />}
             {!ro ? (
               <>
-                <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-                <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
+                <FooterIconButton primary data-save-button icon={Save} label={s.mode === "edit" ? "Update" : "Save"} shortcut="Ctrl+S" disabled={s.saving} onClick={() => void s.save()} />
+                <FooterIconButton icon={X} label="Cancel" shortcut={doc ? "Esc" : undefined} onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))} />
               </>
             ) : (
               <>
-                <button data-nav className="btn" onClick={() => p.onNew()}><Plus size={14} /> New <span className="kbd">F3</span></button>
-                <button data-nav className="btn" disabled={!doc || !cfg.editable(doc)} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-                <button data-nav className="btn" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
+                <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={() => p.onNew()} />
+                <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={!doc || !cfg.editable(doc)} onClick={s.edit} />
+                <FooterIconButton icon={Trash2} label="Delete" shortcut="Ctrl+Del" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete} />
                 {actions && <><span className="tape-sep mx-1" />{actions}</>}
               </>
             )}

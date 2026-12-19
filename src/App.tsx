@@ -48,6 +48,7 @@ import ImportCostAssessmentWorkspace from "./screens/purchase/ImportCostAssessme
 import GLSetupScreen from "./screens/GLSetupScreen";
 import NewCompanyScreen from "./screens/NewCompanyScreen";
 import CompanyTrashScreen from "./screens/CompanyTrashScreen";
+import CopyMasterScreen from "./screens/CopyMasterScreen";
 import EntryControlScreen from "./screens/EntryControlScreen";
 import KeyboardShortcutsScreen from "./screens/KeyboardShortcutsScreen";
 import { READY_SCREEN_OPTIONS } from "./components/Sidebar";
@@ -444,6 +445,8 @@ export default function App() {
           <CodeNumberingScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} />
         ) : screen === "company-new" ? (
           <NewCompanyScreen key={screen} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} onCreated={onCompanyCreated} />
+        ) : screen === "copy-master" ? (
+          <CopyMasterScreen key={screen} companies={ctx.companies} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} />
         ) : screen === "company-trash" ? (
           <CompanyTrashScreen key={screen} setStatus={setStatus} onRestored={refreshCtx} />
         ) : screen === "number-series" ? (

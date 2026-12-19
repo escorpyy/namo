@@ -4,6 +4,7 @@ import { journalPeekRows, pendingNet } from "../../lib/peek";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import { Copy, Pencil, Plus, Printer, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { accountBalancesApi, journalApi, type AccountBalance, type JDoc, type JLookups, type PDoc, type PLookups } from "../../api";
 import { Dialog } from "../../components/Dialog";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
@@ -242,19 +243,19 @@ export default function JournalVoucherEntry(p: JournalEntryProps) {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {!ro ? (
               <>
-                <button data-nav className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-                <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
+                <FooterIconButton primary icon={Save} label={s.mode === "edit" ? "Update" : "Save"} shortcut="Ctrl+S" disabled={s.saving} onClick={() => void s.save()} />
+                <FooterIconButton icon={X} label="Cancel" shortcut={doc ? "Esc" : undefined} onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))} />
               </>
             ) : (
               <>
-                <button data-nav className="btn" onClick={() => p.onNew()}><Plus size={14} /> New <span className="kbd">F3</span></button>
-                <button data-nav className="btn" disabled={!doc?.editable} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-                <button data-nav className="btn" disabled={!doc?.deletable} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
+                <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={() => p.onNew()} />
+                <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={!doc?.editable} onClick={s.edit} />
+                <FooterIconButton icon={Trash2} label="Delete" shortcut="Ctrl+Del" disabled={!doc?.deletable} onClick={s.askDelete} />
                 <span className="tape-sep mx-1" />
-                {doc && <button data-nav className="btn" onClick={() => p.onNew(copyJForm(jFormFromDoc(doc), startDate))}><Copy size={14} /> Copy</button>}
-                {doc && <button data-nav className="btn" onClick={() => setPrinting(true)}><Printer size={14} /> Print</button>}
-                {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={post}><Send size={14} /> Post</button>}
-                {doc?.reversible && <button data-nav className="btn" onClick={reverse}><RotateCcw size={14} /> Reverse</button>}
+                {doc && <FooterIconButton icon={Copy} label="Copy" onClick={() => p.onNew(copyJForm(jFormFromDoc(doc), startDate))} />}
+                {doc && <FooterIconButton icon={Printer} label="Print" onClick={() => setPrinting(true)} />}
+                {state === "DRAFT" && <FooterIconButton primary icon={Send} label="Post" onClick={post} />}
+                {doc?.reversible && <FooterIconButton icon={RotateCcw} label="Reverse" onClick={reverse} />}
               </>
             )}
           </div>

@@ -127,3 +127,46 @@ The original P&L statement must remain meaningful after close. Financial-report 
 ## Constraints and design
 
 Reuse Namo’s existing dense slate/blue ERP style and journal-voucher audit/period-lock rules. The close journal date is the fiscal-year end date and each branch retains its own journal voucher. The calculation includes fiscal-year opening balances and posted activity through year end. Use two-decimal accounting amounts and do not silently fall back to the retained-earnings mapping or another ledger. Missing, inactive, non-equity, cross-company, locked, or journal-disallowed P&L mappings block posting with an actionable message. The close record is the idempotency/audit anchor; no report calculation creates ledger entries. No production/shared database migration, seed, or journal posting is permitted during development; add migration source only and use a disposable local database if one is explicitly configured.
+
+
+# Copy Master (company to company) — Implementation Plan
+
+## Goal
+
+Let a user copy setup masters from one company into another, so a new company, branch company or subsidiary starts with the same structure without retyping it. Namo already has a per-record "Copy" button inside one company (`copyMasterForm`); this adds the missing cross-company copy.
+
+## What the benchmarks do, and what Namo takes from them
+
+- TallyPrime copies masters between two open companies (source and destination are both selected), for one group or many at once, to keep group structure and ledgers uniform across subsidiaries and branches and to avoid re-creating masters: https://help.tallysolutions.com/article/te9rel65/Creating_Masters/Accounts_Info/Managing_Groups_in_Multiple_Companies.htm. Tally also records create/alter/delete in an Edit Log: https://help.tallysolutions.com/tally-prime/accounting-and-inventory/groups-in-tallyprime
+- QuickBooks Online has no "copy account": Intuit support says an existing account cannot be used to create a new one, and the workaround is to create a second account and merge, which is irreversible and moves all transactions: https://quickbooks.intuit.com/community/reports-and-accounting-5/copying-existing-account-in-chart-of-accounts-60410. Its "copy company" needs an empty target with the same names: https://quickbooks.intuit.com/learn-support/en-us/back-up-data/make-a-copy-of-your-quickbooks-online-advanced-company-formally/01/461773. Transactions have a Duplicate action: https://quickbooks.intuit.com/learn-support/en-us/help-article/vendor-management/copy-data-different-transaction-type-quickbooks/L1WLG7Sjj_US_en_US
+
+Decisions taken from this: Tally's source-to-destination model and hierarchy-preserving copy; QuickBooks' lesson that a copy must never be paired with an irreversible merge.
+
+## Decisions
+
+1. **Create-only, never overwrite or merge.** A record in the target that is the same thing (same name; for ledgers, same name in the same group and parent) is matched, not changed. Identical means "already there"; different (for example another account type) means "conflict", which is reported and skipped.
+1a. **Codes are not copied.** Every new record gets the next code from the target company's own Code Numbering rule (its Manual setting falls back to the built-in rule so a copy still works), numbered per parent where the master has one. This keeps each company's numbering its own and means a source code can never collide with the target's. Because codes cannot identify a record any more, matching is by name; the preview shows the new code next to the source code. Nothing existing is edited, so a copy can always be reviewed and, since only new rows are added, is safe to run again.
+2. **Preview first.** A dry run shows, per master, what would be created, what already exists and what conflicts (with the reason), using the same planner as the real copy. The real copy re-plans inside the transaction, so a stale preview cannot cause a wrong write.
+3. **Masters only.** Balances, vouchers, opening balances, stock, parties (customer/vendor ledgers), products, billing terms, GL Setup, number series and entry controls are not copied in v1. Parties and products carry commercial data and many ledger links and need their own rules.
+4. **Pull in what is needed.** Choosing Ledgers also copies the Account Groups and Sub Groups they sit in, and a ledger's parent ledger, flagged as "needed by". Optional links (Sub Area, Agent) are matched by name in the target; if none, the link is dropped with a visible warning.
+5. **Safe matching.** Names match without case. A ledger of the same name in another group is a different ledger, never silently re-parented. A new record whose short name is already used by a different one is a conflict (the database would reject it anyway; the preview says so first). A same-name group with another account type is a conflict because it would change reports. One target record matches one source record, so a repeated name is created again, not lost.
+6. **One transaction.** All inserts happen in one transaction with the target company locked (advisory lock), so a failure leaves nothing behind and two copies cannot race. The acting user and a reason ("Copy Master from CODE") go to the audit trail through the existing `inActorTx`.
+7. **No migration.** No new table; the audit log already records who copied what and why. This keeps the change free of schema risk.
+
+## Cons considered and how the build answers them
+
+- Wrong company picked: source and target are shown by code and name in the confirmation; the same company is refused; a company in the Trash is refused.
+- Silent duplication or merging: refused by decision 1; conflicts are listed.
+- Half-copied chart of accounts: one transaction; dependencies pulled in automatically.
+- Surprise volume: preview counts, plus a hard cap on rows per copy.
+- Inactive clutter: inactive rows are skipped unless "Include inactive" is ticked (dependencies are always carried).
+- Preview going stale: execution re-plans under the lock.
+- Not covered by v1 (recorded as follow-ups): products, terms, GL Setup, parties, number series, entry controls, selecting individual rows, copy-with-rename, a user-access check (the app has no login yet, ERP-002).
+
+## Project structure
+
+- `shared/copyMasters.ts`: the list of copyable masters (order, keys, columns, uniqueness rules) and a pure `planCopy()` that works on plain rows, so it is fully unit tested without a database.
+- `server/services/copyMasters.ts`: loads rows, runs the planner, inserts in dependency order inside one transaction.
+- `server/routes/copyMasters.ts` and `server/app.ts`: `GET /api/copy-masters/kinds`, `POST /api/copy-masters/preview`, `POST /api/copy-masters`.
+- `src/api.ts`, `src/screens/CopyMasterScreen.tsx`, `src/App.tsx`, `src/components/Sidebar.tsx`: Setup → Copy Master screen in the existing dense slate/blue style.
+- Tests: `tests/copyMasters.plan.test.ts` (planner) and `tests/api.copyMasters.test.ts` (database: copy, rerun, conflict, rollback, refusals).

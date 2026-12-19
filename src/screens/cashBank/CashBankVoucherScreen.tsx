@@ -6,6 +6,7 @@ import { cashBankPeekRows, pendingNet } from "../../lib/peek";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, useLayoutEffect } from "react";
 import { takeRecord, useStatusCount } from "../../lib/recordView";
 import { Ban, Check, Pencil, Plus, Save, Trash2, Undo2, X } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import { accountBalancesApi, ApiError, cashBankApi, type AccountBalance, type CbDoc, type CbLookups, type CbStatus, type PDoc } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { drCrText } from "../../lib/balanceText";
@@ -481,17 +482,17 @@ export default function CashBankVoucherEntry(p: CashBankScreenProps & EntryTabPr
           <div className="flex flex-wrap items-center justify-end gap-2">
             {!ro ? (
               <>
-                <button data-nav className="btn" onClick={cancel}><X size={14} /> Cancel</button>
-                <button data-nav className="btn" disabled={saving} onClick={() => void save(false)}><Save size={14} /> Save draft <span className="kbd">Ctrl+S</span></button>
-                <button data-nav className="btn btn-primary" disabled={saving} onClick={() => void save(true)}><Check size={14} /> Save voucher</button>
+                <FooterIconButton icon={X} label="Cancel" onClick={cancel} />
+                <FooterIconButton icon={Save} label="Save draft" shortcut="Ctrl+S" disabled={saving} onClick={() => void save(false)} />
+                <FooterIconButton primary icon={Check} label="Save voucher" disabled={saving} onClick={() => void save(true)} />
               </>
             ) : (
               <>
-                <button data-nav className="btn" onClick={newDoc}><Plus size={14} /> New <span className="kbd">F3</span></button>
-                <button data-nav className="btn" disabled={status !== "DRAFT"} onClick={edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-                <button data-nav className="btn" disabled={status !== "DRAFT"} onClick={() => void askDelete()}><Trash2 size={14} /> Delete</button>
-                {status === "DRAFT" && <button data-nav className="btn btn-primary" onClick={() => void postDraft()}><Check size={14} /> Post voucher</button>}
-                {status === "POSTED" && !doc?.isReversal && <button data-nav className="btn" onClick={() => void reverse()}><Undo2 size={14} /> Reverse</button>}
+                <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={newDoc} />
+                <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={status !== "DRAFT"} onClick={edit} />
+                <FooterIconButton icon={Trash2} label="Delete" disabled={status !== "DRAFT"} onClick={() => void askDelete()} />
+                {status === "DRAFT" && <FooterIconButton primary icon={Check} label="Post voucher" onClick={() => void postDraft()} />}
+                {status === "POSTED" && !doc?.isReversal && <FooterIconButton icon={Undo2} label="Reverse" onClick={() => void reverse()} />}
                 {status === "REVERSED" && <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-300"><Ban size={13} /> Reversed</span>}
               </>
             )}

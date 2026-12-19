@@ -17,6 +17,7 @@ import { VendorLedgerPeek } from "../../components/purchase/VendorLedgerPeek";
 import { adToBs } from "../../lib/nepaliDate";
 import { useTermsDialog } from "../../components/purchase/TermsDialog";
 import { Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { FooterIconButton } from "../../components/FooterIconButton";
 import CustomerSide from "./CustomerSide";
 import { ExportPanel, DATE_KEYS, blankExport, exportFromDoc, foreignCurrency, type ExportValues } from "../../components/sales/ExportPanel";
 import { nprRate } from "../../lib/foreignRate";
@@ -212,9 +213,9 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
   };
   const actions = doc && (
     <>
-      {state === "DRAFT" && <button data-nav className="btn btn-primary" onClick={post}><Send size={14} /> Post</button>}
-      {state === "POSTED" && doc.salesType === "GOODS_SALES" && p.onReturnGoods && <button data-nav className="btn" onClick={() => p.onReturnGoods!(doc.id)}><Undo2 size={14} /> Return goods</button>}
-      {state === "POSTED" && <button data-nav className="btn" onClick={() => void reverse()}><RotateCcw size={14} /> Reverse</button>}
+      {state === "DRAFT" && <FooterIconButton primary icon={Send} label="Post" onClick={post} />}
+      {state === "POSTED" && doc.salesType === "GOODS_SALES" && p.onReturnGoods && <FooterIconButton icon={Undo2} label="Return goods" onClick={() => p.onReturnGoods!(doc.id)} />}
+      {state === "POSTED" && <FooterIconButton icon={RotateCcw} label="Reverse" onClick={() => void reverse()} />}
       {doc.reversalOf && <button data-nav className="btn" onClick={() => p.onOpenDoc?.(doc.reversalOf.id)}>Open {doc.reversalOf.invoiceNumber}</button>}
       {doc.reversedBy && <button data-nav className="btn" onClick={() => p.onOpenDoc?.(doc.reversedBy.id)}>Open {doc.reversedBy.invoiceNumber}</button>}
     </>
@@ -301,14 +302,14 @@ export default function SalesInvoiceEntry(p: SalesScreenProps & EntryTabProps<SF
           </button>} />}
         footerButtons={!ro ? (
           <>
-            <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-            <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))}><X size={14} /> Cancel {doc && <span className="kbd">Esc</span>}</button>
+            <FooterIconButton primary data-save-button icon={Save} label={s.mode === "edit" ? "Update" : "Save"} shortcut="Ctrl+S" disabled={s.saving} onClick={() => void s.save()} />
+            <FooterIconButton icon={X} label="Cancel" shortcut={doc ? "Esc" : undefined} onClick={() => (doc ? s.cancel() : s.guard(() => p.onClose(p.tabId)))} />
           </>
         ) : (
           <>
-            <button data-nav className="btn" onClick={() => p.onNew()}><Plus size={14} /> New <span className="kbd">F3</span></button>
-            <button data-nav className="btn" disabled={!doc || !cfg.editable(doc)} onClick={s.edit}><Pencil size={14} /> Edit <span className="kbd">F2</span></button>
-            <button data-nav className="btn" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete}><Trash2 size={14} /> Delete <span className="kbd">Ctrl+Del</span></button>
+            <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={() => p.onNew()} />
+            <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={!doc || !cfg.editable(doc)} onClick={s.edit} />
+            <FooterIconButton icon={Trash2} label="Delete" shortcut="Ctrl+Del" disabled={!doc || !cfg.deletable(doc)} onClick={s.askDelete} />
             {actions && <><span className="tape-sep mx-1" />{actions}</>}
           </>
         )} />

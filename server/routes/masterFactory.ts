@@ -5,6 +5,7 @@ import { db } from "../db";
 import { HttpError, idParam, sameCompany, wrap } from "./_util";
 import { actorOf } from "./_input";
 import { inActorTx } from "../services/purchase/common";
+import { lockCompanyMasters } from "../services/masterWriteLock";
 import { activeJobFor, startJob } from "../services/ledgerReassign";
 import type { MasterDef } from "../../shared/masters";
 
@@ -183,9 +184,12 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
     if (cfg.parent && (await parentCompany(data[def.parent!.field])) !== companyId)
       throw new HttpError(400, `${def.parent!.label} not found in this company.`, def.parent!.field);
     await cfg.validate?.(data, { companyId: global ? 0 : companyId });
-    await assertUnique(data, global ? null : companyId);
     const values = { ...toDb(def, data), ...(cfg.parent || global ? {} : { companyId }) };
-    const [created] = await inActorTx(await actorOf(req), undefined, (tx) => tx.insert(t).values(values).returning({ id: t.id })); // the actor goes to the audit trail
+    const [created] = await inActorTx(await actorOf(req), undefined, async (tx) => {
+      if (!global) await lockCompanyMasters(tx, companyId);
+      await assertUnique(data, global ? null : companyId);
+      return tx.insert(t).values(values).returning({ id: t.id });
+    }); // the actor goes to the audit trail
     await cfg.afterWrite?.(data, created.id);
     res.status(201).json((await selectRows({ id: created.id }))[0]);
   }));
@@ -200,7 +204,6 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
     if (cfg.parent && (await parentCompany(data[def.parent!.field])) !== companyId)
       throw new HttpError(400, `${def.parent!.label} must belong to the same company.`, def.parent!.field);
     await cfg.validate?.(data, { companyId, id });
-    await assertUnique(data, global ? null : companyId, id);
     const jobKind = def.key === "purchase-terms" ? "PURCHASE_TERM" : def.key === "sales-terms" ? "SALES_TERM" : null;
     const oldLedger = jobKind ? (existing.generalLedgerId as number | null) : null;
     const newLedger = jobKind ? ((data.generalLedgerId as number | null | undefined) ?? null) : null;
@@ -209,7 +212,11 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
     if (moved && (await activeJobFor(companyId, jobKind!, id))) throw new HttpError(409, "The previous ledger reassignment for this term is still running. Wait for it to finish, then change the ledger again.");
     const actor = await actorOf(req);
     await inActorTx(moved ? { ...actor, reason: `Ledger of term "${existing.name}" changed in the master (${scope === "ALL" ? "transactions to date are reassigned" : "upcoming transactions only"})` } : actor, undefined,
-      (tx) => tx.update(t).set(toDb(def, data)).where(eq(t.id, id)));
+      async (tx) => {
+        if (!global) await lockCompanyMasters(tx, companyId);
+        await assertUnique(data, global ? null : companyId, id);
+        return tx.update(t).set(toDb(def, data)).where(eq(t.id, id));
+      });
     // "All till date": the move of the posted transactions runs in the background, after the master is saved (new postings already use the new ledger)
     const ledgerJob = moved && scope === "ALL"
       ? await startJob({ companyId, kind: jobKind!, masterId: id, masterName: String(existing.name), fromLedgerId: oldLedger!, toLedgerId: newLedger!, userId: (actor as { userId?: number | null }).userId ?? null })
@@ -223,7 +230,8 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
     const id = idParam(req.params.id, def.singular);
     const [row] = await selectRows({ id });
     if (!row) throw new HttpError(404, `${def.singular} not found.`);
-    if (!global) sameCompany(req.query.companyId, cfg.parent ? await parentCompany((row as any)[cfg.parent.column]) : (row as any).companyId, def.singular);
+    const companyId = global ? null : cfg.parent ? await parentCompany((row as any)[cfg.parent.column]) : (row as any).companyId as number;
+    if (!global) sameCompany(req.query.companyId, companyId, def.singular);
     if (cfg.trash) {
       await cfg.trash(id);
       return void res.json({ ok: true });
@@ -233,7 +241,10 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
       if (n > 0) throw new HttpError(409, `Cannot delete: ${n} ${c.label} linked to this ${def.singular}.`);
     }
     await cfg.beforeDelete?.(row as Record<string, any>);
-    await inActorTx(await actorOf(req), undefined, (tx) => tx.delete(t).where(eq(t.id, id)));
+    await inActorTx(await actorOf(req), undefined, async (tx) => {
+      if (companyId != null) await lockCompanyMasters(tx, companyId);
+      return tx.delete(t).where(eq(t.id, id));
+    });
     res.json({ ok: true });
   }));
 

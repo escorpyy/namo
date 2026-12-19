@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { FooterIconButton } from "../FooterIconButton";
 import { RailPanel, useRail, useRailWidth } from "./Rails";
 import { formEnterKey } from "./Bits";
 
@@ -252,14 +253,14 @@ export function EntryButtons({ s, doc, ro, canEdit, canDelete, onNew, onClose, t
 }) {
   return !ro ? (
     <>
-      <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}>{s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
-      <button data-nav className="btn" onClick={() => (doc ? s.cancel() : s.guard(() => onClose(tabId)))}>Cancel {doc ? <span className="kbd">Esc</span> : null}</button>
+      <FooterIconButton primary data-save-button icon={Save} label={s.mode === "edit" ? "Update" : "Save"} shortcut="Ctrl+S" disabled={s.saving} onClick={() => void s.save()} />
+      <FooterIconButton icon={X} label="Cancel" shortcut={doc ? "Esc" : undefined} onClick={() => (doc ? s.cancel() : s.guard(() => onClose(tabId)))} />
     </>
   ) : (
     <>
-      <button data-nav className="btn" onClick={onNew}>New <span className="kbd">F3</span></button>
-      <button data-nav className="btn" disabled={!canEdit} onClick={s.edit}>Edit <span className="kbd">F2</span></button>
-      <button data-nav className="btn" disabled={!canDelete} onClick={s.askDelete}>Delete <span className="kbd">Ctrl+Del</span></button>
+      <FooterIconButton icon={Plus} label="New" shortcut="F3" onClick={onNew} />
+      <FooterIconButton icon={Pencil} label="Edit" shortcut="F2" disabled={!canEdit} onClick={s.edit} />
+      <FooterIconButton icon={Trash2} label="Delete" shortcut="Ctrl+Del" disabled={!canDelete} onClick={s.askDelete} />
       {actions ? <><span className="tape-sep mx-1" />{actions}</> : null}
     </>
   );
