@@ -59,7 +59,7 @@ export function RailPanel({ side, label, collapsed, onToggle, width = DEFAULT_WI
     <aside aria-label={label} data-rail={side} style={{ width: collapsed ? RAIL_STRIP : width, maxWidth: collapsed ? undefined : "44vw" }}
       className={`lg-card relative flex min-h-0 shrink-0 flex-col overflow-hidden ${dragging ? "" : "transition-[width] duration-200 motion-reduce:transition-none"} ${className}`}>
       {collapsed ? (
-        <button type="button" tabIndex={-1} aria-expanded={false} title={`Show ${label}${hint}`} onClick={onToggle}
+        <button type="button" aria-expanded={false} aria-label={`Show ${label}${hint}`} title={`Show ${label}${hint}`} onClick={onToggle}
           className="flex h-full w-full flex-col items-center gap-2 bg-cobalt-50 py-2 text-cobalt-800 hover:bg-cobalt-100">
           <Unfold size={14} />
           <span className="whitespace-nowrap text-[12px] font-semibold [writing-mode:vertical-rl]">{label}</span>
@@ -89,7 +89,7 @@ export function RailPanel({ side, label, collapsed, onToggle, width = DEFAULT_WI
           )}
           <header className="lg-card-head !min-h-[36px] !py-1">
             <h2 className="lg-card-title min-w-0 flex-1 truncate">{label}</h2>
-            <button type="button" tabIndex={-1} aria-expanded title={`Hide ${label}${hint}`} onClick={onToggle} className="btn h-6 w-6 shrink-0 !p-0"><Fold size={14} /></button>
+            <button type="button" aria-expanded aria-label={`Hide ${label}${hint}`} title={`Hide ${label}${hint}`} onClick={onToggle} className="btn h-6 w-6 shrink-0 !p-0"><Fold size={14} /></button>
           </header>
           <div className="lg-scroll min-h-0 flex-1 overflow-auto">{children}</div>
         </>

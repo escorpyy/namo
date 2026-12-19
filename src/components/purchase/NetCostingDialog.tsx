@@ -44,7 +44,7 @@ export function NetCostingDialog({ doc, onClose }: { doc: PDoc; onClose: () => v
           if (e.key === "Tab") { e.preventDefault(); closeRef.current?.focus(); }
         }}>
         <header className="flex items-center gap-3 border-b border-slate-300 px-4 py-2.5">
-          <h2 id="net-costing-title" className="text-[15px] font-semibold text-ink">Net costing</h2>
+          <h2 id="net-costing-title" className="text-[15px] font-semibold text-ink">Bill net cost (before landed costs)</h2>
           <span className="text-[12px] text-slate-500">Bill {String(doc.invoiceNumber)}{state ? ` · ${state}` : ""} · as saved · VAT left out</span>
           <span className="flex-1" />
           <span className="kbd">Alt+Shift+N</span>

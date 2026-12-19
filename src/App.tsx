@@ -263,6 +263,8 @@ export default function App() {
           const pp = {
             companyId, branchId, userId: ctx.user.id, branchName: co.branches.find((b) => b.id === branchId)?.name ?? "-",
             fyCode: co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-", calendar, setStatus, dirtyRef, externalMessage: note, openRequest,
+            onOpenBill: (id: number) => void openSource("purchase-bills", id),
+            onOpenAssessment: (id: number) => void openSource("purchase-import-assessments", id),
           };
           return screen === "purchase-orders" ? <PurchaseOrderWorkspace key={k} {...pp} />
             : screen === "purchase-challans" ? <PurchaseChallanWorkspace key={k} {...pp} onCreateBill={(id) => { setFromChallan({ id, n: Date.now() }); dirtyRef.current = false; setScreen("purchase-bills"); }} />

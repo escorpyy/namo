@@ -9,6 +9,7 @@ import { Dialog, useDialog } from "../../components/Dialog";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
 import { COMMON_HELP, HINTS, formEnterKey, money } from "../../components/purchase/Bits";
 import { BillHeaderTable, BillRemarksTable, ImportDetailsButton, ImportDetailsDialog, IMPORT_FIELDS, importFilled, VendorBillsTable, useVendorBills } from "../../components/purchase/BillTables";
+import { BillCostReconciliation } from "../../components/purchase/BillCostReconciliation";
 import { NetCostingDialog } from "../../components/purchase/NetCostingDialog";
 import { LinesGrid, type ColKey } from "../../components/purchase/LinesGrid";
 import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
@@ -586,7 +587,10 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     }
     formEnterKey(e);
   };
-  const closeImport = () => {
+  const closeImport = async (discardChanges = false) => {
+    if (discardChanges && !ro && !(await dialog.confirm("Discard the import-detail changes that have not been saved to this bill?", {
+      title: "Discard import details?", variant: "warning", confirmLabel: "Discard changes", cancelLabel: "Keep editing",
+    }))) return;
     const auto = importDlg === "auto";
     setImportDlg(null);
     // after the automatic dialog the flow carries on to the lines; after a manual one the cursor goes back to the button
@@ -653,6 +657,12 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           <div className="lg-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
           {/* the lines take whatever height is left */}
           <section aria-label="Lines" className="flex min-h-[240px] flex-1 flex-col [&>.lg-card]:min-h-0 [&>.lg-card]:flex-1 [&>.lg-card]:rounded-none">
+            <div className="flex shrink-0 justify-end border-b border-slate-200 bg-white px-2 py-1">
+              <button type="button" data-nav="add-line" className="btn h-7 text-[11.5px]" disabled={ro}
+                onClick={() => window.dispatchEvent(new Event("namo:bill-add-line"))} title="Add a purchase line (F6)">
+                <Plus size={13} /> Add line <span className="kbd">F6</span>
+              </button>
+            </div>
             <LinesGrid fill kind="bill" hideCols={[...(ec("lineAlt").show ? [] : ["aq", "au"]), ...(ec("lineRate").show ? [] : ["r"]), ...(ec("lineBasicAmount").show ? [] : ["amt"]), ...(ec("lineTerms").show && hasLineTerms ? [] : ["terms", "net"]), ...(ec("lineMore").show ? [] : ["more"])] as ColKey[]} rateEditable={ec("lineRate").edit} amountEditable={ec("lineBasicAmount").show && ec("lineBasicAmount").edit} amountVariance={{ ...ec("lineAmountVariance"), exchangeRate: foreignOn ? f.imp.exchangeRate : "1" }} currency={foreignOn ? f.imp.currencyCode.trim().toUpperCase() : undefined} lines={f.lines} onChange={updateBillLines} lookups={lk} products={products} readOnly={ro} errors={s.errors} calendar={p.calendar} clearError={s.clearError} contextKey={String(p.companyId)} lockProducts
               onOpenTerms={(index, continueAfterApply) => T.open({ scope: "line", lineNumber: T.lineNumberAt(index), lineIndex: index, continueAfterApply })} termSummary={T.lineSummary} />
           </section>
@@ -689,8 +699,9 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
                   </div>
                 )}
                 <div className="[&_.lg-card-head]:hidden [&_.lg-card]:rounded-none [&_.lg-card]:border-0">
-                  <VendorBillsTable lookups={lk} vendorGLId={f.vendorGLId} vendorBills={vendorBills} doc={doc} companyId={p.companyId} userId={p.userId} calendar={p.calendar} />
+                  <VendorBillsTable lookups={lk} vendorGLId={f.vendorGLId} vendorBills={vendorBills} doc={doc} companyId={p.companyId} userId={p.userId} calendar={p.calendar} onOpenBill={p.onOpenBill} />
                 </div>
+                {doc && <BillCostReconciliation doc={doc} onOpenBill={p.onOpenBill} onOpenAssessment={p.onOpenAssessment} />}
               </div> : <div className="min-h-0 flex-1 [&>div]:!px-2 [&>div]:!py-1.5">
                 <ProductInfoPanel lookups={lk} productId={focusProduct} info={productInfo} calendar={p.calendar} currentRate={f.invoiceType === "IMPORT" && f.imp.currencyCode && f.imp.currencyCode.toUpperCase() !== "NPR" ? "" : f.lines[focusLine]?.rate ?? ""} />
               </div>}
@@ -748,7 +759,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
       {netOpen && doc && <NetCostingDialog doc={doc} onClose={() => { setNetOpen(false); window.setTimeout(() => document.querySelector<HTMLElement>('[data-net-cost-button]')?.focus(), 40); }} />}
       {importDlg && (
         <ImportDetailsDialog imp={f.imp} readOnly={ro} calendar={p.calendar} err={s.err} onClose={closeImport}
-          onSave={(imp) => { s.patch({ imp }); s.clearError(...IMPORT_FIELDS.map((k) => `imp.${k.key}`)); closeImport(); }} />
+          onSave={(imp) => { s.patch({ imp }); s.clearError(...IMPORT_FIELDS.map((k) => `imp.${k.key}`)); void closeImport(); }} />
       )}
       {s.dialog && <Dialog spec={s.dialog} onClose={() => s.setDialog(null)} />}
       {s.help && <ShortcutsOverlay onClose={() => s.setHelp(false)} shortcuts={HELP} />}

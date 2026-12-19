@@ -299,10 +299,11 @@ export function ImportDetailsButton({ imp, readOnly, autoOpen, onOpen }: { imp: 
 
 // The details are edited on a draft; Save puts it on the bill, Cancel / Esc leaves the bill as it was.
 export function ImportDetailsDialog({ imp, readOnly: ro, calendar, err, onSave, onClose }: {
-  imp: Record<string, string>; readOnly: boolean; calendar: "BS" | "AD"; err: Errs; onSave: (imp: Record<string, string>) => void; onClose: () => void;
+  imp: Record<string, string>; readOnly: boolean; calendar: "BS" | "AD"; err: Errs; onSave: (imp: Record<string, string>) => void; onClose: (discardChanges: boolean) => void;
 }) {
   const [draft, setDraft] = useState<Record<string, string>>(imp);
   const changed = JSON.stringify(draft) !== JSON.stringify(imp);
+  const requestClose = () => onClose(changed);
   const set = (key: string, v: string) => setDraft((d) => ({ ...d, [key]: v }));
   useEffect(() => {
     const t = window.setTimeout(() => (document.querySelector<HTMLElement>("[data-import-dialog] [data-field]:not(:disabled)") ?? document.querySelector<HTMLElement>("[data-import-dialog] button"))?.focus(), 40);
@@ -312,10 +313,10 @@ export function ImportDetailsDialog({ imp, readOnly: ro, calendar, err, onSave, 
   for (let i = 0; i < IMPORT_FIELDS.length; i += 4) rows.push(IMPORT_FIELDS.slice(i, i + 4));
   const fx = Number(draft.exchangeRate) > 0 && Number(draft.foreignInvoiceAmount) > 0;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget && !changed) onClose(); }}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
       <div data-import-dialog data-purchase-document role="dialog" aria-modal="true" aria-labelledby="import-dialog-title" className="ledger flex max-h-[92vh] w-[min(1100px,96vw)] flex-col border border-slate-500 bg-white shadow-xl"
         onKeyDown={(e) => {
-          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); requestClose(); return; }
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); if (!ro) onSave(draft); return; }
           if (e.key === "Tab") {
             const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("input, select, textarea, button")).filter((x) => !(x as HTMLInputElement).disabled && x.getClientRects().length > 0);
@@ -329,7 +330,7 @@ export function ImportDetailsDialog({ imp, readOnly: ro, calendar, err, onSave, 
           <h2 id="import-dialog-title" className="text-[15px] font-semibold text-ink">Import details</h2>
           <span className="text-[12px] text-slate-500">{ro ? "View only" : "Customs declaration number is needed to post an import bill; the rest is optional."}</span>
           <span className="flex-1" />
-          <button type="button" className="btn !h-7 !px-2" aria-label="Close" onClick={onClose}><X size={14} /></button>
+          <button type="button" className="btn !h-7 !px-2" aria-label="Close" onClick={requestClose}><X size={14} /></button>
         </header>
         <div className="lg-scroll min-h-0 overflow-auto p-3">
           {fx && <p className="mb-2 text-[12px] text-slate-600">{(draft.currencyCode ?? "").toUpperCase()} {draft.foreignInvoiceAmount} × {draft.exchangeRate} = NPR <b>{(Math.round(Number(draft.foreignInvoiceAmount) * Number(draft.exchangeRate) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}</b>. Enter line rates in NPR (foreign rate × exchange rate).</p>}
@@ -363,11 +364,11 @@ export function ImportDetailsDialog({ imp, readOnly: ro, calendar, err, onSave, 
         </div>
         <footer className="flex items-center justify-end gap-2 border-t border-slate-300 px-4 py-2.5">
           {ro
-            ? <button type="button" className="btn" onClick={onClose}>Close <span className="kbd">Esc</span></button>
+            ? <button type="button" className="btn" onClick={requestClose}>Close <span className="kbd">Esc</span></button>
             : (
               <>
                 <button type="button" className="btn btn-primary" onClick={() => onSave(draft)}>Save <span className="kbd">Ctrl+S</span></button>
-                <button type="button" className="btn" onClick={onClose}>Cancel <span className="kbd">Esc</span></button>
+                <button type="button" className="btn" onClick={requestClose}>Cancel <span className="kbd">Esc</span></button>
               </>
             )}
         </footer>
@@ -437,8 +438,8 @@ export function useVendorBills(companyId: number, branchId: number, vendorGLId: 
   return { bills, others, duplicate };
 }
 
-export function VendorBillsTable({ lookups, vendorGLId, vendorBills, doc, companyId, userId, calendar }: {
-  lookups: PLookups; vendorGLId: string; vendorBills: ReturnType<typeof useVendorBills>; doc: PDoc | null; companyId: number; userId?: number; calendar: "BS" | "AD";
+export function VendorBillsTable({ lookups, vendorGLId, vendorBills, doc, companyId, userId, calendar, onOpenBill }: {
+  lookups: PLookups; vendorGLId: string; vendorBills: ReturnType<typeof useVendorBills>; doc: PDoc | null; companyId: number; userId?: number; calendar: "BS" | "AD"; onOpenBill?: (id: number) => void;
 }) {
   const vendor = lookups.vendors.find((v) => String(v.id) === vendorGLId);
   const { bills, others } = vendorBills;
@@ -458,7 +459,7 @@ export function VendorBillsTable({ lookups, vendorGLId, vendorBills, doc, compan
               : others.length === 0 ? <tr><td colSpan={4} className="text-left text-slate-500">No earlier bills.</td></tr>
               : others.slice(0, 8).map((b) => (
                 <tr key={b.id}>
-                  <td className="truncate text-left font-mono text-[12.5px] font-semibold text-cobalt-800">{b.invoiceNumber}</td>
+                  <td className="truncate text-left font-mono text-[12.5px] font-semibold text-cobalt-800"><button type="button" disabled={!onOpenBill} onClick={() => onOpenBill?.(b.id)} aria-label={`Open purchase bill ${b.invoiceNumber}`} className="underline decoration-dotted underline-offset-2 disabled:no-underline">{b.invoiceNumber}</button></td>
                   <td className="text-right tabular-nums">{date(b.invoiceDate)}</td>
                   <td className="text-left"><Pill text={String(b.state ?? "")} tone={STATE_TONE[String(b.state)]} /></td>
                   <td className="text-right font-medium tabular-nums">{money(b.totalAmount)}</td>

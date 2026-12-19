@@ -13,6 +13,8 @@ describe("purchase context rail", () => {
     expect(out).toContain('aria-label="Resize Vendor"');
     expect(out).toContain('aria-valuenow="400"');
     expect(out).toContain("Vendor details");
+    expect(out).toContain('aria-label="Hide Vendor"');
+    expect(out).not.toContain('tabindex="-1"');
   });
 
   it("does not show a resize handle on a folded rail", () => {
@@ -21,6 +23,8 @@ describe("purchase context rail", () => {
     }));
     expect(out).not.toContain('role="separator"');
     expect(out).toContain("Vendor");
+    expect(out).toContain('aria-label="Show Vendor"');
+    expect(out).not.toContain('tabindex="-1"');
   });
 
   it("prompts for a vendor before requesting its ledger", () => {

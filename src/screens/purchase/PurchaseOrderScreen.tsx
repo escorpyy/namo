@@ -25,6 +25,8 @@ export interface PurchaseScreenProps {
   companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; externalMessage: { text: string; n: number } | null;
   openRequest?: OpenRequest | null;
+  onOpenBill?: (id: number) => void;
+  onOpenAssessment?: (id: number) => void;
 }
 
 export interface OForm {

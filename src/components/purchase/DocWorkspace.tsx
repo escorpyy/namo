@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest, type OpenRequest } from "../../lib/openRequest";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useDialog } from "../Dialog";
 import { ShortcutsOverlay } from "../ShortcutsOverlay";
@@ -91,15 +91,18 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   const [rows, setRows] = useState<R[]>([]);
   const [total, setTotal] = useState(0);
   const [listReady, setListReady] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<{ text: string; kind: MsgKind }>({ text: "Loading…", kind: "info" });
   const loadList = useCallback(async () => {
     try {
-      const r = await cfg.list({ companyId: ctx.companyId, branchId: ctx.branchId, fiscalYear: ctx.fyCode, limit: 1000 });
+      const r = await cfg.list({ companyId: ctx.companyId, branchId: ctx.branchId, fiscalYear: ctx.fyCode, status: statusFilter || undefined, search: search.trim() || undefined, limit: 1000 });
       setRows(r.rows); setTotal(r.total); setListReady(true); setMsg({ text: "Ready", kind: "info" });
     } catch (e) { setMsg({ text: (e as Error).message, kind: "err" }); void dlg.error((e as Error).message); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.companyId, ctx.branchId, ctx.fyCode, dlg]);
-  useEffect(() => { void loadList(); }, [loadList]);
+  }, [ctx.companyId, ctx.branchId, ctx.fyCode, statusFilter, search, dlg]);
+  useEffect(() => { const t = window.setTimeout(() => void loadList(), search ? 250 : 0); return () => window.clearTimeout(t); }, [loadList, search]);
 
   // ---- tabs ----
   const [tabs, setTabs] = useState<EntryTab<F>[]>([]);
@@ -130,13 +133,8 @@ export default function DocWorkspace<F extends object, R extends { id: number },
     else addTab({ docId: row.id, title: cfg.numberOf(row) });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activate, addTab]);
-  useEffect(() => {
-    if (!listReady || initialViewHandled.current) return;
-    initialViewHandled.current = true;
-    if (tabsRef.current.length || activeRef.current !== "list") return;
-    const firstRecord = rows[0]; // the lists are newest-first: open the latest record
-    if (firstRecord) openDoc(firstRecord);
-  }, [listReady, openDoc, rows]);
+  // Keep the list as the landing view so users choose which saved document to open.
+  useEffect(() => { initialViewHandled.current = true; }, []);
   const openDocId = useCallback((id: number) => {
     const open = tabsRef.current.find((t) => t.docId === id);
     if (open) activate(open.id);
@@ -231,6 +229,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
       } else if (activeRef.current === "list") {
         const ctrl = e.ctrlKey || e.metaKey;
         if ((ctrl && e.key.toLowerCase() === "n") || e.key === "F3") { e.preventDefault(); openNew(); }
+        else if (e.key === "F4" || (ctrl && e.key.toLowerCase() === "f") || (e.key === "/" && !typing)) { e.preventDefault(); searchRef.current?.focus(); }
         else if (e.key === "F1" || (e.key === "?" && !typing)) { e.preventDefault(); setHelp(true); }
         else if (e.key === "Escape" && help) setHelp(false);
       }
@@ -240,7 +239,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
   }, [activate, closeTab, openNew, help]);
 
   // status bar while the list is open (a document tab sets its own)
-  const listHints = [`F3: New ${singular}`, "Record arrows: Browse", "Alt+, Alt+.: Tabs", "F1: Help"];
+  const listHints = [`F3: New ${singular}`, "Enter/click: Open", "/: Search", "Alt+, Alt+.: Tabs", "F1: Help"];
   useEffect(() => {
     if (active === "list") ctx.setStatus({ mode: "view", count: total, shown: rows.length, message: msg.text, kind: msg.kind, hints: listHints });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -257,7 +256,7 @@ export default function DocWorkspace<F extends object, R extends { id: number },
       {loadError ? <p className="p-5 text-rose-700">{loadError}</p>
         : !lookups ? <p className="p-5 text-slate-500">Loading…</p>
         : activeTab ? (
-          <div key={`${activeTab.id}:${activeTab.rev ?? 0}`} className="flex min-h-0 min-w-0 flex-1">
+          <div key={`${activeTab.id}:${activeTab.rev ?? 0}`} id={`purchase-workspace-panel-${activeTab.id}`} role="tabpanel" aria-labelledby={`purchase-workspace-tab-${activeTab.id}`} tabIndex={0} className="flex min-h-0 min-w-0 flex-1">
             <RecordCount.Provider value={rows.length}>{renderEntry({
               tabId: activeTab.id, lookups, docId: activeTab.docId, initialForm: activeTab.initialForm, hookSnapRef: snapOf(activeTab.id), externalMessage: note,
               onMeta, onNew: openNew, onOpenDoc: openDocId, onClose: (id) => void closeTab(id, true), onListChanged: () => void loadList(),
@@ -271,14 +270,33 @@ export default function DocWorkspace<F extends object, R extends { id: number },
               <span className="flex-1" />
               <button type="button" className="btn btn-primary h-9 px-4" onClick={() => openNew()}><Plus size={15} /> New {singular} <span className="kbd">F3</span></button>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-[220px] flex-1 sm:max-w-md">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input ref={searchRef} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={cfg.searchPlaceholder} aria-label={`Search ${plural.toLowerCase()}`} className="fld w-full pl-9" />
+              </label>
+              <label className="text-[12px] text-slate-600">Status <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={`Filter ${plural.toLowerCase()} by status`} className="fld ml-2 min-w-[150px]">
+                <option value="">All statuses</option>{cfg.statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select></label>
+              <span className="text-[12px] tabular-nums text-slate-500" aria-live="polite">{listReady ? `${rows.length} shown · ${total} total` : msg.text}</span>
+            </div>
             <div className="lg-card lg-scroll min-h-0 flex-1 overflow-auto">
-              <EmptyList icon={cfg.icon}
-                title={!listReady ? (msg.kind === "err" ? msg.text : "Loading saved records…") : rows.length ? "No record open" : `No saved ${plural.toLowerCase()} yet`}
-                hint={!listReady ? "The workspace will open in view mode when records are ready." : rows.length ? "Use the record arrows above to browse, or choose New to create a record." : `Choose New to enter the first ${singular}.`} />
+              {!listReady || !rows.length ? <EmptyList icon={cfg.icon}
+                title={!listReady ? (msg.kind === "err" ? msg.text : `Loading saved ${plural.toLowerCase()}…`) : search || statusFilter ? `No ${plural.toLowerCase()} match these filters` : `No saved ${plural.toLowerCase()} yet`}
+                hint={!listReady ? "The list will appear when records are ready." : search || statusFilter ? "Change or clear the filters to see more records." : `Choose New to enter the first ${singular}.`} />
+                : <div className="min-w-full overflow-x-auto"><div className={`${cfg.minWidth} min-w-full`}>
+                  <div role="row" className={`${cfg.grid} sticky top-0 z-10 grid gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500`}>
+                    {cfg.columns.map((c, i) => <div key={i} className={c.align === "right" ? "text-right" : "text-left"}>{c.header}</div>)}
+                  </div>
+                  {rows.map((row) => <button key={row.id} type="button" data-workspace-row={row.id} onClick={() => openDoc(row)} aria-label={`Open ${singular} ${cfg.numberOf(row)}, ${cfg.stateOf(row)}`}
+                    className={`${cfg.grid} ${cfg.minWidth} grid w-full gap-3 border-b border-slate-100 px-3 py-2.5 text-left text-[12.5px] transition-colors hover:bg-cobalt-50/70 focus-visible:bg-cobalt-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cobalt-600`}>
+                    {cfg.columns.map((c, i) => <span key={i} className={`min-w-0 truncate ${c.align === "right" ? "text-right" : "text-left"}`}>{c.cell(row, (v) => String(v ?? "").slice(0, 10).replace(/-/g, "."))}</span>)}
+                  </button>)}
+                </div></div>}
             </div>
           </section>
         )}
-      {help && active === "list" && <ShortcutsOverlay onClose={() => setHelp(false)} shortcuts={[["F3 / Ctrl+N", `New ${singular} in a new tab`], ["Record arrows", "Browse saved records in view mode"], ["Alt+, / Alt+.", "Previous / next tab"], ["Alt+W", `Close the open ${singular} tab`], ["F1 / ?", "This help"]]} />}
+      {help && active === "list" && <ShortcutsOverlay onClose={() => setHelp(false)} shortcuts={[["F3 / Ctrl+N", `New ${singular} in a new tab`], ["Enter / click", `Open the selected ${singular}`], ["F4 / Ctrl+F / /", "Search the list"], ["Alt+, / Alt+.", "Previous / next tab"], ["Alt+W", `Close the open ${singular} tab`], ["F1 / ?", "This help"]]} />}
     </main>
   );
 }

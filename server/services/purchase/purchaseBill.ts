@@ -260,8 +260,11 @@ export function savePurchaseBill(input: PurchaseBillInput, actor: Actor, opts: O
       await assertImportCostTarget(tx, input.companyId, input.branchId, importCostForBillId);
     }
     if (isAdditional) {
-      const [m] = await tx.select().from(S.purchaseBill).where(and(eq(S.purchaseBill.id, input.mainBillId!), eq(S.purchaseBill.companyId, input.companyId)));
+      // Serialize against reversal/post-state changes on the main bill. Without this row lock a new
+      // additional bill could pass the checks while a concurrent transaction reverses its parent.
+      const [m] = await tx.select().from(S.purchaseBill).where(and(eq(S.purchaseBill.id, input.mainBillId!), eq(S.purchaseBill.companyId, input.companyId))).for("update");
       if (!m) throw new HttpError(404, "Main bill not found in this company.", "mainBillId");
+      if (m.branchId !== input.branchId) throw new HttpError(400, "An additional bill must use the main bill's branch.", "mainBillId");
       if (m.mainBillId) throw new HttpError(400, "An additional bill cannot be added to another additional bill.", "mainBillId");
       if (m.reversalOfId) throw new HttpError(400, "A reversal bill cannot have additional bills.", "mainBillId");
       if (!m.isPosted) throw new HttpError(409, "Post the main bill before adding charges to it.", "mainBillId");
@@ -323,6 +326,15 @@ export function savePurchaseBill(input: PurchaseBillInput, actor: Actor, opts: O
       return a;
     });
     if (!isAdditional) assertLinesMatchPurchaseType(purchaseType, lines);
+    const linkedInputs = (input.lines ?? []).map((line, index) => ({ line, index })).filter(({ line }) => String(line.productId ?? "").trim() !== "");
+    for (const { line, index } of linkedInputs) {
+      if (input.purchaseChallanId && !line.challanLineId) {
+        throw new HttpError(409, `Line ${index + 1} must be linked to a line on the selected challan. Clear the challan link to enter a direct bill line.`, "lines");
+      }
+      if (input.purchaseOrderId && !line.purchaseOrderLineId) {
+        throw new HttpError(409, `Line ${index + 1} must be linked to a line on the selected purchase order. Clear the order link to enter a direct bill line.`, "lines");
+      }
+    }
     await checkBillQuantities(tx, existing?.id ?? 0, lines.map((l, i) => ({ lineNumber: l.lineNumber, qty: l.qty, challanLineId: input.lines[i].challanLineId ?? null, purchaseOrderLineId: input.lines[i].purchaseOrderLineId ?? null })), opts.tolerancePercent);
 
     // A draft moved into another fiscal year starts that year's numbering; the old number belongs to the old year's sequence.

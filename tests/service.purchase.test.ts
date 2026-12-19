@@ -691,6 +691,21 @@ describe.skipIf(!DB_READY)("purchase service layer", () => {
       });
     });
 
+    it("every item line on a header-linked bill must consume a source line", async () => {
+      await run(async (tx, W) => {
+        const { c, cl1 } = await chain(tx, W);
+        await rejects(tx, svc.savePurchaseBill(billIn(W, { purchaseChallanId: c.id, lines: [
+          { productId: W.rice.id, qty: 1, rate: 100, challanLineId: cl1.id },
+          { productId: W.oil.id, qty: 1, rate: 100 },
+        ] }), ACTOR, { tx }), 409, /Line 2 must be linked to a line on the selected challan/);
+
+        const order = await mkOrder(tx, W);
+        await rejects(tx, svc.savePurchaseBill(billIn(W, { purchaseOrderId: order.id, lines: [
+          { productId: W.rice.id, qty: 1, rate: 100 },
+        ] }), ACTOR, { tx }), 409, /Line 1 must be linked to a line on the selected purchase order/);
+      });
+    });
+
     it("an order can be billed directly, without a challan, up to the ordered quantity", async () => {
       await run(async (tx, W) => {
         const { ol1 } = await chain(tx, W);
