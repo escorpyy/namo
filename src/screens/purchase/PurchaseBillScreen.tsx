@@ -8,7 +8,8 @@ import { type ComboOption } from "../../components/Combobox";
 import { Dialog, useDialog } from "../../components/Dialog";
 import { ShortcutsOverlay } from "../../components/ShortcutsOverlay";
 import { COMMON_HELP, HINTS, formEnterKey, money } from "../../components/purchase/Bits";
-import { BillHeaderTable, BillRemarksTable, ImportDetailsButton, ImportDetailsDialog, IMPORT_FIELDS, importFilled, LinkedCostsTable, VendorBillsTable, useVendorBills } from "../../components/purchase/BillTables";
+import { BillHeaderTable, BillRemarksTable, ImportDetailsButton, ImportDetailsDialog, IMPORT_FIELDS, importFilled, VendorBillsTable, useVendorBills } from "../../components/purchase/BillTables";
+import { NetCostingDialog } from "../../components/purchase/NetCostingDialog";
 import { LinesGrid, type ColKey } from "../../components/purchase/LinesGrid";
 import { ProductInfoPanel, useProductInfo } from "../../components/purchase/ProductInfo";
 import { RailPanel, useRail, useRailWidth } from "../../components/purchase/Rails";
@@ -43,12 +44,13 @@ const HELP: [string, string][] = [
   ["Alt+1 / Alt+2", "Sidebar / the form"],
   ["Alt+Shift+H / S", "Toggle the header / show or hide the Stock panel"],
   ["F8", "Open header terms"],
+  ["Alt+Shift+N", "Net costing: product-wise rates after line and header terms, VAT left out (saved bill)"],
   ["Ctrl+Shift+C", "Copy this bill into a new draft"],
   ["Ctrl+Shift+Enter", "Post (while entering: save, then post)"],
   ["Shift+Enter (Remarks)", "New line in Remarks; Enter carries on to header terms"],
   ["Post", "Writes the journal voucher; a posted bill cannot be edited, only reversed"],
 ];
-const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line", "F8: Terms", "Alt+Shift+V: Vendor", "Alt+Shift+L: Lines"];
+const BILL_HINTS = [...HINTS.filter((h) => !h.startsWith("F4")), "F6: Add line", "F8: Terms", "Alt+Shift+N: Net cost", "Alt+Shift+V: Vendor", "Alt+Shift+L: Lines"];
 
 export interface BForm {
   numberSeriesId: string; docNumber: string; invoiceDate: string; invoiceType: "LOCAL" | "IMPORT"; purchaseType: string; vendorGLId: string; subLedgerId: string; agentId: string; vendorInvoiceNo: string; vendorInvoiceDate: string;
@@ -287,9 +289,11 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   const [mains, setMains] = useState<PListRow[]>([]);
   // Import details live in a dialog ("auto": opened by the flow after the header, "manual": by the user or a save error); the linked-costs table stays collapsed until opened.
   const [importDlg, setImportDlg] = useState<null | "auto" | "manual">(null);
-  const [landedOpen, setLandedOpen] = useState(false);
   const importAutoOpened = useRef(false);
-  const landedAutoOpened = useRef(false);
+  const [netOpen, setNetOpen] = useState(false);
+  // net costing reads the saved bill: it needs one, with goods lines of its own (an additional bill only carries charges for its main bill)
+  const canNetCost = !!doc && !doc.mainBillId && (doc.lines?.length ?? 0) > 0;
+  useEffect(() => { if (!canNetCost) setNetOpen(false); }, [canNetCost, doc?.id]);
   useEffect(() => {
     purchaseApi.list("bills", { companyId: p.companyId, branchId: p.branchId, fiscalYear: "", status: "POSTED" }).then((r) => setMains(r.rows.filter((x) => !x.isAdditional))).catch((e: Error) => s.flash(e.message, "err", "Could not load the bill list"));
   }, [p.companyId, p.branchId, s.doc?.id, s.mode]);
@@ -306,12 +310,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
   useEffect(() => {
     if (!f || f.invoiceType !== "IMPORT") { importAutoOpened.current = false; setImportDlg(null); }
   }, [f?.invoiceType, doc?.id]);
-  // Auto-expand the linked-costs table once when the open document already carries data.
-  useEffect(() => {
-    const sources = doc?.importCostSources?.length ?? 0;
-    if (sources > 0 && !landedAutoOpened.current) { setLandedOpen(true); landedAutoOpened.current = true; }
-    if (!doc) landedAutoOpened.current = false;
-  }, [doc?.id, doc?.importCostSources?.length]);
 
   // the vendor's other bills: shown in a table, and the source of the "vendor invoice number already used" warning in the header
   const ec = useEntryControl(p.companyId, "PURCHASE_BILL");
@@ -391,6 +389,12 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         else selectPanel("stock");
         return;
       }
+      if (key === "N") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (canNetCost) setNetOpen((v) => !v);
+        return;
+      }
       if (key !== "H") return;
       e.preventDefault();
       e.stopPropagation();
@@ -398,7 +402,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [rightOff, rightTab, ledgerPeek, toggleLedgerPeek]);
+  }, [rightOff, rightTab, ledgerPeek, toggleLedgerPeek, canNetCost]);
   useEffect(() => {
     if (!ledgerPeek) return;
     const onEscape = (e: KeyboardEvent) => {
@@ -654,9 +658,6 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
           </section>
           <div className="shrink-0"><BillRemarksTable f={f} readOnly={ro} companyId={p.companyId} err={s.err} patch={s.patch} /></div>
 
-          {!!doc && String(doc.purchaseType ?? "").startsWith("GOODS_PURCHASE_") && (
-            <div className="shrink-0"><LinkedCostsTable doc={doc} open={landedOpen} onToggle={() => setLandedOpen((v) => !v)} /></div>
-          )}
           {ro && doc && doc.lines.some((l) => Number(l.landedAmount) !== 0) && (
             <p className="shrink-0 text-[12px] text-slate-600">Landed cost per line: {doc.lines.map((l) => `${l.lineNumber}: ${money(l.landedAmount)}`).join(" · ")}</p>
           )}
@@ -712,6 +713,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
               </button>} />
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {canNetCost && <button data-nav data-net-cost-button type="button" className="btn" onClick={() => setNetOpen(true)} title="Product-wise net cost: rate after line terms and after header terms, VAT left out (as saved)">Net cost <span className="kbd">Alt+Shift+N</span></button>}
             {!ro ? (
               <>
                 <button data-nav data-save-button className="btn btn-primary" disabled={s.saving} onClick={() => void s.save()}><Save size={14} /> {s.mode === "edit" ? "Update" : "Save"} <span className="kbd">Ctrl+S</span></button>
@@ -746,6 +748,7 @@ export default function PurchaseBillEntry(p: BillEntryProps) {
         </aside>,
         document.body,
       )}
+      {netOpen && doc && <NetCostingDialog doc={doc} onClose={() => { setNetOpen(false); window.setTimeout(() => document.querySelector<HTMLElement>('[data-net-cost-button]')?.focus(), 40); }} />}
       {importDlg && (
         <ImportDetailsDialog imp={f.imp} readOnly={ro} calendar={p.calendar} err={s.err} onClose={closeImport}
           onSave={(imp) => { s.patch({ imp }); s.clearError(...IMPORT_FIELDS.map((k) => `imp.${k.key}`)); closeImport(); }} />

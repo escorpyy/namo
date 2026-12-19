@@ -480,6 +480,7 @@ async function termRows(tx: Tx, docType: "PURCHASE_ORDER" | "PURCHASE_BILL", doc
   const lineNo = new Map(lines.map((l) => [l.id, l.lineNumber]));
   return rows.map(({ t, code, name, category }) => ({
     id: t.id, termId: t.termId, termCode: code, termName: name, category, nature: t.nature, sequence: t.sequence, calcBase: t.calcBase, distributeToLines: t.distributeToLines,
+    vatTreatment: t.vatTreatment, allocationBasis: t.allocationBasis,
     lineNumber: t.documentLineId ? lineNo.get(t.documentLineId) ?? null : null,
     calcType: t.calcType, rate: t.rate, inputAmount: t.inputAmount, isOverridden: t.isOverridden,
     baseAmount: t.baseAmount, calculatedAmount: t.calculatedAmount, finalAmount: t.finalAmount,

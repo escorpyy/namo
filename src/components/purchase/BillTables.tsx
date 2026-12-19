@@ -1,9 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useEntryControl } from "../../lib/useEntryControl";
-import { ChevronDown, ChevronRight, FileText, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { purchaseApi, type PDoc, type PListRow, type PLookups } from "../../api";
-import { formatImportCost } from "../../../shared/import-costing";
-import { toMicro } from "../../../shared/purchase-calculation";
 import { adToBs } from "../../lib/nepaliDate";
 import { addDaysIso, dateOrderErr, isBlankTerm, type Term, type TermRow } from "../../lib/purchaseForm";
 import { AdvanceBlock } from "../AdvanceBlock";
@@ -472,66 +470,6 @@ export function VendorBillsTable({ lookups, vendorGLId, vendorBills, doc, compan
       {vendorGLId && userId !== undefined && (
         <AdvanceBlock companyId={companyId} userId={userId} kind="PURCHASE_BILL" generalLedgerId={Number(vendorGLId)} doc={doc ? { id: doc.id, number: String(doc.invoiceNumber), state: String(doc.state), fiscalYear: String(doc.fiscalYear) } : null} fiscalYears={lookups.fiscalYears} calendar={calendar} />
       )}
-    </section>
-  );
-}
-
-// ---- service costs linked to a goods bill ------------------------------------------------------------------------------------------
-
-export function LinkedCostsTable({ doc, open, onToggle }: { doc: PDoc; open: boolean; onToggle: () => void }) {
-  const sources: any[] = doc.importCostSources ?? [];
-  const included = sources.filter((source) => source.includedInCIF);
-  const sum = (treatment: string) => included.filter((source) => source.importCostTreatment === treatment).reduce((total: bigint, source) => total + toMicro(source.basicAmount), 0n);
-  const cifSourceAmount = sum("CIF"), landedOnlyAmount = sum("LANDED_ONLY");
-  const cifTotal = doc.invoiceType === "IMPORT" ? formatImportCost(toMicro(doc.basicAmount) + cifSourceAmount, 2) : null;
-  return (
-    <section className="lg-card min-w-0 border-sky-200 bg-sky-50/50">
-      <div className="lg-scroll max-h-[240px] overflow-auto">
-        <table aria-label="Linked service costs and landed value" className={`xl-table min-w-[860px] table-fixed ${FRAME} ${NO_HOVER}`}>
-          <colgroup><col /><col /><col /><col /><col /><col /><col /><col /></colgroup>
-          <thead>
-            <tr>
-              <th colSpan={8} className="p-0 text-left">
-                <button type="button" className="flex min-h-[34px] w-full items-center gap-2 px-3 py-1 text-left hover:bg-sky-100/60" onClick={onToggle} aria-expanded={open}>
-                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <span className="text-[13px] font-semibold text-ink">Linked service costs and landed value</span>
-                  <span className="text-[12px] font-normal text-slate-500">{sources.length ? `${sources.length} linked` : "No service invoices linked yet"}</span>
-                </button>
-              </th>
-            </tr>
-          </thead>
-          {open && (
-            <tbody>
-              <tr><td colSpan={8} className="bg-white/60 text-left text-[12px] text-slate-700">Only posted, unreversed service bills are included. Tax-exclusive basic amount is allocated; the service bill&apos;s tax stays on its own term. CIF = before customs; Landed only = after CIF.</td></tr>
-              <tr>
-                <th scope="row" className="bg-slate-50 text-left text-[12px] font-semibold text-slate-600">Goods basic</th><td className="text-right font-semibold tabular-nums">{money(doc.basicAmount)}</td>
-                <th scope="row" className="bg-slate-50 text-left text-[12px] font-semibold text-slate-600">CIF service costs</th><td className="text-right font-semibold tabular-nums">{money(formatImportCost(cifSourceAmount, 2))}</td>
-                <th scope="row" className="bg-slate-50 text-left text-[12px] font-semibold text-slate-600">Landed-only costs</th><td className="text-right font-semibold tabular-nums">{money(formatImportCost(landedOnlyAmount, 2))}</td>
-                <th scope="row" className="bg-slate-50 text-left text-[12px] font-semibold text-slate-600">CIF base</th><td className="text-right font-semibold tabular-nums">{money(cifTotal ?? "0")}</td>
-              </tr>
-              {sources.length === 0
-                ? <tr><td colSpan={8} className="text-left text-slate-600">No service purchase invoices are linked yet.</td></tr>
-                : (
-                  <>
-                    <tr className="bg-slate-50 text-[12px] font-semibold text-slate-600">
-                      <td colSpan={2} className="text-left">Service invoice</td><td colSpan={2} className="text-left">Vendor</td><td className="text-left">Source basis</td><td className="text-left">Treatment</td><td className="text-right">Basic amount</td><td className="text-left">Cost status</td>
-                    </tr>
-                    {sources.map((source) => (
-                      <tr key={source.id}>
-                        <td colSpan={2} className="truncate text-left font-mono">{source.invoiceNumber}{source.vendorInvoiceNo ? ` · ${source.vendorInvoiceNo}` : ""}</td>
-                        <td colSpan={2} className="truncate text-left">{source.vendorName}</td>
-                        <td className="text-left">{source.importCostAllocationBasis === "QUANTITY" ? "Quantity" : "Goods value"}</td>
-                        <td className="text-left">{source.importCostTreatment === "LANDED_ONLY" ? "Landed only" : "CIF"}</td>
-                        <td className="text-right tabular-nums">{money(source.basicAmount)}</td>
-                        <td className="text-left">{source.includedInCIF ? "Included" : String(source.state).toLowerCase()}</td>
-                      </tr>
-                    ))}
-                  </>
-                )}
-            </tbody>
-          )}
-        </table>
-      </div>
     </section>
   );
 }
