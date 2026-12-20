@@ -449,14 +449,14 @@ export default function App() {
             previousFy={previousFy ? { code: previousFy.code, startDate: previousFy.startDate, endDate: previousFy.endDate } : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} reportFamily={screen.startsWith("nfrs-sme-") ? "NFRS for SMEs" : undefined}
           />
-        ) : screen === "nfrs-sme-cash-flow" ? (
-          <CashFlowScreen
+        ) : screen === "nfrs-sme-cash-flow" || screen === "fs-cash-flow" ? (
+          <CashFlowScreen reportFamily={screen === "fs-cash-flow" ? "Financial Statements" : undefined}
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
             previousFy={previousFy ? { code: previousFy.code, startDate: previousFy.startDate, endDate: previousFy.endDate } : undefined}
           />
-        ) : screen === "nfrs-sme-changes-equity" ? (
-          <ChangesInEquityScreen
+        ) : screen === "nfrs-sme-changes-equity" || screen === "fs-owners-equity" ? (
+          <ChangesInEquityScreen reportFamily={screen === "fs-owners-equity" ? "Financial Statements" : undefined}
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
