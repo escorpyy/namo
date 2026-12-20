@@ -49,6 +49,17 @@ const corsOrigins = (process.env.CORS_ORIGIN ?? "").split(",").map((o) => o.trim
 if (corsOrigins.length) app.use(cors({ origin: corsOrigins }));
 // 5 MB: a stock opening save may carry up to 5000 rows (the 100 KB default refused a few thousand; ERP-017).
 app.use(express.json({ limit: "5mb" }));
+// Keep a small amount of production evidence before adding heavier caching or summary tables.
+app.use((req, res, next) => {
+  const started = performance.now();
+  res.on("finish", () => {
+    const elapsed = performance.now() - started;
+    if (elapsed >= 750 && req.path.startsWith("/api/")) {
+      console.warn(`[slow-api] ${req.method} ${req.originalUrl} ${res.statusCode} ${Math.round(elapsed)}ms`);
+    }
+  });
+  next();
+});
 
 app.get("/api/health", async (_req, res) => {
   try {

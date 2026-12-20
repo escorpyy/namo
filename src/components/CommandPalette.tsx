@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { masterApi } from "../api";
+import { masterApi, purchaseApi } from "../api";
 import { recordTitle, type Row } from "../lib/form";
 import { MASTERS, type MasterDef } from "../../shared/masters";
 
@@ -90,6 +90,23 @@ export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
       setRecordLoading(false);
       return;
     }
+    if (extension.item.alias === "pi") {
+      let live = true;
+      setRecordItems([]);
+      setRecordLoading(true);
+      const timer = window.setTimeout(() => {
+        purchaseApi.searchBills(companyId, extension.text, 30).then((result) => {
+          if (!live) return;
+          setRecordItems(result.rows.map((row) => ({
+            id: `purchase-bills:${row.id}`,
+            label: `${row.invoiceNumber} — ${row.vendorName} — Purchase Invoice`,
+            section: "Record", screenId: "purchase-bills", recordId: row.id,
+          })));
+          setRecordLoading(false);
+        }).catch(() => { if (live) { setRecordItems([]); setRecordLoading(false); } });
+      }, 120);
+      return () => { live = false; window.clearTimeout(timer); };
+    }
     const ledgerReport = extension.item.alias === "rgl";
     const def = ledgerReport ? MASTERS["general-ledger"] : MASTERS[extension.item.id];
     if (!def) { setRecordItems([]); return; }
@@ -97,10 +114,10 @@ export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
     setRecordItems([]);
     setRecordLoading(true);
     const timer = window.setTimeout(() => {
-      const cacheKey = `${companyId}:${def.key}`;
-      let request = recordCache.current.get(cacheKey);
-      if (!request) {
-        request = masterApi(def.key).list(companyId);
+        const cacheKey = `${companyId}:${def.key}:${extension.text}`;
+        let request = recordCache.current.get(cacheKey);
+        if (!request) {
+          request = masterApi(def.key).search(companyId, extension.text, 30);
         recordCache.current.set(cacheKey, request);
         request.catch(() => recordCache.current.delete(cacheKey));
       }

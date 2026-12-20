@@ -92,6 +92,7 @@ export const masterApi = (key: string) => {
   const edited = <T>(p: Promise<T>) => (key === "narrations" ? p.then((r) => { narrationEdits++; return r; }) : p);
   return {
     list: (companyId: number) => req<Row[]>(`/api/masters/${key}?companyId=${companyId}`),
+    search: (companyId: number, text: string, limit = 30) => req<Row[]>(`/api/masters/${key}/search?${qstr({ companyId, q: text, limit })}`),
     // userId (optional) is who is making the change: the audit trail of the masters that decide where amounts post records it
     create: (companyId: number, v: Record<string, unknown>, userId?: number) =>
       edited(req<Row>(`/api/masters/${key}?companyId=${companyId}${userId ? `&userId=${userId}` : ""}`, { method: "POST", body: JSON.stringify(v) })),
@@ -384,6 +385,8 @@ export const purchaseApi = {
   lookups: (companyId: number) => req<PLookups>(`/api/purchase/lookups?companyId=${companyId}`),
   list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; purchaseType?: string; invoiceType?: string; limit?: number; offset?: number }) =>
     req<PList>(`/api/purchase/${kind}?${qstr(p)}`),
+  searchBills: (companyId: number, text: string, limit = 30) =>
+    req<PList>(`/api/purchase/bills?${qstr({ companyId, search: text, limit })}`),
   get: (kind: PurchaseKind, id: number, companyId: number) => req<PDoc>(`/api/purchase/${kind}/${id}?companyId=${companyId}`),
   create: (kind: PurchaseKind, body: Record<string, unknown>) => req<PWrite>(`/api/purchase/${kind}`, { method: "POST", body: JSON.stringify(body) }),
   update: (kind: PurchaseKind, id: number, companyId: number, body: Record<string, unknown>) =>

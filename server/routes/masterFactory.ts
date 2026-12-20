@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, eq, getTableColumns, getTableName, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, getTableName, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { HttpError, idParam, sameCompany, wrap } from "./_util";
@@ -178,6 +178,30 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
     const companyId = Number(req.query.companyId);
     if (!Number.isInteger(companyId) && !global) throw new HttpError(400, "companyId is required.");
     res.json(await selectRows({ companyId }));
+  }));
+
+  // Bounded search for large masters. The palette must not download every ledger/bill just to find a name.
+  r.get("/search", wrap(async (req, res) => {
+    const companyId = Number(req.query.companyId);
+    if (!Number.isInteger(companyId) && !global) throw new HttpError(400, "companyId is required.");
+    const text = String(req.query.q ?? "").trim().toLowerCase();
+    if (text.length < 1) throw new HttpError(400, "q is required.", "q");
+    if (text.length > 120) throw new HttpError(400, "q must be at most 120 characters.", "q");
+    const rawLimit = Number(req.query.limit ?? 30);
+    const limit = Math.max(1, Math.min(50, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 30));
+    const fields = [...new Set(["code", ...def.labelFields])].filter((name) => t[name]);
+    if (!fields.length) return res.json([]);
+    const conds: any[] = [
+      ...(cfg.trash ? [isNull(t.deletedAt)] : []),
+      ...(global ? [] : [cfg.parent
+        ? inArray(t[cfg.parent.column], db.select({ id: cfg.parent.table.id }).from(cfg.parent.table).where(eq(cfg.parent.table.companyId, companyId)))
+        : eq(t.companyId, companyId)]),
+      or(...fields.map((name) => sql`lower(cast(${t[name]} as text)) like ${`%${text}%`}`)),
+    ];
+    const rank = sql<number>`least(${sql.join(fields.map((name) => sql`case when lower(cast(${t[name]} as text)) = ${text} then 0 when lower(cast(${t[name]} as text)) like ${`${text}%`} then 1 else 2 end`), sql`, `)})`;
+    const selection: Record<string, any> = { id: t.id };
+    for (const name of fields) selection[name] = t[name];
+    res.json(await db.select(selection).from(t).where(and(...conds)).orderBy(rank, cfg.orderBy ? cfg.orderBy(t, {}) : asc(t.id)).limit(limit));
   }));
 
   r.post("/", wrap(async (req, res) => {
