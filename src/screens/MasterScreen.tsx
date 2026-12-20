@@ -24,6 +24,7 @@ const sortRows = (def: MasterDef, a: Row[]) => {
 interface Props {
   def: MasterDef;
   companyId: number;
+  initialRecordId?: number | null;
   setStatus: (s: StatusInfo) => void;
   dirtyRef: MutableRefObject<boolean>;
   externalMessage: { text: string; n: number } | null;
@@ -32,7 +33,7 @@ interface Props {
   userId?: number; // who is editing: recorded by the audit trail
 }
 
-export default function MasterScreen({ def, companyId, setStatus, dirtyRef, externalMessage, calendar, onContextChanged, userId }: Props) {
+export default function MasterScreen({ def, companyId, initialRecordId = null, setStatus, dirtyRef, externalMessage, calendar, onContextChanged, userId }: Props) {
   const api = useMemo(() => masterApi(def.key), [def.key]);
   const firstField = def.fields[0].name;
   const [items, setItems] = useState<Row[]>([]);
@@ -166,13 +167,13 @@ export default function MasterScreen({ def, companyId, setStatus, dirtyRef, exte
         setLookupRows(Object.fromEntries(keys.map((k, i) => [k, rest[i]])));
         flash(`Loaded ${own.length} record(s)`, "info");
         if (!initialUserAction.current) {
-          showView(ordered[0] ?? null);
+          showView((initialRecordId == null ? ordered[0] : ordered.find((row) => row.id === initialRecordId)) ?? null);
           setTimeout(() => focusForm(), 50);
         }
       })
       .catch((e: Error) => live && flash(e.message, "err"));
     return () => { live = false; };
-  }, [companyId, def, api, firstField]);
+  }, [companyId, def, api, firstField, initialRecordId]);
 
   // A record made with Ctrl+M from one of this form's reference fields joins the options before the field is set to it.
   useOnMasterChanged(async (key) => {

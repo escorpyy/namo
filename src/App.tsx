@@ -6,7 +6,7 @@ import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { GlobalCalculator } from "./components/GlobalCalculator";
-import { CommandPalette } from "./components/CommandPalette";
+import { CommandPalette, type PaletteItem } from "./components/CommandPalette";
 import { PALETTE_ALIASES } from "./lib/paletteAliases";
 import { LedgerJobWatcher } from "./components/LedgerJobWatcher";
 import { QuickCreateHost } from "./components/QuickCreate";
@@ -80,6 +80,7 @@ export default function App() {
   const [status, setStatus] = useState<StatusInfo>({ mode: "new", count: 0, shown: 0, message: "Loading…", kind: "info" });
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
   const [openReq, setOpenReq] = useState<(OpenRequest & { screen: string }) | null>(null);
+  const [masterOpenReq, setMasterOpenReq] = useState<{ screen: string; recordId: number; n: number } | null>(null);
   const [fromChallan, setFromChallan] = useState<{ id: number; n: number } | null>(null);
   const [salesFromChallan, setSalesFromChallan] = useState<{ id: number; n: number } | null>(null);
   const [returnFromInvoice, setReturnFromInvoice] = useState<{ id: number; n: number } | null>(null);
@@ -220,7 +221,19 @@ export default function App() {
     if (id === screen) return;
     if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
     setReturnFromInvoice(null);
+    setMasterOpenReq(null);
     setScreen(id);
+  };
+
+  const selectPaletteItem = async (item: PaletteItem) => {
+    if (item.recordId != null && item.screenId) {
+      if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
+      setOpenReq(null);
+      setMasterOpenReq({ screen: item.screenId, recordId: item.recordId, n: Date.now() });
+      setScreen(item.screenId);
+      return;
+    }
+    void navigate(item.id);
   };
 
   shortcutActionRef.current = (actionId) => {
@@ -481,7 +494,7 @@ export default function App() {
             setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note}
           />
         ) : (
-        <MasterScreen key={`${screen}:${companyId}`} def={MASTERS[screen]} companyId={companyId} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} calendar={calendar} onContextChanged={refreshCtx} userId={ctx.user.id} />
+        <MasterScreen key={`${screen}:${companyId}:${masterOpenReq?.n ?? 0}`} def={MASTERS[screen]} companyId={companyId} initialRecordId={masterOpenReq?.screen === screen ? masterOpenReq.recordId : null} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} calendar={calendar} onContextChanged={refreshCtx} userId={ctx.user.id} />
         )}
       </div>
       <LedgerJobWatcher companyId={companyId} userId={ctx.user.id} />
@@ -491,7 +504,7 @@ export default function App() {
         fy={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
       />
       <GlobalCalculator />
-      {paletteOpen && <CommandPalette items={PALETTE_ITEMS} onSelect={(id) => void navigate(id)} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <CommandPalette items={PALETTE_ITEMS} companyId={companyId} onSelect={selectPaletteItem} onClose={() => setPaletteOpen(false)} />}
     </div>
     </QuickCreateHost>
   );

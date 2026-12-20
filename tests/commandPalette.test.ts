@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { score } from "../src/components/CommandPalette";
+import { extensionQuery, matchesMasterRecord, score } from "../src/components/CommandPalette";
 
 describe("command palette matching", () => {
   it("prioritizes an exact alias over every label match", () => {
@@ -19,5 +19,16 @@ describe("command palette matching", () => {
 
   it("trims and compares aliases case-insensitively", () => {
     expect(score("Cash / Bank", " CB ", "cb")).toBe(-1);
+  });
+
+  it("parses a master alias extension such as agm-rara", () => {
+    const items = [{ id: "account-groups", label: "Account Group Master", section: "Master", alias: "agm" }];
+    expect(extensionQuery("agm-rara", items)).toEqual({ item: items[0], text: "rara" });
+    expect(extensionQuery("purchase invoice", items)).toBeNull();
+  });
+
+  it("matches record names and codes so multiple records can be selected", () => {
+    expect(matchesMasterRecord({ id: 1, code: "RARA-01", description: "Rara Assets" }, "rara")).toBe(true);
+    expect(matchesMasterRecord({ id: 2, code: "CASH", description: "Cash" }, "rara")).toBe(false);
   });
 });

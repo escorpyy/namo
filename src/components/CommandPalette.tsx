@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { masterApi } from "../api";
+import { recordTitle, type Row } from "../lib/form";
+import { MASTERS } from "../../shared/masters";
 
-export type PaletteItem = { id: string; label: string; section: string; alias?: string };
+export type PaletteItem = { id: string; label: string; section: string; alias?: string; screenId?: string; recordId?: number };
 
 const RECENT_KEY = "palette-recent";
 const MAX_RECENT = 5;
@@ -37,18 +40,49 @@ export function score(label: string, query: string, alias?: string): number | nu
   return total;
 }
 
+export const extensionQuery = (query: string, items: PaletteItem[]) => {
+  const match = /^([a-z0-9]+)-(.+)$/.exec(query.trim().toLowerCase());
+  if (!match) return null;
+  const item = items.find((candidate) => candidate.section === "Master" && candidate.alias === match[1]);
+  return item ? { item, text: match[2].trim() } : null;
+};
+
+export const matchesMasterRecord = (row: Row, text: string) => Object.values(row)
+  .some((value) => (typeof value === "string" || typeof value === "number") && String(value).toLowerCase().includes(text.trim().toLowerCase()));
+
 interface Props {
   items: PaletteItem[];
-  onSelect: (id: string) => void;
+  companyId: number;
+  onSelect: (item: PaletteItem) => void;
   onClose: () => void;
 }
 
-export function CommandPalette({ items, onSelect, onClose }: Props) {
+export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const [recordItems, setRecordItems] = useState<PaletteItem[]>([]);
+  const [recordLoading, setRecordLoading] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const extension = useMemo(() => extensionQuery(query, items), [items, query]);
+
+  useEffect(() => {
+    if (!extension) { setRecordItems([]); setRecordLoading(false); return; }
+    const def = MASTERS[extension.item.id];
+    if (!def) { setRecordItems([]); return; }
+    let live = true;
+    setRecordLoading(true);
+    masterApi(def.key).list(companyId).then((rows) => {
+      if (!live) return;
+      setRecordItems(rows.filter((row) => matchesMasterRecord(row, extension.text)).map((row) => ({
+        id: `${def.key}:${row.id}`, label: `${recordTitle(def, row)} — ${extension.item.label}`, section: "Record", screenId: def.key, recordId: row.id,
+      })));
+      setRecordLoading(false);
+    }).catch(() => { if (live) { setRecordItems([]); setRecordLoading(false); } });
+    return () => { live = false; };
+  }, [companyId, extension]);
 
   const results = useMemo(() => {
+    if (extension) return recordItems.map((item) => ({ item, recent: false }));
     if (!query.trim()) {
       const recent = readRecent().map((id) => items.find((i) => i.id === id)).filter((i): i is PaletteItem => !!i);
       const recentIds = new Set(recent.map((i) => i.id));
@@ -58,18 +92,18 @@ export function CommandPalette({ items, onSelect, onClose }: Props) {
       .map((item) => ({ item, s: score(item.label, query, item.alias), recent: false }))
       .filter((r): r is typeof r & { s: number } => r.s !== null)
       .sort((a, b) => a.s - b.s || a.item.label.localeCompare(b.item.label));
-  }, [items, query]);
+  }, [extension, items, query, recordItems]);
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => { listRef.current?.children[index]?.scrollIntoView({ block: "nearest" }); }, [index]);
 
-  const choose = (id: string) => { pushRecent(id); onClose(); onSelect(id); };
+  const choose = (item: PaletteItem) => { pushRecent(item.screenId ?? item.id); onClose(); onSelect(item); };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setIndex((i) => Math.min(i + 1, results.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(i - 1, 0)); }
-    else if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); const r = results[index]; if (r) choose(r.item.id); }
+    else if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); const r = results[index]; if (r) choose(r.item); }
   };
 
   return (
@@ -93,13 +127,13 @@ export function CommandPalette({ items, onSelect, onClose }: Props) {
             <li
               key={item.id}
               className={`flex justify-between px-3 py-1.5 cursor-pointer ${i === index ? "bg-navy text-white" : "hover:bg-slate-100"}`}
-              onMouseMove={() => setIndex(i)} onClick={() => choose(item.id)}
+              onMouseMove={() => setIndex(i)} onClick={() => choose(item)}
             >
               <span>{item.label}</span>
               <span className={`text-[11px] ${i === index ? "opacity-80" : "text-slate-500"}`}>{item.alias && <span className="kbd mr-2">{item.alias}</span>}{recent ? "Recent" : item.section}</span>
             </li>
           ))}
-          {!results.length && <li className="px-3 py-3 text-slate-500">No matching screen.</li>}
+          {!results.length && <li className="px-3 py-3 text-slate-500">{recordLoading ? "Searching records…" : extension ? `No matching ${extension.item.label.toLowerCase()} record.` : "No matching screen."}</li>}
         </ul>
       </div>
     </div>
