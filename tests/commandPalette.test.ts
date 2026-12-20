@@ -21,10 +21,11 @@ describe("command palette matching", () => {
     expect(score("Cash / Bank", " CB ", "cb")).toBe(-1);
   });
 
-  it("parses a master alias extension such as agm-rara", () => {
+  it("parses a master alias extension such as agm>rara", () => {
     const items = [{ id: "account-groups", label: "Account Group Master", section: "Master", alias: "agm" }];
-    expect(extensionQuery("agm-rara", items)).toEqual({ item: items[0], text: "rara" });
-    expect(extensionQuery("agm-   ", items)).toBeNull();
+    expect(extensionQuery("agm>rara", items)).toEqual({ item: items[0], text: "rara" });
+    expect(extensionQuery("agm>   ", items)).toBeNull();
+    expect(extensionQuery("agm-rara", items)).toBeNull();
     expect(extensionQuery("purchase invoice", items)).toBeNull();
   });
 

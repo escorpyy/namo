@@ -69,6 +69,14 @@ const PALETTE_ITEMS = READY_SCREEN_OPTIONS
   .filter((s) => s.section === "Transactions" || s.section === "Master" || REPORT_SECTIONS.has(s.section))
   .map((s) => ({ ...s, alias: PALETTE_ALIASES[s.id] }));
 
+const todayInFiscalYear = (startDate: string, endDate: string) => {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const start = startDate || today, end = endDate || today;
+  const date = today < start ? start : today > end ? end : today;
+  return { from: date, to: date };
+};
+
 const SHORTCUT_ACTIONS = getShortcutActions(READY_SCREEN_OPTIONS);
 const SHORTCUT_ACTION_BY_ID = new Map<string, ShortcutActionDefinition>(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
 
@@ -224,7 +232,7 @@ export default function App() {
   };
 
   const navigate = async (id: string) => {
-    if (id === screen) return;
+    if (id === screen) { setReportIntent(null); return; }
     if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
     setReturnFromInvoice(null);
     setMasterOpenReq(null);
@@ -389,15 +397,10 @@ export default function App() {
           />
         ) : screen === "rpt-day-book" ? (
           <DayBookScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={branchId}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
-            initialRange={reportIntent?.screenId === "rpt-day-book" && reportIntent.preset.kind === "day-book-today" ? (() => {
-              const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-              const start = currentFy?.startDate ?? today, end = currentFy?.endDate ?? today;
-              const date = today < start ? start : today > end ? end : today;
-              return { from: date, to: date };
-            })() : undefined}
+            initialRange={reportIntent?.screenId === "rpt-day-book" && reportIntent.preset.kind === "day-book-today" ? todayInFiscalYear(currentFy?.startDate ?? "", currentFy?.endDate ?? "") : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-cash" ? (
