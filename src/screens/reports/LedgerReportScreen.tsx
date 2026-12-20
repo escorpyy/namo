@@ -133,6 +133,7 @@ function EdgeRow({ label, balance, debit, credit, cols, strong, title }: { label
 
 export default function LedgerReportScreen(p: {
   companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  initialLedgerId?: number;
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   /** Ctrl+Enter on a line: open the source record (screen id of its module, record id) in that module's workspace, in view mode. */
   onOpenSource: (screen: string, docId: number) => void;
@@ -186,13 +187,14 @@ export default function LedgerReportScreen(p: {
     ledgerReportApi.lookups(p.companyId).then((data) => {
       if (!alive) return;
       setLookups(data);
-      const known = new Set(data.ledgers.map((l) => l.id)), mem = readRemembered(p.companyId), recent = mem.recent.filter((id) => known.has(id));
+      const known = new Set(data.ledgers.map((l) => l.id)), mem = readRemembered(p.companyId), recent = mem.recent.filter((id) => known.has(id)), initialLedgerId = p.initialLedgerId;
       setRemembered({ recent, all: mem.all });
-      if (mem.all) setQuery((q) => ({ ...q, allLedgers: true }));
+      if (initialLedgerId !== undefined && known.has(initialLedgerId)) setQuery((q) => ({ ...q, ledgerIds: [initialLedgerId], allLedgers: false }));
+      else if (mem.all) setQuery((q) => ({ ...q, allLedgers: true }));
       else if (recent[0]) setQuery((q) => ({ ...q, ledgerIds: [recent[0]] }));
     }).catch((e: Error) => { if (alive) setError(e.message); });
     return () => { alive = false; };
-  }, [p.companyId]);
+  }, [p.companyId, p.initialLedgerId]);
 
   const remember = (scope: Pick<Query, "ledgerIds" | "allLedgers">) => {
     const one = scope.ledgerIds.length === 1 ? scope.ledgerIds[0] : undefined;

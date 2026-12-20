@@ -6,7 +6,7 @@ import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { GlobalCalculator } from "./components/GlobalCalculator";
-import { CommandPalette, type PaletteItem } from "./components/CommandPalette";
+import { CommandPalette, type PaletteItem, type ReportPreset } from "./components/CommandPalette";
 import { PALETTE_ALIASES } from "./lib/paletteAliases";
 import { LedgerJobWatcher } from "./components/LedgerJobWatcher";
 import { QuickCreateHost } from "./components/QuickCreate";
@@ -61,8 +61,13 @@ import {
 import { MASTERS } from "../shared/masters";
 import type { OpenRequest } from "./lib/openRequest";
 
-// Command palette (Ctrl+K): Transactions and Master screens so far, each with a short code (see lib/paletteAliases.ts).
-const PALETTE_ITEMS = READY_SCREEN_OPTIONS.filter((s) => s.section === "Transactions" || s.section === "Master").map((s) => ({ ...s, alias: PALETTE_ALIASES[s.id] }));
+// Command palette (Ctrl+K): transactions, masters, and report screens. Report aliases all start with `r` so typing `r` is a fast report index.
+const REPORT_SECTIONS = new Set([
+  "Reports", "Inventory Reports", "FS — Financial Statements", "NFRS Reporting / SMEs",
+]);
+const PALETTE_ITEMS = READY_SCREEN_OPTIONS
+  .filter((s) => s.section === "Transactions" || s.section === "Master" || REPORT_SECTIONS.has(s.section))
+  .map((s) => ({ ...s, alias: PALETTE_ALIASES[s.id] }));
 
 const SHORTCUT_ACTIONS = getShortcutActions(READY_SCREEN_OPTIONS);
 const SHORTCUT_ACTION_BY_ID = new Map<string, ShortcutActionDefinition>(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
@@ -81,6 +86,7 @@ export default function App() {
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
   const [openReq, setOpenReq] = useState<(OpenRequest & { screen: string }) | null>(null);
   const [masterOpenReq, setMasterOpenReq] = useState<{ screen: string; recordId: number; n: number } | null>(null);
+  const [reportIntent, setReportIntent] = useState<{ screenId: string; preset: ReportPreset; n: number } | null>(null);
   const [fromChallan, setFromChallan] = useState<{ id: number; n: number } | null>(null);
   const [salesFromChallan, setSalesFromChallan] = useState<{ id: number; n: number } | null>(null);
   const [returnFromInvoice, setReturnFromInvoice] = useState<{ id: number; n: number } | null>(null);
@@ -222,13 +228,23 @@ export default function App() {
     if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
     setReturnFromInvoice(null);
     setMasterOpenReq(null);
+    setReportIntent(null);
     setScreen(id);
   };
 
   const selectPaletteItem = async (item: PaletteItem) => {
+    if (item.reportPreset && item.screenId) {
+      if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
+      setOpenReq(null);
+      setMasterOpenReq(null);
+      setReportIntent({ screenId: item.screenId, preset: item.reportPreset, n: Date.now() });
+      setScreen(item.screenId);
+      return;
+    }
     if (item.recordId != null && item.screenId) {
       if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
       setOpenReq(null);
+      setReportIntent(null);
       setMasterOpenReq({ screen: item.screenId, recordId: item.recordId, n: Date.now() });
       setScreen(item.screenId);
       return;
@@ -376,6 +392,12 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
+            initialRange={reportIntent?.screenId === "rpt-day-book" && reportIntent.preset.kind === "day-book-today" ? (() => {
+              const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              const start = currentFy?.startDate ?? today, end = currentFy?.endDate ?? today;
+              const date = today < start ? start : today > end ? end : today;
+              return { from: date, to: date };
+            })() : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-cash" ? (
@@ -403,10 +425,11 @@ export default function App() {
           />
         ) : screen === "fs-ledgers" ? (
           <LedgerReportScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={co.fiscalYears.find((y) => y.id === fyId)?.startDate ?? ""} fyEnd={co.fiscalYears.find((y) => y.id === fyId)?.endDate ?? ""}
-            calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+            calendar={calendar} initialLedgerId={reportIntent?.screenId === "fs-ledgers" && reportIntent.preset.kind === "ledger" ? reportIntent.preset.ledgerId : undefined}
+            setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "fs-statement-templates" ? (
           <StatementTemplatesScreen

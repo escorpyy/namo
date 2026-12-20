@@ -17,9 +17,10 @@ const td = "px-3 py-1.5 align-middle";
 
 export default function DayBookScreen(p: {
   companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  initialRange?: { from: string; to: string };
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, docId: number) => void;
 }) {
-  const initial = useMemo(() => pickInitialMonth(monthsOf(p.fyStart, p.fyEnd, p.calendar), todayLocal()), [p.fyStart, p.fyEnd, p.calendar]);
+  const initial = useMemo(() => p.initialRange ?? pickInitialMonth(monthsOf(p.fyStart, p.fyEnd, p.calendar), todayLocal()), [p.fyStart, p.fyEnd, p.calendar, p.initialRange]);
   const [from, setFrom] = useState(initial?.from ?? p.fyStart);
   const [to, setTo] = useState(initial?.to ?? p.fyEnd);
   const [type, setType] = useState<VoucherType | "ALL">("ALL");

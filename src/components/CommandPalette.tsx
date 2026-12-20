@@ -3,7 +3,8 @@ import { masterApi } from "../api";
 import { recordTitle, type Row } from "../lib/form";
 import { MASTERS, type MasterDef } from "../../shared/masters";
 
-export type PaletteItem = { id: string; label: string; section: string; alias?: string; screenId?: string; recordId?: number };
+export type ReportPreset = { kind: "day-book-today" } | { kind: "ledger"; ledgerId: number };
+export type PaletteItem = { id: string; label: string; section: string; alias?: string; screenId?: string; recordId?: number; reportPreset?: ReportPreset };
 
 const RECENT_KEY = "palette-recent";
 const MAX_RECENT = 5;
@@ -43,7 +44,7 @@ export function score(label: string, query: string, alias?: string): number | nu
 export const extensionQuery = (query: string, items: PaletteItem[]) => {
   const match = /^([a-z0-9]+)-(.+)$/.exec(query.trim().toLowerCase());
   if (!match) return null;
-  const item = items.find((candidate) => candidate.section === "Master" && candidate.alias === match[1]);
+  const item = items.find((candidate) => candidate.alias === match[1]);
   const text = match[2].trim();
   return item && text ? { item, text } : null;
 };
@@ -84,7 +85,39 @@ export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
 
   useEffect(() => {
     if (!extension) { setRecordItems([]); setRecordLoading(false); return; }
-    const def = MASTERS[extension.item.id];
+    if (extension.item.alias === "rdb") {
+      setRecordItems(extension.text === "today" ? [{ id: "rdb-today", label: "Day Book — Today", section: "Report", screenId: "rpt-day-book", reportPreset: { kind: "day-book-today" } }] : []);
+      setRecordLoading(false);
+      return;
+    }
+    if (extension.item.alias !== "rgl") {
+      const def = MASTERS[extension.item.id];
+      if (!def) { setRecordItems([]); setRecordLoading(false); return; }
+      let live = true;
+      setRecordItems([]);
+      setRecordLoading(true);
+      const timer = window.setTimeout(() => {
+        const cacheKey = `${companyId}:${def.key}`;
+        let request = recordCache.current.get(cacheKey);
+        if (!request) {
+          request = masterApi(def.key).list(companyId);
+          recordCache.current.set(cacheKey, request);
+          request.catch(() => recordCache.current.delete(cacheKey));
+        }
+        request.then((rows) => {
+          if (!live) return;
+          setRecordItems(rows
+            .filter((row) => matchesMasterRecord(row, extension.text))
+            .sort((a, b) => recordScore(def, a, extension.text) - recordScore(def, b, extension.text) || recordTitle(def, a).localeCompare(recordTitle(def, b)))
+            .map((row) => ({
+              id: `${def.key}:${row.id}`, label: `${recordTitle(def, row)} — ${extension.item.label}`, section: "Record", screenId: def.key, recordId: row.id,
+            })));
+          setRecordLoading(false);
+        }).catch(() => { if (live) { setRecordItems([]); setRecordLoading(false); } });
+      }, 120);
+      return () => { live = false; window.clearTimeout(timer); };
+    }
+    const def = MASTERS["general-ledger"];
     if (!def) { setRecordItems([]); return; }
     let live = true;
     setRecordItems([]);
@@ -102,9 +135,9 @@ export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
         setRecordItems(rows
           .filter((row) => matchesMasterRecord(row, extension.text))
           .sort((a, b) => recordScore(def, a, extension.text) - recordScore(def, b, extension.text) || recordTitle(def, a).localeCompare(recordTitle(def, b)))
-          .map((row) => ({
-            id: `${def.key}:${row.id}`, label: `${recordTitle(def, row)} — ${extension.item.label}`, section: "Record", screenId: def.key, recordId: row.id,
-          })));
+            .map((row) => ({
+              id: `rgl:${row.id}`, label: `${recordTitle(def, row)} — Ledger Report`, section: "Report", screenId: "fs-ledgers", reportPreset: { kind: "ledger", ledgerId: row.id },
+            })));
         setRecordLoading(false);
       }).catch(() => { if (live) { setRecordItems([]); setRecordLoading(false); } });
     }, 120);
@@ -149,7 +182,7 @@ export function CommandPalette({ items, companyId, onSelect, onClose }: Props) {
         </div>
         <input
           autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="Type a screen name…  e.g. purchase bill"
+          placeholder="Type a screen name or shortcut…  e.g. r"
           aria-controls="command-palette-results" aria-activedescendant={results[index] ? `palette-option-${results[index].item.id}` : undefined}
           aria-busy={recordLoading}
           className="w-full px-3 py-2 text-[13px] border-b border-rule outline-none bg-white"
