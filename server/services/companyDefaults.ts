@@ -1,10 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { GL_SETUP_ROLES, type GlRoleKey } from "../../shared/glSetup";
+import { normalizeName } from "../../shared/masters";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
 import { inActorTx, type Actor, type Tx } from "./purchase/common";
 
 // Defaults every company needs, kept apart from demo data. Everything here is idempotent: re-running it only adds what is missing.
+// The catalogues below are written in readable Title Case; every NAME is stored UPPERCASE like any master name (normalizeName), at the point it is written.
 
 // FULL is the whole demo catalogue (pnpm db:seed). MANDATORY is what a new company gets: only the ledgers GL Setup points at, with the
 // groups and sub groups those ledgers sit in; everything else is left empty for the user to create.
@@ -246,7 +248,7 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
   const createGroups = async () => {
   for (const [code, description, type] of GROUP_CATALOGUE) {
     if (scope === "MANDATORY" && !usedGroups.has(code)) continue;
-    await ensureGroup(codeIn(scope, code), description, type);
+    await ensureGroup(codeIn(scope, code), normalizeName(description), type);
   }
   };
 
@@ -295,7 +297,7 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
   const createSubGroups = async () => {
     for (const [groupCode, subCode, description] of SUBGROUP_CATALOGUE) {
       if (scope === "MANDATORY" && !usedGroups.has(`${groupCode}/${subCode}`)) continue;
-      await ensureSub(codeIn(scope, groupCode), codeIn(scope, `${groupCode}/${subCode}`), description);
+      await ensureSub(codeIn(scope, groupCode), codeIn(scope, `${groupCode}/${subCode}`), normalizeName(description));
     }
   };
 
@@ -313,7 +315,7 @@ export async function seedChartOfAccounts(tx: Tx, companyId: number, scope: Char
     if (existing) return existing; // Never move or rewrite a user's explicit ledger mapping.
     const subgroup = await ensureSub(groupCode, subCode);
     return (await tx.insert(S.generalLedger).values({
-      companyId: companyId, code, name, accountGroupId: subgroup.accountGroupId, accountSubGroupId: subgroup.id, normalBalance, ...flags,
+      companyId: companyId, code, name: normalizeName(name), accountGroupId: subgroup.accountGroupId, accountSubGroupId: subgroup.id, normalBalance, ...flags,
     }).returning())[0];
   };
 
@@ -368,16 +370,16 @@ export async function seedDefaultTerms(tx: Tx, companyId: number) {
     return id;
   };
   const header = { companyId, category: "GENERAL" as const, isProductwise: false, defaultCalcType: "PERCENT" as const };
-  const discount = { ...header, name: "Discount", nature: "DEDUCTIVE" as const, sequence: 10, defaultValue: "0", calcBase: "ITEM_VALUE" as const };
+  const discount = { ...header, name: normalizeName("Discount"), nature: "DEDUCTIVE" as const, sequence: 10, defaultValue: "0", calcBase: "ITEM_VALUE" as const };
   const vat = { ...header, nature: "ADDITIVE" as const, defaultValue: "13", calcBase: "RUNNING_TOTAL" as const };
   await tx.insert(S.purchaseTerm).values([
     { ...discount, code: "PT001", generalLedgerId: ledger("PURCHASE_ACCOUNT") },
-    { ...vat, code: "PT002", name: "Input VAT", sequence: 90, vatTreatment: "INPUT_VAT", generalLedgerId: ledger("INPUT_VAT") },
-    { ...vat, code: "PT003", name: "Import Input VAT", sequence: 95, vatTreatment: "IMPORT_INPUT_VAT", generalLedgerId: ledger("IMPORT_INPUT_VAT") },
+    { ...vat, code: "PT002", name: normalizeName("Input VAT"), sequence: 90, vatTreatment: "INPUT_VAT", generalLedgerId: ledger("INPUT_VAT") },
+    { ...vat, code: "PT003", name: normalizeName("Import Input VAT"), sequence: 95, vatTreatment: "IMPORT_INPUT_VAT", generalLedgerId: ledger("IMPORT_INPUT_VAT") },
   ]).onConflictDoNothing();
   await tx.insert(S.salesTerm).values([
     { ...discount, code: "ST001", generalLedgerId: ledger("SALES_ACCOUNT") },
-    { ...vat, code: "ST002", name: "Output VAT", sequence: 90, vatTreatment: "OUTPUT_VAT", generalLedgerId: ledger("OUTPUT_VAT") },
+    { ...vat, code: "ST002", name: normalizeName("Output VAT"), sequence: 90, vatTreatment: "OUTPUT_VAT", generalLedgerId: ledger("OUTPUT_VAT") },
   ]).onConflictDoNothing();
 }
 
@@ -409,7 +411,7 @@ export async function createCompany(input: NewCompanyInput, actor: Actor) {
       : `Company code ${input.code} is already in use.`, "code");
 
     const [company] = await tx.insert(S.company).values({ code: input.code, name: input.name, businessType: input.businessType }).returning();
-    await tx.insert(S.branch).values({ companyId: company.id, code: "HO", name: "Head Office", isHeadOffice: true });
+    await tx.insert(S.branch).values({ companyId: company.id, code: "HO", name: normalizeName("Head Office"), isHeadOffice: true });
     await tx.insert(S.fiscalYear).values({
       companyId: company.id, code: input.fiscalYearCode, startDate: new Date(input.startDate), endDate: new Date(input.endDate), isCurrent: true,
     });

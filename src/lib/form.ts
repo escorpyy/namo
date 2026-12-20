@@ -1,4 +1,4 @@
-import { matchWhere, type FieldDef, type LineCol, type MasterDef } from "../../shared/masters";
+import { matchWhere, normalizeText, type FieldDef, type LineCol, type MasterDef } from "../../shared/masters";
 import type { Mode } from "../types";
 import { isValidAd } from "./nepaliDate";
 
@@ -120,8 +120,7 @@ export const toPayload = (def: MasterDef, form: FormState, mode: Mode): Record<s
           return [f.name, cleanLines(parseLines(v)).map((l) => Object.fromEntries(f.lines!.columns.map((c) => [c.name, String(l[c.name] ?? "").trim() === "" ? null : Number(l[c.name])])))];
         let s = String(v).trim();
         if (f.type === "number" || f.type === "lookup") return [f.name, s === "" ? null : Number(s)];
-        if (f.upper) s = s.toUpperCase();
-        if (f.lower) s = s.toLowerCase();
+        s = normalizeText(f, s); // the same rule the API applies (names: spaces collapsed, UPPERCASE)
         return [f.name, s === "" && !isRequired(f, form) ? null : s];
       }),
   );
@@ -140,7 +139,7 @@ export const recordTitle = (def: MasterDef, row: Row) => {
 export const recordLabel = (def: MasterDef, row: Row) => String(row[def.labelFields[0]] ?? "");
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const norm = (f: FieldDef, v: unknown) => (f.type === "text" ? String(v ?? "").trim().toLowerCase() : String(v ?? ""));
+const norm = (f: FieldDef, v: unknown) => (f.type === "text" ? normalizeText(f, String(v ?? "").trim()).toLowerCase() : String(v ?? ""));
 
 function validateNumber(f: { label: string; decimals?: number; min?: number; maxValue?: number; positive?: boolean }, s: string): string | undefined {
   const n = Number(s);
@@ -196,7 +195,7 @@ export function validate(def: MasterDef, form: FormState, items: Row[], editingI
     const dup = items.some((it) => it.id !== editingId && set.every((n, i) => norm(fieldOf(def, n), it[n]) === vals[i]));
     if (dup) {
       const f = fieldOf(def, last);
-      const shown = f.upper ? String(form[last]).trim().toUpperCase() : String(form[last]).trim();
+      const shown = normalizeText(f, String(form[last]).trim());
       e[last] = `${f.label} '${shown}' already exists in this ${def.uniqueScope === "system" ? "system" : def.parent ? def.parent.label : "company"}.`;
     }
   }

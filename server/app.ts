@@ -119,7 +119,12 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   const pg = pgError(err);
   if (pg) {
     // Postgres unique violation (race condition me DB index pakad leta hai)
-    if (pg.code === "23505") return res.status(409).json({ message: "Duplicate value: code or description already exists." });
+    if (pg.code === "23505") {
+      // A name index (e.g. GeneralLedger_companyId_name_key) is named in the message; any other unique index keeps the general one.
+      const index = (pg as { constraint_name?: string }).constraint_name ?? "";
+      if (/_(name|description)_key$/.test(index)) return res.status(409).json({ message: "That name already exists in this company.", field: "name" });
+      return res.status(409).json({ message: "Duplicate value: code or description already exists." });
+    }
     // Foreign key: deleting something that is used elsewhere, or saving a row whose linked record is missing
     if (pg.code === "23503")
       return res.status(409).json({

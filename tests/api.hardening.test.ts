@@ -40,7 +40,7 @@ describe.skipIf(!DB_READY)("API hardening", () => {
     const r = await call("PUT", `/api/masters/branches/${b.id}?companyId=${coB}`, { ...branch("HACKED"), code: b.code });
     expect(r.status).toBe(404);
     const list = (await call("GET", `/api/masters/branches?companyId=${coA}`)).body;
-    expect(list.find((x: any) => x.id === b.id).name).toBe("Original");
+    expect(list.find((x: any) => x.id === b.id).name).toBe("ORIGINAL");
   });
 
   it("PUT with the right company works, and so does PUT with no companyId (older callers)", async () => {

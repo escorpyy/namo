@@ -27,6 +27,7 @@ export interface FieldDef {
   required?: boolean;
   max?: number; // text: max length
   upper?: boolean; // auto-UPPERCASE
+  masterName?: boolean; // a record's NAME: stored trimmed, inner spaces collapsed to one, UPPERCASE (normalizeName). Implies upper.
   min?: number;
   maxValue?: number;
   decimals?: number; // number: 0 = whole number, 2 = numeric(.., 2)
@@ -49,6 +50,13 @@ export interface FieldDef {
   lockOnEdit?: boolean; // NEW me edit hota hai, baad me nahi (jaise Product Type)
   lines?: { columns: LineCol[]; unique?: string[]; min?: number; hint?: string }; // repeating rows (Alternate Units, Bundle Components)
 }
+
+// The one rule for a master's name, used by the API, the screens and the seeds: trimmed, runs of spaces collapsed, UPPERCASE.
+// "  cash   in hand " and "CASH IN HAND" are the same name, so a company's ledger names can be compared and kept unique.
+// Not for free text (narration, address, e-mail, company / user names): those keep what was typed.
+export const normalizeName = (v: string) => v.trim().replace(/\s+/g, " ").toUpperCase();
+export const normalizeText = (f: Pick<FieldDef, "upper" | "lower" | "masterName">, v: string) =>
+  f.masterName ? normalizeName(v) : f.upper ? v.toUpperCase() : f.lower ? v.toLowerCase() : v;
 
 export interface ColumnDef {
   name: string;
@@ -144,6 +152,8 @@ const glf = (name: string, label: string): FieldDef => ({ name, label, type: "lo
 
 const code = (): FieldDef => ({ name: "code", label: "Code", type: "text", required: true, max: 10, upper: true });
 const text = (name: string, label: string, max: number, required = true): FieldDef => ({ name, label, type: "text", required, max });
+// A master's name: always UPPERCASE (see normalizeName). Use `text` for free text that must keep its case.
+const nameText = (name: string, label: string, max: number, required = true): FieldDef => ({ ...text(name, label, max, required), upper: true, masterName: true });
 const lookup = (name: string, label: string, key: string, required = true): FieldDef => ({ name, label, type: "lookup", lookup: key, required });
 const active = (): FieldDef => ({ name: "isActive", label: "Active", type: "checkbox", default: true });
 const CODE_COL: ColumnDef = { name: "code", label: "Code", width: "56px", kind: "mono" };
@@ -193,7 +203,7 @@ function termMaster(kind: "purchase" | "sales"): MasterDef {
   const key = purchase ? "purchase-terms" : "sales-terms";
   const fields: FieldDef[] = [
     { name: "code", label: "Code", type: "text", required: true, max: 20, upper: true },
-    text("name", "Name", 100),
+    nameText("name", "Name", 100),
     { name: "category", label: "Category", type: "select", required: true, options: TERM_CATEGORY, default: "GENERAL" },
     { name: "vatTreatment", label: "VAT treatment", type: "select", required: true, options: purchase ? PURCHASE_VAT_TREATMENT : SALES_VAT_TREATMENT, default: "NONE", section: "Tax classification" },
     // Round Off only: how the document total is made a whole rupee. Nearest = half a rupee goes up; Up / Down always go that way.
@@ -252,7 +262,7 @@ function termMaster(kind: "purchase" | "sales"): MasterDef {
 const list: MasterDef[] = [
   {
     key: "account-groups", title: "Account Group", singular: "Account Group", labelFields: ["code", "description"],
-    fields: [code(), text("description", "Description", 50), { name: "type", label: "Type", type: "select", required: true, options: ACCOUNT_TYPES, placeholder: "Type or pick (A / L / E / R / X)" }, active()],
+    fields: [code(), nameText("description", "Description", 50), { name: "type", label: "Type", type: "select", required: true, options: ACCOUNT_TYPES, placeholder: "Type or pick (A / L / E / R / X)" }, active()],
     columns: [CODE_COL, { name: "description", label: "Description", width: "1fr", kind: "text" }, { name: "type", label: "Type", width: "80px", kind: "badge" }, ON_COL],
     unique: [["code"], ["description"]],
     counts: [{ key: "subGroupCount", label: "Sub Group(s)" }],
@@ -260,7 +270,7 @@ const list: MasterDef[] = [
   },
   {
     key: "account-sub-groups", title: "Account Sub Group", singular: "Account Sub Group", labelFields: ["code", "description"],
-    fields: [lookup("accountGroupId", "Account Group", "account-groups"), code(), text("description", "Description", 50), active()],
+    fields: [lookup("accountGroupId", "Account Group", "account-groups"), code(), nameText("description", "Description", 50), active()],
     columns: [CODE_COL, { name: "description", label: "Description", width: "1fr", kind: "text" }, { name: "accountGroupId", label: "Group", width: "64px", kind: "lookup" }, ON_COL],
     unique: [["accountGroupId", "code"], ["accountGroupId", "description"]],
     parent: { field: "accountGroupId", label: "Account Group" },
@@ -271,7 +281,7 @@ const list: MasterDef[] = [
     loads: ["account-groups", "areas"],
     fields: [
       { name: "code", label: "Code", type: "text", required: true, max: 20, upper: true },
-      text("name", "Name", 100),
+      nameText("name", "Name", 100),
       lookup("accountGroupId", "Account Group", "account-groups"),
       { ...lookup("accountSubGroupId", "Sub Group", "account-sub-groups", false), lookupWhere: { field: "accountGroupId" } },
       { name: "normalBalance", label: "Normal Balance", type: "select", required: true, options: NORMAL_BALANCE, placeholder: "Auto from group type" },
@@ -286,7 +296,7 @@ const list: MasterDef[] = [
       active(),
     ],
     columns: [{ name: "code", label: "Code", width: "84px", kind: "mono" }, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "normalBalance", label: "Bal", width: "56px", kind: "text" }, ON_COL],
-    unique: [["code"]],
+    unique: [["code"], ["name"]],
     counts: [
       { key: "childCount", label: "Child Ledger(s)" },
       { key: "subLedgerCount", label: "Sub Ledger(s)" },
@@ -307,7 +317,7 @@ const list: MasterDef[] = [
     loads: ["account-groups", "areas"],
     fields: [
       { name: "code", label: "Code", type: "text", required: true, max: 20, upper: true, section: "Ledger" },
-      text("name", "Name", 100),
+      nameText("name", "Name", 100),
       lookup("accountGroupId", "Account Group", "account-groups"),
       { ...lookup("accountSubGroupId", "Sub Group", "account-sub-groups", false), lookupWhere: { field: "accountGroupId" } },
       { name: "glType", label: "Party Type", type: "select", required: true, options: PARTY_TYPES, default: "CUSTOMER" },
@@ -329,7 +339,7 @@ const list: MasterDef[] = [
       { name: "paymentTermDays", label: "Payment Term Days", type: "number", decimals: 0, min: 0, showIf: { field: "glType", in: ["VENDOR", "BOTH"] } },
     ],
     columns: [{ name: "code", label: "Code", width: "70px", kind: "mono" }, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "glType", label: "Type", width: "78px", kind: "badge" }, ON_COL],
-    unique: [["code"], ["panNo"]],
+    unique: [["code"], ["name"], ["panNo"]], // a Party is a ledger: its name is unique among ALL the company's ledgers (the API checks that, see party.ts)
     counts: [
       { key: "childCount", label: "Child Ledger(s)" },
       { key: "subLedgerCount", label: "Sub Ledger(s)" },
@@ -375,7 +385,7 @@ const list: MasterDef[] = [
     key: "branches", title: "Branch", singular: "Branch", labelFields: ["code", "name"], cols: 2, refreshContext: true,
     fields: [
       { ...code(), max: 15 },
-      text("name", "Name", 100),
+      nameText("name", "Name", 100),
       { ...text("address", "Address", 300, false), span: 2 },
       text("phone", "Phone", 20, false),
       { ...text("email", "Email", 255, false), format: "email" },
@@ -434,7 +444,7 @@ const list: MasterDef[] = [
     fields: [
       { ...lookup("generalLedgerId", "General Ledger", "general-ledger"), lookupWhere: { field: "requiresSubLedger", value: true }, placeholder: "Sirf 'Requires Sub Ledger' wale ledgers" },
       { name: "code", label: "Code", type: "text", required: true, max: 20, upper: true },
-      text("name", "Name", 100),
+      nameText("name", "Name", 100),
       lookup("partyId", "Party", "party", false),
       active(),
     ],
@@ -449,8 +459,8 @@ const list: MasterDef[] = [
     fields: [
       { name: "type", label: "Type", type: "select", required: true, options: PRODUCT_TYPES, default: "STOCK", lockOnEdit: true },
       code(),
-      { ...text("description", "Description", 256), span: 2 },
-      text("shortName", "Short Name", 30, false),
+      { ...nameText("description", "Description", 256), span: 2 },
+      nameText("shortName", "Short Name", 30, false),
       text("barcode", "Barcode", 64, false),
       text("hsnSacCode", "HSN / SAC Code", 20, false),
       lookup("productSubGroupId", "Sub Group", "product-sub-groups"),
@@ -531,34 +541,34 @@ const list: MasterDef[] = [
   },
   {
     key: "areas", title: "Area", singular: "Area", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 50), { ...text("shortName", "Short Name", 10), upper: true }, active()],
+    fields: [code(), nameText("name", "Name", 50), { ...text("shortName", "Short Name", 10), upper: true }, active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "shortName", label: "Short", width: "64px", kind: "text" }, ON_COL],
     unique: [["code"], ["name"], ["shortName"]],
     counts: [{ key: "subAreaCount", label: "Sub Area(s)" }],
   },
   {
     key: "sub-areas", title: "Sub Area", singular: "Sub Area", labelFields: ["code", "name"],
-    fields: [lookup("areaId", "Area", "areas"), code(), text("name", "Name", 50), { ...text("shortName", "Short Name", 10), upper: true }, active()],
+    fields: [lookup("areaId", "Area", "areas"), code(), nameText("name", "Name", 50), { ...text("shortName", "Short Name", 10), upper: true }, active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "areaId", label: "Area", width: "64px", kind: "lookup" }, ON_COL],
     unique: [["areaId", "code"], ["areaId", "name"], ["areaId", "shortName"]],
     parent: { field: "areaId", label: "Area" },
   },
   {
     key: "agents", title: "Agent", singular: "Agent", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 100), text("phone", "Phone", 25, false), active()],
+    fields: [code(), nameText("name", "Name", 100), text("phone", "Phone", 25, false), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "phone", label: "Phone", width: "92px", kind: "text" }, ON_COL],
     unique: [["code"]],
   },
   {
     key: "product-groups", title: "Product Group", singular: "Product Group", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 50), active()],
+    fields: [code(), nameText("name", "Name", 50), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, ON_COL],
     unique: [["code"], ["name"]],
     counts: [{ key: "subGroupCount", label: "Sub Group(s)" }],
   },
   {
     key: "product-sub-groups", title: "Product Sub Group", singular: "Product Sub Group", labelFields: ["code", "name"],
-    fields: [lookup("productGroupId", "Product Group", "product-groups"), code(), text("name", "Name", 50), active()],
+    fields: [lookup("productGroupId", "Product Group", "product-groups"), code(), nameText("name", "Name", 50), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "productGroupId", label: "Group", width: "64px", kind: "lookup" }, ON_COL],
     unique: [["productGroupId", "code"], ["productGroupId", "name"]],
     parent: { field: "productGroupId", label: "Product Group" },
@@ -566,13 +576,13 @@ const list: MasterDef[] = [
   },
   {
     key: "product-units", title: "Unit", singular: "Unit", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Unit Name", 50), text("description", "Description", 200, false), { name: "decimalPlaces", label: "Decimal Places", type: "number", required: true, decimals: 0, min: 0, maxValue: 6, default: "0", placeholder: "0 for PCS, 2-3 for KG/LTR" }, active()],
+    fields: [code(), nameText("name", "Unit Name", 50), text("description", "Description", 200, false), { name: "decimalPlaces", label: "Decimal Places", type: "number", required: true, decimals: 0, min: 0, maxValue: 6, default: "0", placeholder: "0 for PCS, 2-3 for KG/LTR" }, active()],
     columns: [CODE_COL, { name: "name", label: "Unit Name", width: "1fr", kind: "text" }, { name: "description", label: "Description", width: "2fr", kind: "text" }, { name: "decimalPlaces", label: "Dec", width: "40px", kind: "number" }, ON_COL],
     unique: [["code"], ["name"]],
   },
   {
     key: "stock-categories", title: "Stock Category", singular: "Stock Category", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 50), active()],
+    fields: [code(), nameText("name", "Name", 50), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, ON_COL],
     unique: [["code"], ["name"]],
   },
@@ -586,7 +596,7 @@ const list: MasterDef[] = [
   },
   {
     key: "locations", title: "Location", singular: "Location", labelFields: ["code", "name"],
-    fields: [code(), text("name", "Name", 50), lookup("parentId", "Parent Location", "locations", false), active()],
+    fields: [code(), nameText("name", "Name", 50), lookup("parentId", "Parent Location", "locations", false), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, { name: "parentId", label: "Parent", width: "64px", kind: "lookup" }, ON_COL],
     unique: [["code"]],
     counts: [{ key: "childCount", label: "Child Location(s)" }],

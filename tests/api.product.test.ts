@@ -54,8 +54,8 @@ describe.skipIf(!DB_READY)("Product master (API)", () => {
     otherCompanyId = ctx.companies.find((c: any) => c.id !== companyId).id;
 
     const sgs = await rows("product-sub-groups");
-    id.sgRice = sgs.find((s) => s.name === "Rice & Grains").id;
-    id.sgMob = sgs.find((s) => s.name === "Mobiles").id;
+    id.sgRice = sgs.find((s) => s.name === "RICE & GRAINS").id;
+    id.sgMob = sgs.find((s) => s.name === "MOBILES").id;
     for (const [k, c] of [["kg", "KG"], ["pcs", "PCS"], ["box", "BOX"], ["ltr", "LTR"]] as const) id[k] = await idByCode("product-units", c);
     id.trd = await idByCode("stock-categories", "TRD");
     id.gd1 = await idByCode("locations", "GD1");
@@ -178,7 +178,7 @@ describe.skipIf(!DB_READY)("Product master (API)", () => {
       const pid = (await byCode(`S${tag}`)).id;
       const r1 = await put(pid, stock({ code: `S${tag}`, description: "Renamed stock", tracksBatch: false, tracksExpiry: true, alternateUnits: [{ unitId: id.box, conversionFactor: 24 }, { unitId: id.pcs, conversionFactor: 0.5 }] }));
       expect(r1.status).toBe(200);
-      expect(r1.body.description).toBe("Renamed stock");
+      expect(r1.body.description).toBe("RENAMED STOCK");
       expect(r1.body.tracksBatch).toBe(false);
       expect(r1.body.tracksExpiry).toBe(true);
       expect(r1.body.alternateUnits.map((a: any) => [a.unitId, Number(a.conversionFactor)])).toEqual([[id.box, 24], [id.pcs, 0.5]]);

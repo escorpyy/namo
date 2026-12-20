@@ -7,7 +7,7 @@ import { actorOf } from "./_input";
 import { inActorTx } from "../services/purchase/common";
 import { lockCompanyMasters } from "../services/masterWriteLock";
 import { activeJobFor, startJob } from "../services/ledgerReassign";
-import type { MasterDef } from "../../shared/masters";
+import { normalizeText, type MasterDef } from "../../shared/masters";
 
 type CountSrc = { table: any; column: string };
 type RefSrc = { table: any; column: string; via: string };
@@ -50,8 +50,11 @@ export function buildSchema(def: MasterDef, opts?: { lenient?: boolean }) {
       let b: z.ZodTypeAny = z.string({ required_error: msgReq, invalid_type_error: msgReq }).trim().max(f.max ?? 255, `${f.label} can be at most ${f.max} characters.`);
       if (req) b = (b as z.ZodString).min(1, msgReq);
       if (f.format === "email") b = b.refine((v: string) => v === "" || EMAIL.test(v), "Enter a valid email address.");
-      const norm = (v: string) => (f.upper ? v.toUpperCase() : f.lower ? v.toLowerCase() : v);
-      s = req ? b.transform(norm) : z.union([b, z.null()]).optional().transform((v) => (v == null || v === "" ? null : norm(v as string)));
+      // Names (masterName) are trimmed, space-collapsed and UPPERCASE; the length is checked again afterwards because some letters grow when uppercased ("ß" -> "SS").
+      const norm = (v: string) => normalizeText(f, v);
+      const fits = (v: unknown) => v == null || String(v).length <= (f.max ?? 255);
+      const tooLong = `${f.label} can be at most ${f.max} characters.`;
+      s = req ? b.transform(norm).refine(fits, tooLong) : z.union([b, z.null()]).optional().transform((v) => (v == null || v === "" ? null : norm(v as string))).refine(fits, tooLong);
     } else if (f.type === "number") {
       let n = z.number({ required_error: msgReq, invalid_type_error: `${f.label} must be a number.` });
       if (f.decimals === 0) n = n.int(`${f.label} must be a whole number.`);
@@ -157,7 +160,7 @@ export function masterRouter(def: MasterDef, cfg: ServerCfg) {
       for (const name of set) {
         const v = data[name];
         if (v == null) { skip = true; break; }
-        conds.push(fieldOf(def, name).type === "text" ? sql`lower(${t[name]}) = ${String(v).toLowerCase()}` : eq(t[name], v));
+        conds.push(fieldOf(def, name).type === "text" ? sql`lower(${t[name]}) = lower(${String(v)})` : eq(t[name], v)); // lower() on both sides in Postgres: the same comparison the unique indexes make
       }
       if (skip) continue;
       if (!cfg.parent && !global && companyId != null) conds.push(eq(t.companyId, companyId));

@@ -61,6 +61,10 @@ export function partyRouter(def: MasterDef) {
     const [dupGl] = await db.select({ id: GL.id }).from(GL)
       .where(and(eq(GL.companyId, companyId), sql`lower(${GL.code}) = ${String(d.code).toLowerCase()}`, glId != null ? ne(GL.id, glId) : undefined)).limit(1);
     if (dupGl) throw new HttpError(409, `Code '${d.code}' already exists in this company.`, "code");
+    // A Party is a ledger, so its name is unique among ALL the company's ledgers, parties and plain ledgers alike (the database has the same rule).
+    const [dupName] = await db.select({ id: GL.id }).from(GL)
+      .where(and(eq(GL.companyId, companyId), sql`lower(${GL.name}) = lower(${String(d.name)})`, glId != null ? ne(GL.id, glId) : undefined)).limit(1);
+    if (dupName) throw new HttpError(409, `Name '${d.name}' already exists in this company.`, "name");
     if (d.panNo != null) {
       const [dupPan] = await db.select({ id: P.id }).from(P)
         .where(and(eq(P.companyId, companyId), sql`lower(${P.panNo}) = ${String(d.panNo).toLowerCase()}`, partyId != null ? ne(P.id, partyId) : undefined)).limit(1);

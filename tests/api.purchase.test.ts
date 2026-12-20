@@ -232,7 +232,7 @@ describe.skipIf(!DB_READY)("Purchase documents (API)", () => {
       expect(r.status, JSON.stringify(r.body)).toBe(201);
       expect(r.body.result).toMatchObject({ orderNumber: "0001", fiscalYear: "2082/83", basicAmount: "2000.00", termAmount: "147.00", totalAmount: "2147.00" });
       const d = r.body.document;
-      expect(d).toMatchObject({ id: r.body.result.id, status: "DRAFT", orderNumber: "0001", orderDate: "2025-10-01", vendorGLId: W.vendor, vendorCode: c("VEND"), branchName: "Branch", remarks: "first", totalAmount: "2147.00" });
+      expect(d).toMatchObject({ id: r.body.result.id, status: "DRAFT", orderNumber: "0001", orderDate: "2025-10-01", vendorGLId: W.vendor, vendorCode: c("VEND"), branchName: "BRANCH", remarks: "first", totalAmount: "2147.00" });
       expect(d.lines).toHaveLength(2);
       expect(d.lines[0]).toMatchObject({ lineNumber: 1, productId: W.rice, productCode: c("rice").slice(0, 10), unitCode: c("PCS").slice(0, 10), qty: "10.000000", rate: "100.000000", basicAmount: "1000.00", received: "0.000000", pendingToReceive: "10.000000", pendingToBill: "10.000000" });
       expect(d.terms.map((t: any) => [t.termCode, t.nature, n2(t.finalAmount)])).toEqual([[c("DISC10"), "DEDUCTIVE", "200.00"], [c("FRT"), "ADDITIVE", "100.00"], [c("VAT13"), "ADDITIVE", "247.00"]]);

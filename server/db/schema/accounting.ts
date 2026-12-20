@@ -115,6 +115,7 @@ export const generalLedger = pgTable(
   },
   (t) => [
     uniqueIndex("GeneralLedger_companyId_code_key").on(t.companyId, t.code),
+    uniqueIndex("GeneralLedger_companyId_name_key").on(t.companyId, t.name), // names are stored UPPERCASE + space-collapsed (trigger), so this is case-insensitive
     index("GeneralLedger_companyId_idx").on(t.companyId),
     index("GeneralLedger_accountGroupId_idx").on(t.accountGroupId),
     index("GeneralLedger_accountSubGroupId_idx").on(t.accountSubGroupId),

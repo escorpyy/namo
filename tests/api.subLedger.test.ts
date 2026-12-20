@@ -42,7 +42,7 @@ describe.skipIf(!DB_READY)("Sub Ledger master (API)", () => {
     const ctx = (await call("GET", "/api/context")).body;
     otherCompanyId = ctx.companies.find((c: any) => c.id !== companyId).id;
 
-    const bank = (await rows("account-sub-groups")).find((s) => s.description === "Bank Accounts");
+    const bank = (await rows("account-sub-groups")).find((s) => s.description === "BANK ACCOUNTS");
     bankSg = bank.id;
     bankGroup = bank.accountGroupId;
     partyId = (await rows("party")).find((p) => p.code === "C001").id;
@@ -147,7 +147,7 @@ describe.skipIf(!DB_READY)("Sub Ledger master (API)", () => {
     const id = (await subs()).find((s) => s.code === `SL${tag}`).id;
     const same = await put(id, base({ name: "Renamed", partyId }));
     expect(same.status).toBe(200);
-    expect(same.body.name).toBe("Renamed");
+    expect(same.body.name).toBe("RENAMED");
     expect(same.body.partyId).toBe(partyId);
     const cleared = await put(id, base({ name: "Renamed", partyId: null }));
     expect(cleared.body.partyId).toBeNull();

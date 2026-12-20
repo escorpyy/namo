@@ -259,7 +259,7 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
       expect((await list({ entryType: "ADJUSTMENT", status: "REVERSED" })).map((r) => r.id)).toEqual([b.id]);
       expect(await list({ status: "CONFIRMED" })).toEqual([]);
       expect((await list({ status: "DRAFT" })).map((r) => r.id)).toEqual([a.id]);
-      expect((await list({ search: a.entryNumber }))[0]).toMatchObject({ id: a.id, entryType: "TRANSFER", locationName: "Store", toLocationName: "Shop", lineCount: 1, totalQty: "30.000000" });
+      expect((await list({ search: a.entryNumber }))[0]).toMatchObject({ id: a.id, entryType: "TRANSFER", locationName: "STORE", toLocationName: "SHOP", lineCount: 1, totalQty: "30.000000" });
     });
   });
 
@@ -366,7 +366,7 @@ describe.skipIf(!DB_READY)("stock entries: transfer, adjustment, issue, consumpt
       const fg = await svc.saveStockEntry(made(w, iss.id, { costs: [{ generalLedgerId: w.glId, amount: 100, remarks: "labour" }, { generalLedgerId: w.glId, amount: 50 }] }, 5), ACTOR, { tx });
       const draft = await svc.getStockEntry(fg.id, w.companyId, { tx });
       expect(draft.costing).toMatchObject({ materials: "50.00", factory: "150.00", total: "200.00", unitCost: "40.000000", problem: null });
-      expect(draft.costs.map((c: any) => [c.amount, c.name])).toEqual([["100.00", "Purchases"], ["50.00", "Purchases"]]);
+      expect(draft.costs.map((c: any) => [c.amount, c.name])).toEqual([["100.00", "PURCHASES"], ["50.00", "PURCHASES"]]);
       expect(draft.lines[0].unitCost).toBeNull(); // the cost is fixed at confirm
       expect(await on(tx, w, w.rice, w.shop)).toBe(0);
       await svc.confirmStockEntry(fg.id, ACTOR, { tx });

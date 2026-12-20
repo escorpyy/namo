@@ -70,8 +70,8 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
     expect(await rows(sql`select s.code from "AccountSubGroup" s join "AccountGroup" g on g.id = s."accountGroupId" where g."companyId" = ${id} and not exists (select 1 from "GeneralLedger" l where l."accountSubGroupId" = s.id)`)).toEqual([]);
     for (const t of ["Party", "Product"]) expect(await count(t, id)).toBe(0);
     for (const [table, kind, expected] of [
-      ["PurchaseTerm", "purchase-terms", ["PT001 Discount DEDUCTIVE NONE GL010", "PT002 Input VAT ADDITIVE INPUT_VAT GL003", "PT003 Import Input VAT ADDITIVE IMPORT_INPUT_VAT GL004"]],
-      ["SalesTerm", "sales-terms", ["ST001 Discount DEDUCTIVE NONE GL007", "ST002 Output VAT ADDITIVE OUTPUT_VAT GL005"]],
+      ["PurchaseTerm", "purchase-terms", ["PT001 DISCOUNT DEDUCTIVE NONE GL010", "PT002 INPUT VAT ADDITIVE INPUT_VAT GL003", "PT003 IMPORT INPUT VAT ADDITIVE IMPORT_INPUT_VAT GL004"]],
+      ["SalesTerm", "sales-terms", ["ST001 DISCOUNT DEDUCTIVE NONE GL007", "ST002 OUTPUT VAT ADDITIVE OUTPUT_VAT GL005"]],
     ] as const) {
       const terms = await rows(sql`select t.code, t.name, t.nature, t."vatTreatment" v, l.code gl, t."isProductwise" p, t."isMandatory" m from ${sql.identifier(table)} t join "GeneralLedger" l on l.id = t."generalLedgerId" where t."companyId" = ${id} order by t.code`);
       expect(terms.map((t) => `${t.code} ${t.name} ${t.nature} ${t.v} ${t.gl}`)).toEqual(expected);

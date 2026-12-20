@@ -106,7 +106,7 @@ describe.skipIf(!DB_READY)("Stock Ledger Report (database): agrees with Stock Va
       expect(fifo.filter((r) => r.docLabel === "Opening stock").map((r) => Number(r.qty))).toEqual([10, 10]);
       const later = await report.stockLedgerReport(tx, { companyId: w.companyId, branchId: w.branchId, from: "2025-08-01", to: "2025-12-31", valued: false });
       const opening = later.rows.filter((r) => r.productId === w.products.FIFO && r.kind === "OPENING");
-      expect(opening.map((r) => `${r.location}:${Number(r.openQty)}`).sort()).toEqual(["Shop:10", "Store:2"]);
+      expect(opening.map((r) => `${r.location}:${Number(r.openQty)}`).sort()).toEqual(["SHOP:10", "STORE:2"]);
       expect(later.rows.filter((r) => r.productId === w.products.FIFO && r.kind === "MOVEMENT").map((r) => r.date)).toEqual(["2025-08-10", "2025-08-15", "2025-09-01", "2025-09-01"]);
     });
   });

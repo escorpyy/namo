@@ -49,7 +49,7 @@ describe.skipIf(!DB_READY)("account hierarchy: company consistency enforced by t
     expect(cause.message).toMatch(msg);
   };
   const gl = (co: number, sg: number, code: string, parent: number | null = null) =>
-    sql`insert into "GeneralLedger"("companyId",code,name,"accountGroupId","accountSubGroupId","normalBalance","parentId","updatedAt") values (${co},${code},'x',(select "accountGroupId" from "AccountSubGroup" where id = ${sg}),${sg},'DEBIT',${parent},now())`;
+    sql`insert into "GeneralLedger"("companyId",code,name,"accountGroupId","accountSubGroupId","normalBalance","parentId","updatedAt") values (${co},${code},${code},(select "accountGroupId" from "AccountSubGroup" where id = ${sg}),${sg},'DEBIT',${parent},now())`;
 
   it("control: a consistent ledger and a same-company parent are accepted", async () => {
     await run(async (tx, f) => {

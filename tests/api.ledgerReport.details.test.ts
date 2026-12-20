@@ -78,12 +78,12 @@ describe.skipIf(!DB_READY)("Ledger report — bill details and multi-select crit
     const r = await report();
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const party = r.body.rows.find((x: any) => x.generalLedgerId === W.vendor);
-    expect(party.terms).toEqual([{ name: "Trade Discount", nature: "DEDUCTIVE", amount: "100.000000" }, { name: "Freight", nature: "ADDITIVE", amount: "50.000000" }]);
+    expect(party.terms).toEqual([{ name: "TRADE DISCOUNT", nature: "DEDUCTIVE", amount: "100.000000" }, { name: "FREIGHT", nature: "ADDITIVE", amount: "50.000000" }]);
     expect(Number(party.docTotals.basic)).toBe(1000);
     expect(Number(party.docTotals.total)).toBe(950);
     const block = netBlockOf(party)!;
     expect(block).toMatchObject({ basic: 100000n, net: 95000n, other: 0n, ledgerLine: 95000n, ties: true });
-    expect(block.terms.map((t) => `${t.sign} ${t.name} ${t.amount}`)).toEqual(["− Trade Discount 10000", "+ Freight 5000"]);
+    expect(block.terms.map((t) => `${t.sign} ${t.name} ${t.amount}`)).toEqual(["− TRADE DISCOUNT 10000", "+ FREIGHT 5000"]);
   });
 
   it("on another ledger of the same bill the net is the whole bill, not that ledger's line", async () => {

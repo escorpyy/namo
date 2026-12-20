@@ -204,7 +204,7 @@ describe.skipIf(!DB_READY)("Copy Master between companies (API)", () => {
       cleanup.push(async () => { await call("DELETE", `/api/masters/general-ledger/${made.body.id}?companyId=${sourceId}`); });
       // a trigger that refuses just this ledger (by name: its code is made by the target) in just this target, after the groups before it have already been written
       await db.execute(sql.raw(`create or replace function zz_copy_fail() returns trigger language plpgsql as $$ begin
-        if new.name = 'Probe ${tag}' and new."companyId" = ${target} then raise exception 'probe refused'; end if; return new; end $$`));
+        if new.name = upper('Probe ${tag}') and new."companyId" = ${target} then raise exception 'probe refused'; end if; return new; end $$`));
       await db.execute(sql.raw(`create trigger zz_copy_fail before insert on "GeneralLedger" for each row execute function zz_copy_fail()`));
       cleanup.push(async () => {
         await db.execute(sql.raw(`drop trigger if exists zz_copy_fail on "GeneralLedger"`));

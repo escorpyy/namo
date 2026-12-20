@@ -189,7 +189,7 @@ describe.skipIf(!DB_READY)("Account peek (API)", () => {
     const one = await peek({ generalLedgerId: W.party, subLedgerId: W.sub });
     expect(paise(whole.balance)).toBe(3_500);
     expect(paise(one.balance)).toBe(2_500);
-    expect(one.subLedger).toMatchObject({ id: W.sub, code: c("SUB1"), name: "Party one" });
+    expect(one.subLedger).toMatchObject({ id: W.sub, code: c("SUB1"), name: "PARTY ONE" });
     expect(one.ledger.requiresSubLedger).toBe(true);
     expect(one.recent).toHaveLength(1);
     expect(whole.recent).toHaveLength(2);

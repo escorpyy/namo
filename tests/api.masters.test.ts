@@ -55,7 +55,7 @@ describe.skipIf(!DB_READY)("Master engine (API)", () => {
       expect(r.status).toBe(200);
       const list = (await call("GET", `${url}?companyId=${companyId}`)).body;
       const row = list.find((x: any) => x.id === id);
-      expect(row.name).toBe(`Cat ${code} v2`);
+      expect(row.name).toBe(`Cat ${code} v2`.toUpperCase());
       expect(row.isActive).toBe(false);
     });
     it("delete, then it is gone", async () => {

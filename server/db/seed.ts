@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "./index";
 import * as S from "./schema";
 import { codeIn, seedCompanyDefaults } from "../services/companyDefaults";
+import { normalizeName } from "../../shared/masters";
 
 // Idempotent: dobara chalane par sirf wahi data banta hai jo abhi missing hai.
 const hasRows = async (table: any, companyId: number) =>
@@ -198,7 +199,7 @@ async function main() {
       const [trd] = await db.select().from(S.stockCategory).where(and(eq(S.stockCategory.companyId, co.id), eq(S.stockCategory.code, "TRD")));
       const [gd1] = await db.select().from(S.location).where(and(eq(S.location.companyId, co.id), eq(S.location.code, "GD1")));
       const [vend] = await db.select({ id: S.party.id }).from(S.party).innerJoin(S.generalLedger, eq(S.party.generalLedgerId, S.generalLedger.id)).where(and(eq(S.party.companyId, co.id), eq(S.generalLedger.code, "V001")));
-      const psg = async (name: string) => (await db.select({ id: S.productSubGroup.id }).from(S.productSubGroup).innerJoin(S.productGroup, eq(S.productSubGroup.productGroupId, S.productGroup.id)).where(and(eq(S.productGroup.companyId, co.id), eq(S.productSubGroup.name, name))))[0];
+      const psg = async (name: string) => (await db.select({ id: S.productSubGroup.id }).from(S.productSubGroup).innerJoin(S.productGroup, eq(S.productSubGroup.productGroupId, S.productGroup.id)).where(and(eq(S.productGroup.companyId, co.id), eq(S.productSubGroup.name, normalizeName(name)))))[0];
       const rice = await psg("Rice & Grains"), oil = await psg("Oil & Ghee"), mob = await psg("Mobiles");
       const mk = async (code: string, description: string, type: "STOCK" | "NON_STOCK" | "SERVICE" | "FIXED_ASSET" | "BUNDLE", sg: { id: number }, barcode?: string) =>
         (await db.insert(S.product).values({ companyId: co.id, code, description, type, productSubGroupId: sg.id, barcode: barcode ?? null }).returning())[0];
@@ -280,7 +281,7 @@ async function main() {
       const importVat = await gl("GL072");
       await ensureTerm({ companyId: co.id, code: "IMPORT_VAT", name: "Import Input VAT", category: "GENERAL", nature: "ADDITIVE", sequence: 95, isProductwise: false, defaultCalcType: "PERCENT", defaultValue: "13", calcBase: "ITEM_VALUE", vatTreatment: "INPUT_VAT", generalLedgerId: importVat?.id ?? vatInput.id });
       // Older demo databases already have this term; only classify the known seeded VAT row and leave custom mappings untouched.
-      await db.update(S.purchaseTerm).set({ vatTreatment: "INPUT_VAT" }).where(and(eq(S.purchaseTerm.companyId, co.id), eq(S.purchaseTerm.code, "VAT"), eq(S.purchaseTerm.name, "Input VAT"), eq(S.purchaseTerm.vatTreatment, "NONE")));
+      await db.update(S.purchaseTerm).set({ vatTreatment: "INPUT_VAT" }).where(and(eq(S.purchaseTerm.companyId, co.id), eq(S.purchaseTerm.code, "VAT"), eq(S.purchaseTerm.name, normalizeName("Input VAT")), eq(S.purchaseTerm.vatTreatment, "NONE")));
     }
     if (!(await hasRows(S.salesTerm, co.id))) {
       const gl = async (code: string) => (await db.select().from(S.generalLedger).where(and(eq(S.generalLedger.companyId, co.id), eq(S.generalLedger.code, code))))[0];
@@ -304,7 +305,7 @@ async function main() {
           vatTreatment: "OUTPUT_VAT", generalLedgerId: outputVat.id,
         });
       }
-      await db.update(S.salesTerm).set({ vatTreatment: "OUTPUT_VAT" }).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "SVAT"), eq(S.salesTerm.name, "Output VAT"), eq(S.salesTerm.vatTreatment, "NONE")));
+      await db.update(S.salesTerm).set({ vatTreatment: "OUTPUT_VAT" }).where(and(eq(S.salesTerm.companyId, co.id), eq(S.salesTerm.code, "SVAT"), eq(S.salesTerm.name, normalizeName("Output VAT")), eq(S.salesTerm.vatTreatment, "NONE")));
     }
   }
 

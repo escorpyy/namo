@@ -36,8 +36,9 @@ describe.skipIf(!DB_READY)("Party master (API)", () => {
   const list = async () => (await call("GET", `/api/masters/party?companyId=${companyId}`)).body as any[];
   const glById = async (id: number) =>
     ((await call("GET", `/api/masters/general-ledger?companyId=${companyId}`)).body as any[]).find((g) => g.id === id);
+  let seq = 0; // every party needs its own name now: a ledger's name is unique within its company
   const base = (over: Record<string, unknown> = {}) => ({
-    code: `P${tag}`, name: "Test Party", accountGroupId: debtorsGroup, accountSubGroupId: debtorsSg, glType: "CUSTOMER", isActive: true, isVatRegistered: false, ...over,
+    code: `P${tag}`, name: `Test Party ${tag} ${++seq}`, accountGroupId: debtorsGroup, accountSubGroupId: debtorsSg, glType: "CUSTOMER", isActive: true, isVatRegistered: false, ...over,
   });
   const post = async (body: Record<string, unknown>, cid = companyId) => {
     const r = await call("POST", `/api/masters/party?companyId=${cid}`, body);
@@ -132,7 +133,7 @@ describe.skipIf(!DB_READY)("Party master (API)", () => {
     const id = (await list()).find((p) => p.code === `P${tag}`).id;
     const r = await call("PUT", `/api/masters/party/${id}`, base({ name: "Renamed", phone: "01-555", creditLimit: 9000, creditDays: 10 }));
     expect(r.status).toBe(200);
-    expect(r.body.name).toBe("Renamed");
+    expect(r.body.name).toBe("RENAMED");
     expect(r.body.phone).toBe("01-555");
     expect(Number(r.body.creditLimit)).toBe(9000);
   });

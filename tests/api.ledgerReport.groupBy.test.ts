@@ -27,7 +27,7 @@ describe.skipIf(!DB_READY)("Ledger report — Group By (API)", () => {
     const fy = ctx.companies.find((c: any) => c.id === companyId).fiscalYears.find((y: any) => y.id === fyId);
     fiscalYear = fy.code; from = fy.startDate; to = fy.endDate;
     const subs = (await call("GET", `/api/masters/account-sub-groups?companyId=${companyId}`)).body as any[];
-    const bank = subs.find((s) => s.description === "Bank Accounts");
+    const bank = subs.find((s) => s.description === "BANK ACCOUNTS");
     const other = subs.find((s) => s.id !== bank.id);
     const mk = async (suffix: string, accountSubGroupId: number) => {
       const r = await call("POST", `/api/masters/general-ledger?companyId=${companyId}`, { code: `GB${suffix}${tag}`, name: `Group by ${suffix}`, accountGroupId: subs.find((s) => s.id === accountSubGroupId).accountGroupId, accountSubGroupId, normalBalance: "DEBIT", glType: "OTHER", isActive: true, isCashOrBank: false, postsToCashBook: false, requiresSubLedger: false, allowDocAdjust: false });
@@ -74,7 +74,7 @@ describe.skipIf(!DB_READY)("Ledger report — Group By (API)", () => {
     const keys = [...p1.rows, ...p2.rows].map((r: any) => r.groupKeys[0]);
     const firstOfSecond = keys.findIndex((k) => k !== keys[0]);
     expect(keys.slice(firstOfSecond).every((k) => k !== keys[0])).toBe(true);
-    expect(p1.rows[0].groupLabels[0]).toMatch(/Group by/);
+    expect(p1.rows[0].groupLabels[0]).toMatch(/GROUP BY/);
   });
 
   it("groups by account sub-group (master data) with the same exact totals", async () => {

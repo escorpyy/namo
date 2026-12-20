@@ -168,7 +168,7 @@ describe.skipIf(!DB_READY)("Company, Branch and Fiscal Year masters (API)", () =
       const second = await postBranch(brBody({ code: `B2${tag}`, name: `Third ${tag}`, isHeadOffice: true }));
       expect(second.status).toBe(409);
       expect(second.body.field).toBe("isHeadOffice");
-      expect(second.body.message).toMatch(new RegExp(`'Main ${tag}' is already the Head Office`));
+      expect(second.body.message).toMatch(new RegExp(`'MAIN ${tag}' is already the Head Office`));
     });
 
     it("the Head Office can be moved: it can keep its flag, a second branch cannot take it until it is unmarked", async () => {

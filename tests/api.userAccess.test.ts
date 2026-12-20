@@ -129,7 +129,7 @@ describe.skipIf(!DB_READY)("Users and User Access (API)", () => {
       const neeraj = rows.find((a) => a.userName === "Neeraj Sharma");
       expect([neeraj.role, neeraj.branchId, neeraj.branchName]).toEqual(["ADMIN", null, null]);
       const sita = rows.find((a) => a.userName === "Sita Karki");
-      expect([sita.role, sita.branchId, sita.branchName]).toEqual(["ACCOUNTANT", hoId, "Main Branch"]);
+      expect([sita.role, sita.branchId, sita.branchName]).toEqual(["ACCOUNTANT", hoId, "MAIN BRANCH"]);
       const names = rows.map((a) => a.userName);
       expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
       const other = await access(otherCompanyId);
@@ -160,7 +160,7 @@ describe.skipIf(!DB_READY)("Users and User Access (API)", () => {
 
       const ho = await post(acc({ branchId: hoId, role: "ACCOUNTANT" }));
       expect(ho.status).toBe(201);
-      expect([ho.body.branchId, ho.body.branchName]).toEqual([hoId, "Main Branch"]);
+      expect([ho.body.branchId, ho.body.branchName]).toEqual([hoId, "MAIN BRANCH"]);
       const dup = await post(acc({ branchId: hoId }));
       expect(dup.status).toBe(409);
       expect(dup.body.message).toMatch(/already has access to this branch/);

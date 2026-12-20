@@ -65,7 +65,7 @@ describe.skipIf(!DB_READY)("Stock Opening (API)", () => {
 
     const rows = async (key: string) => (await call("GET", `/api/masters/${key}?companyId=${companyId}`)).body as any[];
     const idByCode = async (key: string, code: string) => (await rows(key)).find((r) => r.code === code).id as number;
-    id.sgRice = (await rows("product-sub-groups")).find((s) => s.name === "Rice & Grains").id;
+    id.sgRice = (await rows("product-sub-groups")).find((s) => s.name === "RICE & GRAINS").id;
     id.pcs = await idByCode("product-units", "PCS");
     id.kg = await idByCode("product-units", "KG");
     id.closeBS = await idByCode("general-ledger", "GL003");
@@ -448,7 +448,7 @@ describe.skipIf(!DB_READY)("Stock Opening (API)", () => {
       const r = await lock();
       expect(r.status).toBe(409);
       expect(r.body.field).toBe("stockMismatch");
-      expect(r.body.message).toMatch(/Main Branch · GL003: stock 310100\.00 vs ledger 310000\.00/);
+      expect(r.body.message).toMatch(/MAIN BRANCH · GL003: stock 310100\.00 vs ledger 310000\.00/);
       expect((await get()).fiscalYear.isOpeningBalanceLocked).toBe(false);
     });
 
@@ -471,7 +471,7 @@ describe.skipIf(!DB_READY)("Stock Opening (API)", () => {
       await put({ upserts: [row(sd.pcs, 1, 10, "10.00")] }, br1);
       const r = await lock();
       expect(r.status).toBe(409);
-      expect(r.body.message).toMatch(/Birgunj Branch · GL003: stock 10\.00 vs ledger 0\.00/);
+      expect(r.body.message).toMatch(/BIRGUNJ BRANCH · GL003: stock 10\.00 vs ledger 0\.00/);
     });
 
     it("removing the extra stock brings the lock back", async () => {
