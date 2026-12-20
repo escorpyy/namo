@@ -120,7 +120,7 @@ describe.skipIf(!DB_READY)("Stock Ledger Report (database): agrees with Stock Va
       const v = await report.stockLedgerReport(tx, { companyId: w.companyId, branchId: w.branchId, from: "2025-08-01", to: "2025-12-31", valued: true });
       const rows = v.rows.filter((r) => r.productId === productId);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ kind: "OPENING", docLabel: "Opening balance", openQty: "4", openValue: "100.00" });
+      expect(rows[0]).toMatchObject({ kind: "OPENING", docLabel: "Opening balance", openQty: "4.000000", openValue: "100.00" });
     });
   });
 
