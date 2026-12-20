@@ -24,11 +24,13 @@ describe("command palette matching", () => {
   it("parses a master alias extension such as agm-rara", () => {
     const items = [{ id: "account-groups", label: "Account Group Master", section: "Master", alias: "agm" }];
     expect(extensionQuery("agm-rara", items)).toEqual({ item: items[0], text: "rara" });
+    expect(extensionQuery("agm-   ", items)).toBeNull();
     expect(extensionQuery("purchase invoice", items)).toBeNull();
   });
 
   it("matches record names and codes so multiple records can be selected", () => {
     expect(matchesMasterRecord({ id: 1, code: "RARA-01", description: "Rara Assets" }, "rara")).toBe(true);
     expect(matchesMasterRecord({ id: 2, code: "CASH", description: "Cash" }, "rara")).toBe(false);
+    expect(matchesMasterRecord({ id: 3, code: "CASH", description: "Cash" }, "   ")).toBe(false);
   });
 });
