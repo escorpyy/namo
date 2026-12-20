@@ -26,10 +26,8 @@ const quantity = (v: number) => {
 const dash = (v: number | null | undefined, show: (n: number) => string) => (v === null ? "—" : show(v ?? 0));
 const date = (v: string | null, calendar: "BS" | "AD") => !v ? "—" : calendar === "BS" ? adToBs(v) ?? v : v;
 const csvCell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-const VALUED_STORE = "namo.stockLedger.valued";
-const SHOWN_STORE = "namo.stockLedger.columns";
-const ORDER_STORE = "namo.stockLedger.columnOrder";
-const setupStore = (companyId: number) => `namo.stockLedger.setups.${companyId}`;
+// the Stock Summary is this same screen opened as a preset, with its own remembered columns and saved setups
+const storeKeys = (ns: string) => ({ valued: `${ns}.valued`, shown: `${ns}.columns`, order: `${ns}.columnOrder`, setups: (companyId: number) => `${ns}.setups.${companyId}` });
 const BALANCE = new Set(["openQty", "closeQty", "openValue", "closeValue"]);
 const numeric = (c: LedgerColumn) => c.kind === "qty" || c.kind === "money" || c.kind === "rate";
 
@@ -46,19 +44,23 @@ function cellText(c: LedgerColumn, r: LedgerRow, calendar: "BS" | "AD"): string 
 export default function StockLedgerScreen(p: {
   companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
+  /** "summary": one line per product (under its product group) with opening, in, out and balance, values on. Default: the full ledger. */
+  mode?: "ledger" | "summary";
 }) {
+  const summary = p.mode === "summary";
+  const keys = storeKeys(summary ? "namo.stockSummary" : "namo.stockLedger");
   const [period, setPeriod] = useState({ from: p.fyStart, to: p.fyEnd });
-  const [valued, setValued] = useState<boolean>(() => readStored<boolean | null>(VALUED_STORE, null) === true);
+  const [valued, setValued] = useState<boolean>(() => { const saved = readStored<boolean | null>(keys.valued, null); return saved === null ? summary : saved === true; });
   const [filters, setFilters] = useState<Filters>({});
-  const [levels, setLevels] = useState<string[]>(["product"]);
-  const [totalsOnly, setTotalsOnly] = useState(false);
+  const [levels, setLevels] = useState<string[]>(summary ? ["productGroup", "product"] : ["product"]);
+  const [totalsOnly, setTotalsOnly] = useState(summary);
   const [totalsPlacement, setTotalsPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>(null);
-  const [shown, setShown] = useState<Record<string, boolean>>(() => readStored(SHOWN_STORE, {}));
-  const [columnOrder, setColumnOrder] = useState<string[]>(() => readStored<string[]>(ORDER_STORE, []));
+  const [shown, setShown] = useState<Record<string, boolean>>(() => readStored(keys.shown, {}));
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => readStored<string[]>(keys.order, []));
   const [dragged, setDragged] = useState("");
-  const [setups, setSetups] = useState<Setup[]>(() => readStored<Setup[]>(setupStore(p.companyId), []));
+  const [setups, setSetups] = useState<Setup[]>(() => readStored<Setup[]>(keys.setups(p.companyId), []));
   const [setupName, setSetupName] = useState("");
   const [setupError, setSetupError] = useState("");
   const [menu, setMenu] = useState("");
@@ -82,7 +84,7 @@ export default function StockLedgerScreen(p: {
     try {
       const result = await stockApi.ledger({ companyId: p.companyId, branchId: p.branchId, from: period.from, to: period.to, valued });
       if (mine === request.current) setData(result);
-    } catch (e) { if (mine === request.current) setError((e as Error).message || "Could not load the Stock Ledger."); }
+    } catch (e) { if (mine === request.current) setError((e as Error).message || `Could not load the ${summary ? "Stock Summary" : "Stock Ledger"}.`); }
     finally { if (mine === request.current) setBusy(false); }
   }, [p.companyId, p.branchId, period, periodError, valued]);
   useEffect(() => { void load(); }, [load]);
@@ -97,19 +99,19 @@ export default function StockLedgerScreen(p: {
   const summed = totalsOnly && levels.length > 0;
   const unmatched = valued && rows.some((r) => r.missingCost);
 
-  useEffect(() => { setSetups(readStored<Setup[]>(setupStore(p.companyId), [])); }, [p.companyId]);
+  useEffect(() => { setSetups(readStored<Setup[]>(keys.setups(p.companyId), [])); }, [p.companyId]);
   const ordered = useMemo(() => orderColumns(columns, columnOrder), [columns, columnOrder]);
   const isShown = (c: LedgerColumn) => shown[c.id] ?? !c.off;
   // totals only: the group's names lead, then what still says something for a whole group (a date across many lines does not)
   const groupColumns: LedgerColumn[] = summed ? levels.map((id): LedgerColumn => ({ id: `by:${id}`, label: dimensionLabel(id), kind: "text", value: (r) => r.dims[id] })) : [];
   const kept = ordered.filter((c) => isShown(c) && (!summed || numeric(c) || (!levels.includes(c.id) && bodyRows.some((r) => c.value(r) !== "" && c.value(r) !== null))));
   const visible = summed ? [...groupColumns, ...kept] : kept;
-  const saveShown = (next: Record<string, boolean>) => { setShown(next); store(SHOWN_STORE, next); };
-  const saveColumnOrder = (next: string[]) => { setColumnOrder(next); store(ORDER_STORE, next); };
+  const saveShown = (next: Record<string, boolean>) => { setShown(next); store(keys.shown, next); };
+  const saveColumnOrder = (next: string[]) => { setColumnOrder(next); store(keys.order, next); };
   const shiftColumn = (id: string, target?: string) => { if (target) saveColumnOrder(moveColumn(ordered.map((c) => c.id), id, target)); };
-  const chooseMode = (next: boolean) => { setValued(next); store(VALUED_STORE, next); setSort(null); };
+  const chooseMode = (next: boolean) => { setValued(next); store(keys.valued, next); setSort(null); };
 
-  const saveSetups = (next: Setup[]) => { setSetups(next); setSetupError(store(setupStore(p.companyId), next) ? "" : "This browser would not store it; the setup lasts until you leave this screen."); };
+  const saveSetups = (next: Setup[]) => { setSetups(next); setSetupError(store(keys.setups(p.companyId), next) ? "" : "This browser would not store it; the setup lasts until you leave this screen."); };
   const saveSetup = (name: string) => {
     if (!name.trim()) return;
     const wholeYear = period.from === p.fyStart && period.to === p.fyEnd;
@@ -142,7 +144,7 @@ export default function StockLedgerScreen(p: {
     const body = bodyRows.map((r) => [...lead.map((id) => csvCell(r.dims[id])), ...visible.map((c) => csvCell(numeric(c) ? c.value(r) : cellText(c, r, p.calendar)))].join(","));
     const blob = new Blob(["﻿" + [head, ...body].join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = url; a.download = valued ? "stock-ledger-with-value.csv" : "stock-ledger.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    a.href = url; a.download = `${summary ? "stock-summary" : "stock-ledger"}${valued ? "-with-value" : ""}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const periodLabel = `${date(period.from || null, p.calendar)} to ${date(period.to || null, p.calendar)}`;
@@ -154,7 +156,7 @@ export default function StockLedgerScreen(p: {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DocHeader title="Stock Ledger" branchName={p.branchName} fyCode={p.fyCode} />
+      <DocHeader title={summary ? "Stock Summary" : "Stock Ledger"} branchName={p.branchName} fyCode={p.fyCode} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2">
         <Menu label="Period" open={menu === "period"} onToggle={toggleMenu("period")}>
           <label className="block font-medium text-slate-600">From ({p.calendar})<DateInput fieldName="report.from" value={period.from} onChange={(from) => setPeriod((v) => ({ ...v, from }))} calendar={p.calendar} hasError={!!periodError} onBlurField={() => {}} /></label>

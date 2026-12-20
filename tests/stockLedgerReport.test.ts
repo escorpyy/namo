@@ -277,3 +277,28 @@ describe("Stock Ledger Report: a group's opening and closing are the stock that 
     }
   });
 });
+
+describe("Stock Summary: the ledger grouped by product group then product, totals only", () => {
+  const line = (o: Partial<StockLedgerRow>) => apiRow({ openValue: "0.00", ...o });
+  const rows = ledgerRows(result(true, [
+    line({ key: "ro", kind: "OPENING", docLabel: "Opening balance", docNo: "", docId: null, screen: null, party: "", openQty: "10", balanceQty: null, bucketQty: null, openValue: "1000.00", value: "0.00", balanceValue: null }),
+    line({ key: "r1", qty: "10", balanceQty: "20", bucketQty: "20", value: "2000.00", balanceValue: "3000.00" }),
+    line({ key: "r2", qty: "-4", balanceQty: "16", bucketQty: "16", docLabel: "Sales invoice", sourceType: "SALES_INVOICE", value: "-600.00", balanceValue: "2400.00" }),
+    line({ key: "f1", productId: 2, code: "P2", product: "Flour", qty: "5", balanceQty: "5", bucketQty: "5", value: "250.00", balanceValue: "250.00" }),
+    line({ key: "o1", productId: 3, code: "P3", product: "Oil", group: "Drinks", subGroup: "Oils", unit: "LTR", qty: "-1", balanceQty: "-1", bucketQty: "-1", value: "0.00", balanceValue: "0.00" }),
+  ]), "AD");
+  const entries = layout(rows, { levels: ["productGroup", "product"], totalsOnly: true, sort: null, columns: ledgerColumns(true) });
+
+  it("gives one row per product, each with opening, in, out and balance, in quantity and value", () => {
+    const products = entries.flatMap((e) => (e.kind === "row" ? [e.row] : []));
+    expect(products.map((r) => r.code)).toEqual(["P3", "P2", "P1"]); // groups A-Z (Drinks, Food), then products A-Z inside (Flour, Rice)
+    expect(products.find((r) => r.code === "P1")).toMatchObject({ openQty: 10, inQty: 10, outQty: 4, closeQty: 16, openValue: 1000, inValue: 2000, outValue: 600, closeValue: 2400 });
+    expect(products.find((r) => r.code === "P2")).toMatchObject({ openQty: 0, inQty: 5, outQty: 0, closeQty: 5, closeValue: 250 });
+  });
+
+  it("subtotals each product group and the grand total adds every product", () => {
+    const food = entries.find((e) => e.kind === "subtotal" && e.label === "Food");
+    expect(food && food.row).toMatchObject({ openQty: 10, inQty: 15, outQty: 4, closeQty: 21, closeValue: 2650 });
+    expect(collapse(rows, "total")).toMatchObject({ inQty: 15, outQty: 5 });
+  });
+});
