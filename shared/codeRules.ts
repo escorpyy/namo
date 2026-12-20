@@ -56,8 +56,8 @@ export const CODE_SPECS: CodeSpec[] = [
   fixed("stock-categories", "Stock Category", "Products", "SC"),
   fixed("locations", "Location", "Products", "LO"),
   fixed("narrations", "Narration", "Accounts", "NR", "narration"),
-  fixed("purchase-terms", "Purchase Billing Term", "Billing", "PT"),
-  fixed("sales-terms", "Sales Billing Term", "Billing", "ST"),
+  fixed("purchase-terms", "Purchase Invoice Term", "Billing", "PT"),
+  fixed("sales-terms", "Sales Invoice Term", "Billing", "ST"),
 ];
 
 export const codeSpec = (key: string) => CODE_SPECS.find((s) => s.key === key);

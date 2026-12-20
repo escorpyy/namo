@@ -6,6 +6,8 @@ import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { GlobalCalculator } from "./components/GlobalCalculator";
+import { CommandPalette } from "./components/CommandPalette";
+import { PALETTE_ALIASES } from "./lib/paletteAliases";
 import { LedgerJobWatcher } from "./components/LedgerJobWatcher";
 import { QuickCreateHost } from "./components/QuickCreate";
 import MasterScreen from "./screens/MasterScreen";
@@ -59,6 +61,9 @@ import {
 import { MASTERS } from "../shared/masters";
 import type { OpenRequest } from "./lib/openRequest";
 
+// Command palette (Ctrl+K): Transactions and Master screens so far, each with a short code (see lib/paletteAliases.ts).
+const PALETTE_ITEMS = READY_SCREEN_OPTIONS.filter((s) => s.section === "Transactions" || s.section === "Master").map((s) => ({ ...s, alias: PALETTE_ALIASES[s.id] }));
+
 const SHORTCUT_ACTIONS = getShortcutActions(READY_SCREEN_OPTIONS);
 const SHORTCUT_ACTION_BY_ID = new Map<string, ShortcutActionDefinition>(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
 
@@ -66,6 +71,7 @@ export default function App() {
   const [ctx, setCtx] = useState<ContextData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [screen, setScreen] = useState("account-groups");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [companyId, setCompanyId] = useState(0);
   const [branchId, setBranchId] = useState(0);
   const [fyId, setFyId] = useState(0);
@@ -130,6 +136,17 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleSidebar]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault(); // the browser would otherwise focus its address/search bar
+      if (document.querySelector('[aria-modal="true"]:not([aria-label="Command palette"])')) return;
+      setPaletteOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const activeUserId = ctx?.user.id;
   useEffect(() => {
@@ -474,6 +491,7 @@ export default function App() {
         fy={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
       />
       <GlobalCalculator />
+      {paletteOpen && <CommandPalette items={PALETTE_ITEMS} onSelect={(id) => void navigate(id)} onClose={() => setPaletteOpen(false)} />}
     </div>
     </QuickCreateHost>
   );

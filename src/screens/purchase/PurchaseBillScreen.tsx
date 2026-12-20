@@ -77,7 +77,7 @@ export interface BillEntryProps extends PurchaseScreenProps {
 
 export default function PurchaseBillEntry(p: BillEntryProps) {
   const cfg = useMemo<DocConfig<BForm>>(() => ({
-    kind: "bills", title: "Purchase Bill", singular: "Bill", statusOptions: OPTIONS,
+    kind: "bills", title: "Purchase Invoice", singular: "Invoice", statusOptions: OPTIONS,
     emptyForm: (lk) => ({
       numberSeriesId: "", docNumber: "", invoiceDate: defaultDate(lk.fiscalYears.find((y) => y.code === p.fyCode)), invoiceType: "LOCAL", purchaseType: "GOODS_PURCHASE_OTHERS", vendorGLId: "", subLedgerId: "", agentId: "",
       vendorInvoiceNo: "", vendorInvoiceDate: "", dueDays: "", dueDate: "", remarks: "", tdsApplicable: false, purchaseChallanId: "", purchaseOrderId: "", importCostForBillId: "", importCostAllocationBasis: "VALUE", importCostTreatment: "CIF", challanNo: "", orderNo: "",

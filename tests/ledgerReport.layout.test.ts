@@ -171,8 +171,8 @@ describe("ledger report CSV", () => {
 
 describe("ledger report voucher label", () => {
   it("joins the module name and the voucher number", () => {
-    expect(voucherRef({ sourceLabel: "Sales invoice", sourceNumber: "001", voucherNumber: "JV-9" })).toBe("Sales Bill ## 001");
-    expect(voucherRef({ sourceLabel: "Purchase bill", sourceNumber: "PB-12", voucherNumber: "JV-3" })).toBe("Purchase Bill ## PB-12");
+    expect(voucherRef({ sourceLabel: "Sales invoice", sourceNumber: "001", voucherNumber: "JV-9" })).toBe("Sales Invoice ## 001");
+    expect(voucherRef({ sourceLabel: "Purchase bill", sourceNumber: "PB-12", voucherNumber: "JV-3" })).toBe("Purchase Invoice ## PB-12");
     expect(voucherRef({ sourceLabel: "Cash / bank voucher", sourceNumber: "CB-5", voucherNumber: "CB-5" })).toBe("Cash/Bank ## CB-5");
   });
   it("falls back to the voucher number and to the raw label for an unknown module", () => {

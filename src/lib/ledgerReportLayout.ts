@@ -79,13 +79,13 @@ export function netBlockOf(r: Pick<LedgerReportRow, "terms" | "docTotals" | "deb
 export const balanceOf = (v: bigint) => `${fmtMinor(v < 0n ? -v : v)} ${v < 0n ? "Cr" : "Dr"}`;
 export const balanceText = (v: string) => balanceOf(minor(v));
 
-// ---- the one "module + number" label of a line ("Sales Bill ## 001") ----------------------------------------------------------
+// ---- the one "module + number" label of a line ("Sales Invoice ## 001") ----------------------------------------------------------
 
 const MODULE_NAMES: Record<string, string> = {
-  "Sales invoice": "Sales Bill", "Purchase bill": "Purchase Bill", "Import cost assessment": "Import Cost Assessment",
+  "Sales invoice": "Sales Invoice", "Purchase bill": "Purchase Invoice", "Import cost assessment": "Import Cost Assessment",
   "Journal voucher": "Journal", "Cash / bank voucher": "Cash/Bank",
 };
-/** Module name and voucher number in one label, e.g. "Sales Bill ## 001". */
+/** Module name and voucher number in one label, e.g. "Sales Invoice ## 001". */
 export const voucherRef = (r: Pick<LedgerReportRow, "sourceLabel" | "sourceNumber" | "voucherNumber">) =>
   `${MODULE_NAMES[r.sourceLabel] ?? r.sourceLabel} ## ${r.sourceNumber || r.voucherNumber}`;
 

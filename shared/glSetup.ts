@@ -3,7 +3,7 @@ export const GL_ENTRY_TYPES = [
   { key: "allowCashBank", label: "Cash / Bank", entryType: "CASH_BANK" },
   { key: "allowSalesInvoice", label: "Sales Invoice", entryType: "SALES_INVOICE" },
   { key: "allowSalesReturn", label: "Sales Return", entryType: "SALES_RETURN" },
-  { key: "allowPurchaseBill", label: "Purchase Bill", entryType: "PURCHASE_BILL" },
+  { key: "allowPurchaseBill", label: "Purchase Invoice", entryType: "PURCHASE_BILL" },
   { key: "allowPurchaseReturn", label: "Purchase Return", entryType: "PURCHASE_RETURN" },
   { key: "allowOpeningBalance", label: "Opening Balance", entryType: "OPENING_BALANCE" },
   { key: "allowStockOpening", label: "Stock Opening", entryType: "STOCK_OPENING" },

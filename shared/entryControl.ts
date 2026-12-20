@@ -64,7 +64,7 @@ ENTRY_MODULES.push({
 });
 
 ENTRY_MODULES.push({
-  key: "PURCHASE_BILL", label: "Purchase Bill",
+  key: "PURCHASE_BILL", label: "Purchase Invoice",
   features: [
     { key: "vendorInvoiceNo", label: "Vendor invoice no", group: "Header", controls: ["show", "mandatory"] },
     { key: "vendorInvoiceDate", label: "Vendor invoice date", group: "Header", controls: ["show", "mandatory"] },

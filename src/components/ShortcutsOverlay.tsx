@@ -10,6 +10,7 @@ const rows: [string, string][] = [
   ["Ctrl+↑ / Ctrl+↓", "Previous / next record"],
   ["Alt+1 / Alt+2 / Alt+3", "Focus Sidebar / Form / List"],
   ["Ctrl+B", "Toggle sidebar"],
+  ["Ctrl+K", "Go to screen (command palette)"],
   ["Alt+4 (purchase)", "Expand / collapse the document list"],
   ["Ctrl+← / Ctrl+→", "Tabs badlo (Product jaise forms me)"],
   ["Delete", "Select ki hui row hatao (list me record, lines me row — row number par click ya cell me Esc se row select hoti hai)"],
