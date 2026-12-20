@@ -64,7 +64,10 @@ export type Replay = {
 /** `list`: the product's movements up to the end of the period, in order. `from`: first day of the period (YYYY-MM-DD). */
 export function replayProduct(list: Mov[], from: string, valued: { method: CostMethod; standard: Micro } | null): Replay {
   const series = valued ? valueAfterEach(list, valued.method, valued.standard) : null;
-  const split = list.findIndex((m) => m.d >= from);
+  // Opening stock is posted on the first day of the fiscal year. It belongs to the
+  // brought-forward balance, not to the period's In columns. Other movements on
+  // that same day are genuine period activity and must remain in the movement list.
+  const split = list.findIndex((m) => m.d > from || (m.d === from && m.st !== "OPENING_STOCK"));
   const cut = split < 0 ? list.length : split;
   const buckets = new Map<string, { locationId: number | null; batchNo: string | null; qty: Micro }>();
   const bucket = (m: Mov) => buckets.get(bucketKey(m)) ?? buckets.set(bucketKey(m), { locationId: m.locationId, batchNo: m.batchNo, qty: ZERO }).get(bucketKey(m))!;

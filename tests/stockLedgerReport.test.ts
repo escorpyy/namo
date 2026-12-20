@@ -127,6 +127,18 @@ describe("Stock ledger replay of one product", () => {
     expect(r.openQty).toBe(r.closeQty);
     expect(r.openValue).toBe(r.closeValue!);
   });
+
+  it("keeps opening stock dated on the period start out of In qty and In value", () => {
+    const opening = mov("2026-08-01", 10, { st: "OPENING_STOCK", cost: toMicro(100), locationId: 1 });
+    const receipt = mov("2026-08-01", 4, { st: "PURCHASE_BILL", cost: toMicro(150), locationId: 1 });
+    for (const method of ["FIFO", "WEIGHTED_AVERAGE", "STANDARD_COST"] as CostMethod[]) {
+      const r = replayProduct([opening, receipt], "2026-08-01", { method, standard: toMicro(120) });
+      expect(r.openQty, method).toBe(toMicro(10));
+      expect(r.openBuckets.reduce((a, b) => a + b.qty, ZERO), method).toBe(toMicro(10));
+      expect(r.moves.map((m) => m.mov.st), method).toEqual(["PURCHASE_BILL"]);
+      expect(r.moves[0].mov.qty, method).toBe(toMicro(4));
+    }
+  });
 });
 
 // ---------- the browser side: grouping, filtering and totals ----------
