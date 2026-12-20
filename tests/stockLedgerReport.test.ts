@@ -175,6 +175,23 @@ describe("Stock Ledger Report screen logic", () => {
     expect(ledgerColumns(false).some((c) => c.kind === "money")).toBe(false);
     expect(ledgerColumns(true).some((c) => c.id === "closeValue")).toBe(true);
   });
+
+  it("keeps a product with only opening stock visible and calculates its balance rate", () => {
+    const openingOnly = ledgerRows(result(true, [apiRow({ kind: "OPENING", docLabel: "Opening balance", docNo: "", docId: null, screen: null, party: "", qty: "0", openQty: "4", balanceQty: null, bucketQty: null, openValue: "100.00", value: "0.00", balanceValue: null })]), "AD");
+    expect(openingOnly).toHaveLength(1);
+    expect(openingOnly[0].openRate).toBe(25);
+    expect(collapse(openingOnly, "opening-only")).toMatchObject({ openQty: 4, closeQty: 4, openValue: 100, closeValue: 100, balanceRate: 25 });
+  });
+
+  it("orders valued columns by Opening, In, Out, Balance and shows only Balance Rate by default", () => {
+    const columns = ledgerColumns(true);
+    const afterBatch = columns.slice(columns.findIndex((c) => c.id === "batch") + 1);
+    expect(afterBatch.map((c) => c.id)).toEqual([
+      "openQty", "openRate", "openValue", "inQty", "inRate", "inValue", "outQty", "outRate", "outValue",
+      "closeQty", "balanceRate", "closeValue", "receiptCost", "bucketQty",
+    ]);
+    expect(afterBatch.filter((c) => c.kind === "rate" && !c.off).map((c) => c.id)).toEqual(["balanceRate"]);
+  });
 });
 
 describe("Stock Ledger Report: a group's opening and closing are the stock that really stood at its start and end", () => {

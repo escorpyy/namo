@@ -21,7 +21,7 @@ const PURCHASE_SIDE = new Set(["OPENING_STOCK", "PURCHASE_CHALLAN", "PURCHASE_BI
 export type Mov = { productId: number; locationId: number | null; batchNo: string | null; id: number; sid: number; d: string; qty: Micro; side: boolean; cost: Micro | null; st: string };
 
 /** Every movement up to `asOf` (all of them when it is left out), by product, date, id. Cost lookups are skipped when `withCost` is false. */
-export async function loadMovements(tx: Tx | typeof db, q: { companyId: number; branchId?: number; asOf?: string; productId?: number; withCost?: boolean }): Promise<Mov[]> {
+export async function loadMovements(tx: Tx | typeof db, q: { companyId: number; branchId?: number; asOf?: string; openingAsOf?: string; productId?: number; withCost?: boolean }): Promise<Mov[]> {
   const asOf = q.asOf ?? "9999-12-31";
   const withCost = q.withCost !== false;
   const rows = (await tx.execute(sql`
@@ -37,10 +37,39 @@ export async function loadMovements(tx: Tx | typeof db, q: { companyId: number; 
      WHERE m."companyId" = ${q.companyId} AND m."movementDate" <= ${asOf}::date
        ${q.branchId ? sql`AND m."branchId" = ${q.branchId}` : sql``} ${q.productId ? sql`AND m."productId" = ${q.productId}` : sql``}
      ORDER BY m."productId", m."movementDate", m.id`)) as any[];
-  return rows.map((r) => ({
+  const movements: Mov[] = rows.map((r) => ({
     productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo, id: Number(r.id), sid: Number(r.sid), d: r.d, qty: toMicro(r.qty),
     side: PURCHASE_SIDE.has(r.st) || r.fg === true, cost: r.cost == null ? null : toMicro(r.cost), st: r.st,
   }));
+  // The stock-opening save route normally mirrors each opening row into StockMovement. Older or partially repaired data can lack that
+  // mirror, which made a product with only opening stock disappear from the Stock Ledger. Reconstruct only missing rows for the fiscal year
+  // containing the report's start date; never double-count a synchronized opening or combine snapshots from different fiscal years.
+  if (q.openingAsOf) {
+    const openings = (await tx.execute(sql`
+      SELECT o.id, o."fiscalYearId" AS sid, sd."productId", o."locationId", o."batchNo", fy."startDate"::text AS d,
+             o.quantity::text AS qty, ${withCost ? sql`o.rate::text` : sql`NULL::text`} AS cost
+        FROM "StockOpeningBalance" o
+        JOIN "StockDetail" sd ON sd.id = o."stockDetailId"
+        JOIN "Product" p ON p.id = sd."productId"
+        JOIN "FiscalYear" fy ON fy.id = o."fiscalYearId"
+       WHERE p."companyId" = ${q.companyId} AND fy."startDate" <= ${q.openingAsOf}::date AND fy."endDate" >= ${q.openingAsOf}::date
+         ${q.branchId ? sql`AND o."branchId" = ${q.branchId}` : sql``}
+         ${q.productId ? sql`AND sd."productId" = ${q.productId}` : sql``}
+         AND NOT EXISTS (
+           SELECT 1 FROM "StockMovement" m WHERE m."branchId" = o."branchId" AND m."sourceType" = 'OPENING_STOCK'
+             AND m."sourceId" = o."fiscalYearId" AND m."sourceLineId" = o.id
+         )
+       ORDER BY sd."productId", o.id
+    `)) as any[];
+    for (const r of openings) movements.push({
+      productId: Number(r.productId), locationId: r.locationId == null ? null : Number(r.locationId), batchNo: r.batchNo,
+      // Negative ids put a reconstructed opening ahead of same-day activity, as the opening should be the first stock entry of the year.
+      id: -Number(r.id), sid: Number(r.sid), d: r.d, qty: toMicro(r.qty), side: true,
+      cost: r.cost == null ? null : toMicro(r.cost), st: "OPENING_STOCK",
+    });
+  }
+  movements.sort((a, b) => a.productId - b.productId || a.d.localeCompare(b.d) || a.id - b.id);
+  return movements;
 }
 
 /** The valuation method and standard rate of every stock product of a company. */
@@ -57,7 +86,7 @@ export type ValuationRow = {
 };
 
 export async function stockValuation(tx: Tx | typeof db, q: { companyId: number; branchId?: number; asOf?: string; productId?: number }) {
-  const movs = await loadMovements(tx, q);
+  const movs = await loadMovements(tx, { ...q, openingAsOf: q.asOf });
   const info = await loadCostInfo(tx, q.companyId);
   const locs = new Map(((await tx.execute(sql`SELECT id, name FROM "Location" WHERE "companyId" = ${q.companyId}`)) as any[]).map((r) => [Number(r.id), String(r.name)]));
 

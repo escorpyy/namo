@@ -77,7 +77,7 @@ async function documentsOf(tx: Tx | typeof db, movs: Mov[]): Promise<Map<string,
 
 export async function stockLedgerReport(tx: Tx | typeof db, q: { companyId: number; branchId: number; from: string; to: string; valued: boolean }): Promise<StockLedgerResult> {
   if (q.from > q.to) throw new HttpError(400, "The From date is after the To date.", "from");
-  const movs = await loadMovements(tx, { companyId: q.companyId, branchId: q.branchId, asOf: q.to, withCost: q.valued });
+  const movs = await loadMovements(tx, { companyId: q.companyId, branchId: q.branchId, asOf: q.to, openingAsOf: q.from, withCost: q.valued });
   const cost = q.valued ? await loadCostInfo(tx, q.companyId) : null;
 
   const byProduct = new Map<number, Mov[]>();

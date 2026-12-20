@@ -56,7 +56,7 @@ describe.skipIf(!DB_READY)("Stock Ledger Report (database): agrees with Stock Va
       await move(id, "2025-09-01", -4, store, "SALES_INVOICE");
       await move(id, "2025-09-01", -2, shop, "SALES_INVOICE"); // same day as the one above: order is by id
     }
-    return { companyId, branchId, products };
+    return { companyId, branchId, fiscalYearId, unitId, psg, products, openingOnlyCode: c("ONLY") };
   }
 
   const run = async (body: (tx: any, w: Awaited<ReturnType<typeof world>>) => Promise<void>) => {
@@ -108,6 +108,19 @@ describe.skipIf(!DB_READY)("Stock Ledger Report (database): agrees with Stock Va
       const opening = later.rows.filter((r) => r.productId === w.products.FIFO && r.kind === "OPENING");
       expect(opening.map((r) => `${r.location}:${Number(r.openQty)}`).sort()).toEqual(["SHOP:10", "STORE:2"]);
       expect(later.rows.filter((r) => r.productId === w.products.FIFO && r.kind === "MOVEMENT").map((r) => r.date)).toEqual(["2025-08-10", "2025-08-15", "2025-09-01", "2025-09-01"]);
+    });
+  });
+
+  it("reports opening-only stock when its StockMovement mirror is missing", async () => {
+    await run(async (tx, w) => {
+      const productId = await ins(tx, "Product", { companyId: w.companyId, code: w.openingOnlyCode, description: "Opening only", type: "STOCK", productSubGroupId: w.psg, updatedAt: NOW });
+      const detailId = await ins(tx, "StockDetail", { productId, baseUnitId: w.unitId, valuationMethod: "FIFO", purchaseRate: 25, updatedAt: NOW });
+      await ins(tx, "StockOpeningBalance", { branchId: w.branchId, fiscalYearId: w.fiscalYearId, stockDetailId: detailId, quantity: 4, rate: 25, value: 100, updatedAt: NOW });
+
+      const v = await report.stockLedgerReport(tx, { companyId: w.companyId, branchId: w.branchId, from: "2025-08-01", to: "2025-12-31", valued: true });
+      const rows = v.rows.filter((r) => r.productId === productId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ kind: "OPENING", docLabel: "Opening balance", openQty: "4", openValue: "100.00" });
     });
   });
 
