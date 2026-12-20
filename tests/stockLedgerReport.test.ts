@@ -157,6 +157,13 @@ describe("Stock Ledger Report screen logic", () => {
     expect(rice).toEqual(["OPENING", "MOVEMENT", "MOVEMENT"]);
     const header = entries.find((e) => e.kind === "group" && e.label.startsWith("Rice"));
     expect(header && header.kind === "group" && header.row.closeQty).toBe(16);
+    const headerIndex = entries.findIndex((e) => e.kind === "group" && e.label.startsWith("Rice"));
+    const subtotalIndex = entries.findIndex((e) => e.kind === "subtotal" && e.label.startsWith("Rice"));
+    expect(subtotalIndex).toBeGreaterThan(entries.findLastIndex((e) => e.kind === "row" && e.row.code === "P1"));
+    expect(subtotalIndex).toBeGreaterThan(headerIndex);
+    const above = layout(rows, { levels: ["product"], totalsOnly: false, totalsPlacement: "above", sort: null, columns });
+    expect(above.some((e) => e.kind === "subtotal")).toBe(false);
+    expect(above.find((e) => e.kind === "group" && e.label.startsWith("Rice"))?.row.closeQty).toBe(16);
   });
 
   it("totals only gives one row per group; sorting by a column reorders groups", () => {

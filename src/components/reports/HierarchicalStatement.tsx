@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { FinancialReportRow } from "../../api";
+import type { GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 // P&L and Statement of Financial Position laid out like the NFRS for SMEs model statements (sections, totals, notes column, comparatives),
 // but the lines inside each section follow THIS company's chart of accounts: Account Group -> Sub Group -> Ledger, with the names the user gave them.
@@ -50,8 +51,8 @@ function buildGroups(rows: Row[], sortGroups?: (a: Group, b: Group) => number): 
   return out.sort(sortGroups ?? ((a, b) => a.code.localeCompare(b.code)));
 }
 
-export function HierarchicalStatement({ rows, comparative, kind, result, priorResult }: {
-  rows: Row[]; comparative: Map<number, Row>; kind: "profit-loss" | "balance-sheet"; result?: ResultInfo; priorResult?: number;
+export function HierarchicalStatement({ rows, comparative, kind, result, priorResult, totalsPlacement = "below" }: {
+  rows: Row[]; comparative: Map<number, Row>; kind: "profit-loss" | "balance-sheet"; result?: ResultInfo; priorResult?: number; totalsPlacement?: GroupTotalsPlacement;
 }) {
   const pl = kind === "profit-loss";
   // Natural-sign amount of a ledger: income and liabilities/equity positive when credit, assets and expenses positive when debit.
@@ -76,6 +77,12 @@ export function HierarchicalStatement({ rows, comparative, kind, result, priorRe
       <td className="px-3 py-1.5 text-right tabular-nums">{signed(b)}</td>
     </tr>
   );
+  const GroupHeading = ({ label, note, level = 0, tone = "" }: { label: ReactNode; note?: string; level?: number; tone?: string }) => (
+    <tr className={`border-t bg-slate-50 ${tone}`}>
+      <td className="py-1.5 pr-3 text-slate-800" style={{ paddingLeft: 16 + level * 20 }}>{label}</td>
+      <td className="px-2 py-1.5 text-center text-slate-500">{note ?? ""}</td><td /><td />
+    </tr>
+  );
   const Section = ({ children }: { children: ReactNode }) => <tr className="bg-slate-100 font-semibold uppercase tracking-wide text-slate-700"><td colSpan={4} className="border-t px-4 py-2">{children}</td></tr>;
   const Total = ({ label, a, b, strong }: { label: string; a: number; b: number; strong?: boolean }) => <Line label={label} a={a} b={b} tone={strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"} />;
 
@@ -84,11 +91,17 @@ export function HierarchicalStatement({ rows, comparative, kind, result, priorRe
     buildGroups(list.filter(live), sortGroups).flatMap((g) => {
       const all = g.subs.flatMap((s) => s.ledgers);
       return [
-        <Line key={`g${g.id}`} label={g.name} note={noteFor(g.name)} a={tot(all)} b={totPrev(all)} level={baseLevel} tone="font-semibold" />,
+        totalsPlacement === "above"
+          ? <Line key={`g${g.id}`} label={g.name} note={noteFor(g.name)} a={tot(all)} b={totPrev(all)} level={baseLevel} tone="font-semibold" />
+          : <GroupHeading key={`g${g.id}`} label={g.name} note={noteFor(g.name)} level={baseLevel} tone="font-semibold" />,
         ...g.subs.flatMap((s) => [
-          ...(s.name ? [<Line key={`s${g.id}-${s.key}`} label={s.name} a={tot(s.ledgers)} b={totPrev(s.ledgers)} level={baseLevel + 1} tone="font-medium text-slate-700" />] : []),
+          ...(s.name ? [totalsPlacement === "above"
+            ? <Line key={`s${g.id}-${s.key}`} label={s.name} a={tot(s.ledgers)} b={totPrev(s.ledgers)} level={baseLevel + 1} tone="font-medium text-slate-700" />
+            : <GroupHeading key={`s${g.id}-${s.key}`} label={s.name} level={baseLevel + 1} tone="font-medium text-slate-700" />] : []),
           ...s.ledgers.map((r) => <Line key={r.generalLedgerId} label={r.name} note={noteFor(r.name)} a={now(r)} b={prev(r)} level={baseLevel + (s.name ? 2 : 1)} />),
+          ...(s.name && totalsPlacement === "below" ? [<Total key={`st${g.id}-${s.key}`} label={`Subtotal · ${s.name}`} a={tot(s.ledgers)} b={totPrev(s.ledgers)} />] : []),
         ]),
+        ...(totalsPlacement === "below" ? [<Total key={`gt${g.id}`} label={`Subtotal · ${g.name}`} a={tot(all)} b={totPrev(all)} />] : []),
       ];
     });
 

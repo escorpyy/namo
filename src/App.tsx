@@ -284,7 +284,7 @@ export default function App() {
           <EntryControlScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} />
         ) : screen === "inv-stock-ledger" ? (
           <StockLedgerScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
@@ -296,7 +296,7 @@ export default function App() {
           />
         ) : screen === "rpt-purchase" ? (
           <PurchaseRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
@@ -373,7 +373,7 @@ export default function App() {
           />
         ) : screen === "fs-ledgers" ? (
           <LedgerReportScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             fyStart={co.fiscalYears.find((y) => y.id === fyId)?.startDate ?? ""} fyEnd={co.fiscalYears.find((y) => y.id === fyId)?.endDate ?? ""}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}

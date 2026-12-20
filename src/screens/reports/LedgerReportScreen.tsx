@@ -4,6 +4,7 @@ import { ledgerReportApi, type LedgerReportLookups, type LedgerReportResult, typ
 import { Combobox, type ComboOption } from "../../components/Combobox";
 import { DateInput } from "../../components/DateInput";
 import { adToBs } from "../../lib/nepaliDate";
+import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 import { amount, balanceOf, balanceText, buildBlocks, csvCell, DETAIL_GROUPS, detailShowAll, fmtMinor, minor, money, monthsOf, netBlockOf, parseDetailShow, pickInitialMonth, qtyText, rateText, todayLocal, voucherRef, type DetailKey, type DetailShow, type LedgerBlock } from "../../lib/ledgerReportLayout";
 import { buildLedgerGroupTree, buildServerGroupTree, firstLedgerGroupRow, groupTotalOf, LEDGER_GROUP_FIELDS, type LedgerGroupFieldId, type LedgerGroupNode } from "../../lib/ledgerReportGrouping";
 import type { StatusInfo } from "../../types";
@@ -131,7 +132,7 @@ function EdgeRow({ label, balance, debit, credit, cols, strong, title }: { label
 }
 
 export default function LedgerReportScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   /** Ctrl+Enter on a line: open the source record (screen id of its module, record id) in that module's workspace, in view mode. */
   onOpenSource: (screen: string, docId: number) => void;
@@ -160,6 +161,7 @@ export default function LedgerReportScreen(p: {
   const [viewMode, setViewMode] = useState<"summary" | "lines" | "details">("lines");
   const [groupByFields, setGroupByFields] = useState<LedgerGroupFieldId[]>([]);
   const [groupByOpen, setGroupByOpen] = useState(false);
+  const [totalsPlacement, setTotalsPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
   const drillOrigin = useRef<Pick<Query, "ledgerIds" | "allLedgers" | "subLedgerIds"> | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState("");
@@ -305,6 +307,7 @@ export default function LedgerReportScreen(p: {
     if (checked) return old.includes(field) || old.length >= 3 ? old : [...old, field];
     return old.filter((x) => x !== field);
   });
+  const chooseTotalsPlacement = (value: GroupTotalsPlacement) => { setTotalsPlacement(value); writeGroupTotalsPlacement(p.userId, value); };
   const moveGroupField = (field: LedgerGroupFieldId, delta: number) => setGroupByFields((old) => {
     const index = old.indexOf(field), next = index + delta;
     if (index < 0 || next < 0 || next >= old.length) return old;
@@ -466,7 +469,7 @@ export default function LedgerReportScreen(p: {
     const groupHeader = <tr key={`${key}-header`} className="bg-cobalt-50/70 text-slate-700"><td colSpan={7} className={`${td} font-semibold`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} ledgers</span></td></tr>;
     const subtotal = <tr key={`${key}-subtotal`} className="bg-slate-50 font-semibold text-slate-800"><td className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal</td>{[totals.openingDebit, totals.openingCredit, totals.debit, totals.credit, totals.closingDebit, totals.closingCredit].map((value, col) => <td key={col} className={`${td} border-t border-slate-200 whitespace-nowrap text-right tabular-nums`}>{value ? fmtMinor(value) : "—"}</td>)}</tr>;
     const body = node.children.length ? renderSummaryGroupRows(node.children, `${key}/`) : node.rows.map(summaryLedgerRow);
-    return [groupHeader, ...body, subtotal];
+    return totalsPlacement === "above" ? [groupHeader, subtotal, ...body] : [groupHeader, ...body, subtotal];
   });
   const renderSummaryMobileGroups = (nodes: LedgerGroupNode<LedgerReportResult["summary"][number]>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
     const key = `${prefix}${node.field}-${i}-${node.label}`, totals = summarySubtotal(node.rows);
@@ -478,14 +481,15 @@ export default function LedgerReportScreen(p: {
         <div className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1.5 border-t border-slate-100 pt-2 text-[11px]">{["Opening Dr", "Opening Cr", "Period Dr", "Period Cr", "Closing Dr", "Closing Cr"].map((label, at) => <div key={label}><div className="text-slate-400">{label}</div><b className="tabular-nums">{amounts[at] ? fmtMinor(amounts[at]) : "—"}</b></div>)}</div>
       </article>;
     });
-    return [<section key={key} className="space-y-2 rounded-lg border border-cobalt-100 bg-cobalt-50/40 p-2"><h3 className="text-[12px] font-semibold text-slate-700">{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}</h3>{body}<div className="grid grid-cols-3 gap-1 border-t border-slate-200 pt-1 text-[9px] text-slate-500">{["Opening Dr", "Opening Cr", "Period Dr", "Period Cr", "Closing Dr", "Closing Cr"].map((label, at) => <div key={label}>{label}: <b className="text-slate-700">{values[at] ? fmtMinor(values[at]) : "—"}</b></div>)}</div></section>];
+    const subtotal = <div key={`${key}-subtotal`} className="grid grid-cols-3 gap-1 border-t border-slate-200 pt-1 text-[9px] text-slate-500">{["Opening Dr", "Opening Cr", "Period Dr", "Period Cr", "Closing Dr", "Closing Cr"].map((label, at) => <div key={label}>{label}: <b className="text-slate-700">{values[at] ? fmtMinor(values[at]) : "—"}</b></div>)}</div>;
+    return [<section key={key} className="space-y-2 rounded-lg border border-cobalt-100 bg-cobalt-50/40 p-2"><h3 className="text-[12px] font-semibold text-slate-700">{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}</h3>{totalsPlacement === "above" && subtotal}{body}{totalsPlacement === "below" && subtotal}</section>];
   });
   const renderLineGroupRows = (nodes: LedgerGroupNode<LedgerReportRow>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
     const key = `${prefix}${node.field}-${i}-${node.label}`, totals = lineSubtotal(node);
     const header = <tr key={`${key}-header`} className="bg-cobalt-50/70"><td colSpan={cols} className={`${td} font-semibold text-slate-700`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} rows on this page</span></td></tr>;
     const body = node.children.length ? renderLineGroupRows(node.children, `${key}/`) : node.rows.map(lineRow);
     const subtotal = <tr key={`${key}-subtotal`} className="bg-slate-50 font-semibold text-slate-800"><td colSpan={cols - 3} className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal · {totals.count} rows{totals.count > node.rows.length ? ` (${node.rows.length} on this page)` : ""}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.debit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.credit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{balanceOf(totals.debit - totals.credit)}</td></tr>;
-    return [header, ...body, subtotal];
+    return totalsPlacement === "above" ? [header, subtotal, ...body] : [header, ...body, subtotal];
   });
   const renderLineMobileGroups = (nodes: LedgerGroupNode<LedgerReportRow>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
     const key = `${prefix}${node.field}-${i}-${node.label}`, totals = lineSubtotal(node), body = node.children.length ? renderLineMobileGroups(node.children, `${key}/`) : node.rows.map((r) => {
@@ -499,7 +503,8 @@ export default function LedgerReportScreen(p: {
         {open && <div className="border-t border-slate-200 bg-slate-50 p-3"><RowDetail r={r} show={detailShow} /></div>}
       </article>;
     });
-    return [<section key={key} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2"><h3 className="text-[12px] font-semibold text-slate-700">{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{totals.count} rows{totals.count > node.rows.length ? ` · ${node.rows.length} on this page` : ""}</span></h3>{body}<div className="flex justify-between border-t border-slate-200 pt-1 text-[10px] text-slate-500"><span>Subtotal</span><span className="tabular-nums">Dr {amount(fmtMinor(totals.debit))} · Cr {amount(fmtMinor(totals.credit))} · Net {balanceOf(totals.debit - totals.credit)}</span></div></section>];
+    const subtotal = <div key={`${key}-subtotal`} className="flex justify-between border-t border-slate-200 pt-1 text-[10px] text-slate-500"><span>Subtotal</span><span className="tabular-nums">Dr {amount(fmtMinor(totals.debit))} · Cr {amount(fmtMinor(totals.credit))} · Net {balanceOf(totals.debit - totals.credit)}</span></div>;
+    return [<section key={key} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2"><h3 className="text-[12px] font-semibold text-slate-700">{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{totals.count} rows{totals.count > node.rows.length ? ` · ${node.rows.length} on this page` : ""}</span></h3>{totalsPlacement === "above" && subtotal}{body}{totalsPlacement === "below" && subtotal}</section>];
   });
   const edgeTitle = "Posted entries of this ledger for the whole period, whatever filters are set";
 
@@ -539,6 +544,7 @@ export default function LedgerReportScreen(p: {
               return <label key={field.id} className={`flex items-center gap-2 rounded px-1.5 py-1.5 text-[11px] ${!checked && groupByFields.length >= 3 ? "text-slate-400" : "hover:bg-slate-50"}`}><input type="checkbox" checked={checked} disabled={!checked && groupByFields.length >= 3} onChange={(e) => setGroupField(field.id, e.target.checked)} className="h-3.5 w-3.5 accent-cobalt-700" /><span className="min-w-0 flex-1">{field.label}</span><span className="shrink-0 text-[9px] text-slate-400">{field.summary ? "Summary + Lines" : "Lines/Details"}</span></label>;
             })}</div>
             {viewMode === "summary" && groupByFields.some((field) => !LEDGER_GROUP_FIELDS.find((f) => f.id === field)?.summary) && <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-[10px] text-amber-800">Transaction-level groups are retained but take effect in Lines/Details only. Summary totals are not allocated to transaction categories.</p>}
+            <fieldset className="mt-2 border-t border-slate-100 pt-2"><legend className="text-[11px] font-semibold text-slate-700">Group totals placement</legend><div className="mt-1 flex gap-4 text-[11px]"><label className="flex items-center gap-1.5"><input type="radio" name="ledger-group-totals-placement" checked={totalsPlacement === "below"} onChange={() => chooseTotalsPlacement("below")} className="accent-cobalt-700" />Below each group</label><label className="flex items-center gap-1.5"><input type="radio" name="ledger-group-totals-placement" checked={totalsPlacement === "above"} onChange={() => chooseTotalsPlacement("above")} className="accent-cobalt-700" />Above each group</label></div></fieldset>
             <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2"><span className="text-[10px] text-slate-400">Unassigned values stay visible.</span><button type="button" className="text-[11px] font-medium text-cobalt-700 hover:underline" onClick={() => setGroupByFields([])}>Clear grouping</button></div>
           </div>}
         </div>

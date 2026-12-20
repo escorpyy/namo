@@ -59,8 +59,12 @@ describe("Purchase Register: rows", () => {
   it("groups two levels with subtotals, or one row per group", () => {
     const columns = registerColumns(data.termColumns, rows);
     const full = layout(rows, { levels: ["area", "product"], totalsOnly: false, sort: null, order: [], columns });
-    expect(full.map((e) => e.kind === "group" ? `${e.level}:${e.label}:${e.row.basic}` : e.row.product)).toEqual([
-      "0:Birgunj:300", "1:Rice (Rice):100", "Rice", "1:Soap (Soap):200", "Soap", "0:Not set:-40", "1:Oil (Oil):-40", "Oil"]);
+    expect(full.map((e) => e.kind === "row" ? `row:${e.row.product}` : `${e.kind}:${e.level}:${e.label}:${e.row.basic}`)).toEqual([
+      "group:0:Birgunj:300", "group:1:Rice (Rice):100", "row:Rice", "subtotal:1:Rice (Rice):100", "group:1:Soap (Soap):200", "row:Soap", "subtotal:1:Soap (Soap):200", "subtotal:0:Birgunj:300",
+      "group:0:Not set:-40", "group:1:Oil (Oil):-40", "row:Oil", "subtotal:1:Oil (Oil):-40", "subtotal:0:Not set:-40"]);
+    const above = layout(rows, { levels: ["area", "product"], totalsOnly: false, totalsPlacement: "above", sort: null, order: [], columns });
+    expect(above.some((e) => e.kind === "subtotal")).toBe(false);
+    expect(above.slice(0, 4).map((e) => e.kind)).toEqual(["group", "group", "row", "group"]);
     const totals = layout(rows, { levels: ["area"], totalsOnly: true, sort: { id: "basic", dir: 1 }, order: [], columns });
     expect(totals.map((e) => e.row.basic)).toEqual([-40, 300]);
   });

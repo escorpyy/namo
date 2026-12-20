@@ -11,6 +11,7 @@ import {
 import { moveColumn, orderColumns, readStored, store, withSetup, type Setup } from "../../lib/purchaseRegisterSetups";
 import type { StatusInfo } from "../../types";
 import { adToBs, bsToAd } from "../../lib/nepaliDate";
+import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 const FETCH = 1000, DRAWN = 1000;
 const money = (v: string | number | undefined) => groupIN(Number(v || 0).toFixed(2));
@@ -82,7 +83,7 @@ export function Menu({ label, icon, open, onToggle, wide, children }: { label: s
 }
 
 export default function PurchaseRegisterScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [period, setPeriod] = useState({ from: p.fyStart, to: p.fyEnd });
@@ -90,6 +91,7 @@ export default function PurchaseRegisterScreen(p: {
   const [filters, setFilters] = useState<Filters>(startFilters);
   const [levels, setLevels] = useState<string[]>([]);
   const [totalsOnly, setTotalsOnly] = useState(false);
+  const [totalsPlacement, setTotalsPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>(null);
   const [order, setOrder] = useState<string[]>([]);
@@ -135,7 +137,7 @@ export default function PurchaseRegisterScreen(p: {
   const allRows = useMemo(() => data ? registerRows(data, p.calendar) : [], [data, p.calendar]);
   const rows = useMemo(() => filterRows(allRows, filters, search), [allRows, filters, search]);
   const columns = useMemo(() => registerColumns(data?.termColumns ?? [], rows), [data, rows]);
-  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, sort, order, columns: [...columns, ...levels.map((id): RegisterColumn => ({ id: `by:${id}`, label: id, kind: "text", value: (r) => [r.dims[id]].flat().join(", ") })), { id: "bills", label: "Bills", kind: "qty", value: (r) => r.bills }] }), [rows, levels, totalsOnly, sort, order, columns]);
+  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, totalsPlacement, sort, order, columns: [...columns, ...levels.map((id): RegisterColumn => ({ id: `by:${id}`, label: id, kind: "text", value: (r) => [r.dims[id]].flat().join(", ") })), { id: "bills", label: "Bills", kind: "qty", value: (r) => r.bills }] }), [rows, levels, totalsOnly, totalsPlacement, sort, order, columns]);
   const bodyRows = useMemo(() => entries.flatMap((e) => e.kind === "row" ? [e.row] : []), [entries]);
   const grand = useMemo(() => rows.length ? collapse(rows, "total") : null, [rows]);
   const summed = totalsOnly && levels.length > 0;
@@ -172,6 +174,7 @@ export default function PurchaseRegisterScreen(p: {
   const options = useMemo(() => [...new Set([...allRows.flatMap((r) => [r.dims[dimension]].flat()), ...(filters[dimension] ?? [])])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [allRows, dimension, filters]);
   const tick = (value: string, on: boolean) => { setFilters((f) => ({ ...f, [dimension]: on ? [...(f[dimension] ?? []), value] : (f[dimension] ?? []).filter((v) => v !== value) })); setOrder([]); };
   const setLevel = (at: number, id: string) => { setLevels((l) => { const next = l.slice(0, at); if (id) next.push(id); if (at === 0 && l[1] && l[1] !== id && id) next.push(l[1]); return next; }); setOrder([]); };
+  const chooseTotalsPlacement = (value: GroupTotalsPlacement) => { setTotalsPlacement(value); writeGroupTotalsPlacement(p.userId, value); };
   const clickSort = (id: string) => { setOrder([]); setSort((s) => s?.id !== id ? { id, dir: 1 } : s.dir === 1 ? { id, dir: -1 } : null); };
   const months = useMemo(() => monthsOf(p.fyStart, p.fyEnd, p.calendar), [p.fyStart, p.fyEnd, p.calendar]);
   const pick = (from: string, to: string) => { setPeriod({ from, to }); setMenu(""); };
@@ -244,6 +247,7 @@ export default function PurchaseRegisterScreen(p: {
             </select>
           </label>)}
           <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={totalsOnly} disabled={!levels.length} onChange={(e) => { setTotalsOnly(e.target.checked); setOrder([]); }} />Totals only (one row per group)</label>
+          <fieldset className="mt-2 border-t border-slate-200 pt-2"><legend className="font-medium text-slate-600">Group totals</legend><div className="mt-1 flex gap-3"><label className="flex items-center gap-1.5"><input type="radio" name="purchase-group-totals-placement" checked={totalsPlacement === "below"} onChange={() => chooseTotalsPlacement("below")} />Below each group</label><label className="flex items-center gap-1.5"><input type="radio" name="purchase-group-totals-placement" checked={totalsPlacement === "above"} onChange={() => chooseTotalsPlacement("above")} />Above each group</label></div></fieldset>
         </Menu>
         <Menu label="Columns" icon={<Columns3 size={13} />} open={menu === "columns"} onToggle={toggleMenu("columns")}>
           <div className="mb-1 flex gap-2 border-b border-slate-200 pb-1">
@@ -311,8 +315,12 @@ export default function PurchaseRegisterScreen(p: {
                 const lead = Math.max(1, visible.findIndex((c) => c.kind === "money"));
                 return <tr key={`g:${e.key}`} className={e.level === 0 ? "bg-slate-200/70" : "bg-slate-100/80"}>
                   <td colSpan={lead} className={`${td} font-semibold`} style={{ paddingLeft: 10 + e.level * 16 }}>{e.label}</td>
-                  {visible.slice(lead).map((c) => <td key={c.id} className={`${td} text-right font-semibold tabular-nums`}>{c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}
+                  {visible.slice(lead).map((c) => <td key={c.id} className={`${td} text-right font-semibold tabular-nums`}>{totalsPlacement === "above" && c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}
                 </tr>;
+              }
+              if (e.kind === "subtotal") {
+                const lead = Math.max(1, visible.findIndex((c) => c.kind === "money"));
+                return <tr key={`s:${e.key}`} className="bg-slate-50 font-semibold text-slate-700"><td colSpan={lead} className={`${td} border-t border-slate-300`} style={{ paddingLeft: 10 + e.level * 16 }}>Subtotal · {e.label}</td>{visible.slice(lead).map((c) => <td key={c.id} className={`${td} border-t border-slate-300 text-right tabular-nums`}>{c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}</tr>;
               }
               const r = e.row, at = ++seq;
               const open = () => { if (r.billId) p.onOpenSource("purchase-bills", r.billId); };

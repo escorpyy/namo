@@ -10,6 +10,7 @@ import { moveColumn, orderColumns, readStored, store, withSetup, type Setup } fr
 import { Menu, monthRange, monthsOf } from "./PurchaseRegisterScreen";
 import type { StatusInfo } from "../../types";
 import { adToBs } from "../../lib/nepaliDate";
+import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 // STOCK LEDGER REPORT. Works like the Purchase Register (period, filter, group by, columns, saved setups, search, export, click a line to open its document),
 // on stock movements. "Quantity" is the plain ledger; "Quantity and value" adds value by the Stock Valuation rules (the server does the costing).
@@ -43,7 +44,7 @@ function cellText(c: LedgerColumn, r: LedgerRow, calendar: "BS" | "AD"): string 
 }
 
 export default function StockLedgerScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [period, setPeriod] = useState({ from: p.fyStart, to: p.fyEnd });
@@ -51,6 +52,7 @@ export default function StockLedgerScreen(p: {
   const [filters, setFilters] = useState<Filters>({});
   const [levels, setLevels] = useState<string[]>(["product"]);
   const [totalsOnly, setTotalsOnly] = useState(false);
+  const [totalsPlacement, setTotalsPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>(null);
   const [shown, setShown] = useState<Record<string, boolean>>(() => readStored(SHOWN_STORE, {}));
@@ -89,7 +91,7 @@ export default function StockLedgerScreen(p: {
   const rows = useMemo(() => filterRows(allRows, filters, search), [allRows, filters, search]);
   const columns = useMemo(() => ledgerColumns(valued), [valued]);
   const split = splitsBuckets(levels, filters);
-  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, sort, columns, split }), [rows, levels, totalsOnly, sort, columns, split]);
+  const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, totalsPlacement, sort, columns, split }), [rows, levels, totalsOnly, totalsPlacement, sort, columns, split]);
   const bodyRows = useMemo(() => entries.flatMap((e) => e.kind === "row" ? [e.row] : []), [entries]);
   const grand = useMemo(() => rows.length ? collapse(rows, "total", split) : null, [rows, split]);
   const summed = totalsOnly && levels.length > 0;
@@ -124,6 +126,7 @@ export default function StockLedgerScreen(p: {
   const options = useMemo(() => [...new Set([...allRows.map((r) => r.dims[dimension]), ...(filters[dimension] ?? [])])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [allRows, dimension, filters]);
   const tick = (value: string, on: boolean) => setFilters((f) => ({ ...f, [dimension]: on ? [...(f[dimension] ?? []), value] : (f[dimension] ?? []).filter((v) => v !== value) }));
   const setLevel = (at: number, id: string) => setLevels((l) => { const next = l.slice(0, at); if (id) next.push(id); if (at === 0 && l[1] && l[1] !== id && id) next.push(l[1]); return next; });
+  const chooseTotalsPlacement = (value: GroupTotalsPlacement) => { setTotalsPlacement(value); writeGroupTotalsPlacement(p.userId, value); };
   const clickSort = (id: string) => setSort((s) => s?.id !== id ? { id, dir: 1 } : s.dir === 1 ? { id, dir: -1 } : null);
   const months = useMemo(() => monthsOf(p.fyStart, p.fyEnd, p.calendar), [p.fyStart, p.fyEnd, p.calendar]);
   const pick = (from: string, to: string) => { setPeriod({ from, to }); setMenu(""); };
@@ -196,6 +199,7 @@ export default function StockLedgerScreen(p: {
             </select>
           </label>)}
           <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={totalsOnly} disabled={!levels.length} onChange={(e) => setTotalsOnly(e.target.checked)} />Totals only (one row per group)</label>
+          <fieldset className="mt-2 border-t border-slate-200 pt-2"><legend className="font-medium text-slate-600">Group totals</legend><div className="mt-1 flex gap-3"><label className="flex items-center gap-1.5"><input type="radio" name="stock-group-totals-placement" checked={totalsPlacement === "below"} onChange={() => chooseTotalsPlacement("below")} />Below each group</label><label className="flex items-center gap-1.5"><input type="radio" name="stock-group-totals-placement" checked={totalsPlacement === "above"} onChange={() => chooseTotalsPlacement("above")} />Above each group</label></div></fieldset>
         </Menu>
         <Menu label="Columns" icon={<Columns3 size={13} />} open={menu === "columns"} onToggle={toggleMenu("columns")}>
           <div className="mb-1 flex gap-2 border-b border-slate-200 pb-1">
@@ -257,7 +261,7 @@ export default function StockLedgerScreen(p: {
       {error ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{error}</p> : null}
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
         {busy && !data ? <p className="text-slate-500">Loading…</p> : grand ? (
-          <table className="w-full border-collapse whitespace-nowrap text-[12.5px]">
+          <table className="lg-ledger w-full whitespace-nowrap text-[12.5px]">
             <thead><tr>{visible.map((c) => <th key={c.id} aria-sort={sort?.id === c.id ? sort.dir === 1 ? "ascending" : "descending" : undefined} className={`${th} ${numeric(c) ? "text-right" : "text-left"}`}>
               <button type="button" className="font-semibold" onClick={() => clickSort(c.id)}>{c.label}{sort?.id === c.id ? sort.dir === 1 ? " ▲" : " ▼" : ""}</button>
             </th>)}</tr></thead>
@@ -268,8 +272,12 @@ export default function StockLedgerScreen(p: {
                 const lead = Math.max(1, visible.findIndex(numeric));
                 return <tr key={`g:${e.key}`} className={e.level === 0 ? "bg-slate-200/70" : "bg-slate-100/80"}>
                   <td colSpan={lead} className={`${td} font-semibold`} style={{ paddingLeft: 10 + e.level * 16 }}>{e.label}</td>
-                  {visible.slice(lead).map((c) => <td key={c.id} className={`${td} text-right font-semibold tabular-nums`}>{c.kind === "qty" || c.kind === "money" ? cellText(c, e.row, p.calendar) : ""}</td>)}
+                  {visible.slice(lead).map((c) => <td key={c.id} className={`${td} text-right font-semibold tabular-nums`}>{totalsPlacement === "above" && (c.kind === "qty" || c.kind === "money") ? cellText(c, e.row, p.calendar) : ""}</td>)}
                 </tr>;
+              }
+              if (e.kind === "subtotal") {
+                const lead = Math.max(1, visible.findIndex(numeric));
+                return <tr key={`s:${e.key}`} className="bg-slate-50 font-semibold text-slate-700"><td colSpan={lead} className={`${td} border-t border-slate-300`} style={{ paddingLeft: 10 + e.level * 16 }}>Subtotal · {e.label}</td>{visible.slice(lead).map((c) => <td key={c.id} className={`${td} border-t border-slate-300 text-right tabular-nums`}>{c.kind === "qty" || c.kind === "money" ? cellText(c, e.row, p.calendar) : ""}</td>)}</tr>;
               }
               const r = e.row;
               const open = () => { if (r.screen && r.docId) p.onOpenSource(r.screen, r.docId); };

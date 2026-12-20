@@ -107,8 +107,8 @@ export function sortRows<T>(items: T[], row: (item: T) => RegisterRow, sort: Sor
   return column ? items.slice().sort((a, b) => sort!.dir * compare(column.value(row(a)), column.value(row(b)))) : items;
 }
 
-export type Entry = { kind: "group"; level: number; label: string; key: string; row: RegisterRow } | { kind: "row"; row: RegisterRow };
-type Options = { levels: string[]; totalsOnly: boolean; sort: Sort; order: string[]; columns: RegisterColumn[] };
+export type Entry = { kind: "group" | "subtotal"; level: number; label: string; key: string; row: RegisterRow } | { kind: "row"; row: RegisterRow };
+type Options = { levels: string[]; totalsOnly: boolean; sort: Sort; order: string[]; columns: RegisterColumn[]; totalsPlacement?: "above" | "below" };
 
 /** What the table shows, top to bottom. With totals only, each innermost group is one row. */
 export function layout(rows: RegisterRow[], o: Options): Entry[] {
@@ -122,7 +122,9 @@ export function layout(rows: RegisterRow[], o: Options): Entry[] {
       // the group's own name goes in front of its sibling rows: arrange them like rows
       return arrange(groups.map((g) => g.row), o.order).map((row) => ({ kind: "row", row }));
     }
-    return groups.flatMap((g): Entry[] => [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key)]);
+    return groups.flatMap((g): Entry[] => o.totalsPlacement === "above"
+      ? [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key)]
+      : [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key), { kind: "subtotal", level, label: g.label, key: g.key, row: g.row }]);
   };
   return walk(rows, 0, "");
 }

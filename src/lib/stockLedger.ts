@@ -136,9 +136,9 @@ function sortBy<T>(items: T[], row: (item: T) => LedgerRow, sort: Sort, columns:
   return column ? items.slice().sort((a, b) => sort!.dir * compare(column.value(row(a)), column.value(row(b)))) : items;
 }
 
-export type Entry = { kind: "group"; level: number; label: string; key: string; row: LedgerRow } | { kind: "row"; row: LedgerRow };
+export type Entry = { kind: "group" | "subtotal"; level: number; label: string; key: string; row: LedgerRow } | { kind: "row"; row: LedgerRow };
 /** `split`: the lines are cut by location or batch somewhere (a filter), so a product's value cannot be told per piece */
-type Options = { levels: string[]; totalsOnly: boolean; sort: Sort; columns: LedgerColumn[]; split?: boolean };
+type Options = { levels: string[]; totalsOnly: boolean; sort: Sort; columns: LedgerColumn[]; split?: boolean; totalsPlacement?: "above" | "below" };
 export const splitsBuckets = (levels: string[], filters: Filters) => levels.some((l) => l === "location" || l === "batch") || ["location", "batch"].some((id) => filters[id]?.length);
 
 /** What the table shows, top to bottom. With totals only, each innermost group is one row. Opening balances stay first inside their group. */
@@ -151,7 +151,9 @@ export function layout(rows: LedgerRow[], o: Options): Entry[] {
     let groups = [...by].sort((a, b) => compare(a[0], b[0])).map(([label, members]) => ({ label, members, key: `${path}/${label}`, row: collapse(members, `${path}/${label}`, split) }));
     groups = sortBy(groups, (g) => g.row, o.sort, o.columns);
     if (o.totalsOnly && level === o.levels.length - 1) return groups.map((g) => ({ kind: "row", row: g.row }));
-    return groups.flatMap((g): Entry[] => [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key)]);
+    return groups.flatMap((g): Entry[] => o.totalsPlacement === "above"
+      ? [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key)]
+      : [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key), { kind: "subtotal", level, label: g.label, key: g.key, row: g.row }]);
   };
   return walk(rows, 0, "");
 }
