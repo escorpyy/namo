@@ -50,11 +50,10 @@
   .ledger .font-mono { @apply font-ledger-mono; letter-spacing: 0; }
   .ledger ::selection { background: #cbd9ff; }
 
-  /* Colour hierarchy (most important first): yellow = the cell being typed in, white = what you read, black = what you can write,
-     mid-tone = the body behind it all, so the white has something to stand out from. */
-  .app-body { background-color: #aeb9cc; }
-  /* Ledger screens are transparent so the body colour shows between the white cards. */
-  .app-body > .ledger { background-color: transparent; }
+  /* Colour scheme: the whole workspace is a mid-dark green with white text; inputs are off-white with black text;
+     the field being typed in is yellow (rule near the end of this file). See the ".app-body" block at the end for the overrides. */
+  .app-body { background-color: #2f4d43; color: #fff; }
+  .app-body > .ledger { background-color: transparent; color: #fff; }
 
   /* Statement Designer — a paper-and-inspector surface inspired by the reference app,
      scoped so the rest of Namo keeps its ERP visual language. */
@@ -240,25 +239,35 @@ textarea:focus:not(:disabled):not([readonly]) {
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input, textarea):disabled::placeholder { color: transparent !important; -webkit-text-fill-color: transparent; }
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) select:disabled:has(> option[value=""]:checked) { color: transparent !important; -webkit-text-fill-color: transparent; }
 
-/* WRITE surface: an editable field that is not being typed in is black with light text.
-   (Focus turns it yellow - see the rule above; locked fields are white, like anything else you only read.) */
-:is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea).fld:not(:focus):not(:disabled):not([readonly]),
-.lg-grid .fld:not(:focus):not(:disabled):not([readonly]):not(.fld-err),
-.lg-grid .fld:not(:focus):not(:disabled):not([readonly]):not(.fld-err):hover {
-  background-color: #0b0f19;
-  color: #f8fafc;
-  -webkit-text-fill-color: #f8fafc;
-  border-color: #3b4458;
-  color-scheme: dark;
-}
-.fld:not(:focus):not(:disabled):not([readonly])::placeholder { color: #8b95a9; -webkit-text-fill-color: #8b95a9; }
-.fld:not(:focus):not(:disabled):not([readonly]) option { background-color: #0b0f19; color: #f8fafc; }
-/* the active cell: yellow, black text, as before */
-.fld:focus:not(:disabled):not([readonly]) { color: #111827; -webkit-text-fill-color: #111827; color-scheme: light; }
 
-/* READ surface: locked and read-only fields are white with dark ink */
-.fld:is(:disabled, [readonly]):not(.fld-err) {
-  background-color: #fff;
-  color: theme("colors.ink.DEFAULT");
-  -webkit-text-fill-color: theme("colors.ink.DEFAULT");
+/* ===== Green workspace: white text on mid-dark green, off-white inputs ===== */
+.app-body { --xl-line: rgba(255, 255, 255, 0.22); }
+/* panels, cards, tables: a slightly lighter green than the body */
+.app-body :is(.bg-white, .lg-card, .purchase-tab-panel, .lg-chip, .purchase-tab-active) { background-color: #38594e; }
+.app-body :is(.bg-slate-50, .bg-slate-100, .bg-slate-100\/80, .lg-th, .xl-head, .xl-table thead th, .xl-table tfoot td, .xl-rowhead, .lg-count, .purchase-tab-badge) { background-color: #2a463d; }
+.app-body :is(.border-slate-100, .border-slate-200, .border-slate-300, .lg-card, .lg-card-head, .purchase-tabs, .purchase-tab-panel, .lg-chip, .lg-th) { border-color: rgba(255, 255, 255, 0.22); }
+.app-body .lg-ledger :is(th, td) { border-color: rgba(255, 255, 255, 0.35); }
+.app-body :is(.xl-table tbody tr:hover, .lg-row:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover) { background-color: rgba(255, 255, 255, 0.1); }
+.app-body :is(.xl-table tbody tr:focus, .lg-row:focus, .lg-row[aria-selected="true"], .xl-table tbody tr[aria-selected="true"]) { background-color: rgba(255, 255, 255, 0.16); }
+/* text: white, with a lighter-green tint for the secondary text */
+.app-body :is(.text-ink, .text-slate-900, .text-slate-800, .text-slate-700, .text-black, .lg-title, .lg-card-title, .lg-chip b, .purchase-tab-label, .xl-table tfoot td) { color: #fff; }
+.app-body :is(.text-slate-600, .text-slate-500, .text-slate-400, .lg-label, .lg-card-hint, .lg-chip, .lg-count, .purchase-tab-detail, .purchase-tab-badge, .xl-head, .xl-table thead th, .xl-rowhead, .lg-th) { color: #d3e3dc; }
+/* buttons (not the coloured primary / danger ones) */
+.app-body .btn:not(.btn-primary):not(.btn-danger) { background-color: #44695c; border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+.app-body .btn:not(.btn-primary):not(.btn-danger):hover { background-color: #4f7667; }
+
+/* INPUTS: off-white background, black text. Focus turns them yellow (rule above). */
+.app-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea):not(:focus),
+.app-body .lg-grid .fld:not(:focus):not(.fld-err),
+.app-body .lg-grid .fld:not(:focus):not(:disabled):not(.fld-err):hover,
+.app-body :is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled {
+  background-color: #f4f1e8 !important;
+  color: #111827;
+  -webkit-text-fill-color: #111827;
+  border-color: #b9b5a6;
+  color-scheme: light;
 }
+.app-body :is(input, textarea)::placeholder { color: #7a7d78; -webkit-text-fill-color: #7a7d78; }
+.app-body select option { background-color: #f4f1e8; color: #111827; }
+.app-body :is(input, select, textarea):focus:not(:disabled):not([readonly]) { color: #111827; -webkit-text-fill-color: #111827; }
+.app-body :is(input, select, textarea).fld-err:not(:focus) { border-color: #dc2626; }
