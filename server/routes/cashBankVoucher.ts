@@ -63,7 +63,7 @@ cashBankVoucherRouter.get("/register", wrap(async (req, res) => {
     from: q(req, "from"), to: q(req, "to"), kind: kind as ReceiptPaymentKind, status: status as ReceiptPaymentStatus,
     cashBankLedgerId: optWhole(q(req, "cashBankLedgerId"), "cashBankLedgerId"), generalLedgerId: optWhole(q(req, "generalLedgerId"), "generalLedgerId"),
     subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), instrumentType: q(req, "instrumentType"), search: q(req, "search")?.slice(0, 80),
-    limit: optWhole(q(req, "limit"), "limit"), offset: optWhole(q(req, "offset"), "offset"),
+    limit: optWhole(q(req, "limit"), "limit"), offset: Number(q(req, "offset") ?? 0),
   }));
 }));
 

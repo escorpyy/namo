@@ -191,7 +191,7 @@ export async function financialNoteRegister(f: FinancialNoteRegisterFilter) {
       .innerJoin(S.journalVoucher, eq(S.journalVoucher.id, N.journalVoucherId)).where(condition);
     const [totals] = await tx.select({
       totalAmount: sql<string>`coalesce(sum(${N.totalAmount}), 0)::text`,
-      appliedAmount: sql<string>`coalesce(sum(${applied}), 0)::text`,
+      appliedAmount: sql<string>`coalesce(sum((${applied})::numeric), 0)::text`,
     }).from(N).innerJoin(S.generalLedger, eq(S.generalLedger.id, N.partyGLId))
       .leftJoin(S.subLedger, eq(S.subLedger.id, N.subLedgerId))
       .innerJoin(S.journalVoucher, eq(S.journalVoucher.id, N.journalVoucherId)).where(condition);

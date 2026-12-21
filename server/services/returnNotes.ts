@@ -407,41 +407,41 @@ export type ReturnRegisterFilter = {
 
 /** One report list for sales returns and purchase returns (both standalone notes and bill-linked purchase returns). */
 export function listReturnRegister(f: ReturnRegisterFilter) {
-  const noteWhere: SQL[] = [eq(S.returnNote.companyId, f.companyId), eq(S.returnNote.branchId, f.branchId), eq(S.returnNote.kind, f.kind)];
-  const billWhere: SQL[] = [eq(S.purchaseBill.companyId, f.companyId), eq(S.purchaseBill.branchId, f.branchId), sql`(
-    ${S.purchaseBill.returnOfBillId} is not null or exists (
-      select 1 from "PurchaseBill" original_return where original_return.id = ${S.purchaseBill.reversalOfId} and original_return."returnOfBillId" is not null
+  const noteWhere: SQL[] = [sql`n."companyId" = ${f.companyId}`, sql`n."branchId" = ${f.branchId}`, sql`n."kind" = ${f.kind}`];
+  const billWhere: SQL[] = [sql`b."companyId" = ${f.companyId}`, sql`b."branchId" = ${f.branchId}`, sql`(
+    b."returnOfBillId" is not null or exists (
+      select 1 from "PurchaseBill" original_return where original_return.id = b."reversalOfId" and original_return."returnOfBillId" is not null
     )
   )`];
   if (f.from) {
     const d = new Date(`${f.from}T00:00:00.000Z`);
-    noteWhere.push(sql`${S.returnNote.noteDate} >= ${d}`); billWhere.push(sql`${S.purchaseBill.invoiceDate} >= ${d}`);
+    noteWhere.push(sql`n."noteDate" >= ${f.from}::date`); billWhere.push(sql`b."invoiceDate" >= ${f.from}::date`);
   }
   if (f.to) {
     const d = new Date(`${f.to}T00:00:00.000Z`);
-    noteWhere.push(sql`${S.returnNote.noteDate} <= ${d}`); billWhere.push(sql`${S.purchaseBill.invoiceDate} <= ${d}`);
+    noteWhere.push(sql`n."noteDate" <= ${f.to}::date`); billWhere.push(sql`b."invoiceDate" <= ${f.to}::date`);
   }
-  if (f.partyGLId) { noteWhere.push(eq(S.returnNote.partyGLId, f.partyGLId)); billWhere.push(eq(S.purchaseBill.vendorGLId, f.partyGLId)); }
-  if (f.subLedgerId) { noteWhere.push(eq(S.returnNote.subLedgerId, f.subLedgerId)); billWhere.push(eq(S.purchaseBill.subLedgerId, f.subLedgerId)); }
-  if (f.agentId) { noteWhere.push(eq(S.returnNote.agentId, f.agentId)); billWhere.push(eq(S.purchaseBill.agentId, f.agentId)); }
+  if (f.partyGLId) { noteWhere.push(sql`n."partyGLId" = ${f.partyGLId}`); billWhere.push(sql`b."vendorGLId" = ${f.partyGLId}`); }
+  if (f.subLedgerId) { noteWhere.push(sql`n."subLedgerId" = ${f.subLedgerId}`); billWhere.push(sql`b."subLedgerId" = ${f.subLedgerId}`); }
+  if (f.agentId) { noteWhere.push(sql`n."agentId" = ${f.agentId}`); billWhere.push(sql`b."agentId" = ${f.agentId}`); }
   if (f.productId) {
-    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = ${S.returnNote.id} and l."productId" = ${f.productId})`);
-    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${S.purchaseBill.id} and l."productId" = ${f.productId})`);
+    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = n."id" and l."productId" = ${f.productId})`);
+    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = b."id" and l."productId" = ${f.productId})`);
   }
   if (f.locationId) {
-    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = ${S.returnNote.id} and l."locationId" = ${f.locationId})`);
-    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = ${S.purchaseBill.id} and l."locationId" = ${f.locationId})`);
+    noteWhere.push(sql`exists (select 1 from "ReturnNoteLine" l where l."returnNoteId" = n."id" and l."locationId" = ${f.locationId})`);
+    billWhere.push(sql`exists (select 1 from "PurchaseBillLine" l where l."purchaseBillId" = b."id" and l."locationId" = ${f.locationId})`);
   }
   if (f.status) {
     if (!["DRAFT", "POSTED", "REVERSED", "REVERSAL"].includes(f.status)) throw new HttpError(400, `Unknown return status ${f.status}.`, "status");
     if (f.status === "DRAFT" || f.status === "REVERSAL") noteWhere.push(sql`false`);
-    else noteWhere.push(f.status === "REVERSED" ? sql`${S.returnNote.reversedAt} is not null` : sql`${S.returnNote.reversedAt} is null`);
-    const billReversed = sql`exists (select 1 from "PurchaseBill" reversed where reversed."reversalOfId" = ${S.purchaseBill.id} and reversed."isPosted")`;
-    const baseReturn = sql`exists (select 1 from "PurchaseBill" original_return where original_return.id = ${S.purchaseBill.reversalOfId} and original_return."returnOfBillId" is not null)`;
-    billWhere.push(f.status === "DRAFT" ? sql`${S.purchaseBill.reversalOfId} is null and not ${S.purchaseBill.isPosted}`
-      : f.status === "REVERSAL" ? sql`${S.purchaseBill.reversalOfId} is not null and ${baseReturn}`
-      : f.status === "REVERSED" ? sql`${S.purchaseBill.returnOfBillId} is not null and ${S.purchaseBill.isPosted} and ${billReversed}`
-      : sql`${S.purchaseBill.returnOfBillId} is not null and ${S.purchaseBill.isPosted} and not ${billReversed}`);
+    else noteWhere.push(f.status === "REVERSED" ? sql`n."reversedAt" is not null` : sql`n."reversedAt" is null`);
+    const billReversed = sql`exists (select 1 from "PurchaseBill" reversed where reversed."reversalOfId" = b."id" and reversed."isPosted")`;
+    const baseReturn = sql`exists (select 1 from "PurchaseBill" original_return where original_return.id = b."reversalOfId" and original_return."returnOfBillId" is not null)`;
+    billWhere.push(f.status === "DRAFT" ? sql`b."reversalOfId" is null and not b."isPosted"`
+      : f.status === "REVERSAL" ? sql`b."reversalOfId" is not null and ${baseReturn}`
+      : f.status === "REVERSED" ? sql`b."returnOfBillId" is not null and b."isPosted" and ${billReversed}`
+      : sql`b."returnOfBillId" is not null and b."isPosted" and not ${billReversed}`);
   }
 
   return inTx(undefined, async (tx) => {
