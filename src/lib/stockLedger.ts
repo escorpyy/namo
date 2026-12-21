@@ -11,6 +11,21 @@ export const DIMENSIONS: { id: string; label: string; more?: boolean }[] = [
   { id: "month", label: "Month" }, { id: "direction", label: "In / Out" }, { id: "unit", label: "Unit", more: true },
 ];
 export const dimensionLabel = (id: string) => DIMENSIONS.find((d) => d.id === id)?.label ?? id;
+
+/** STOCK MOVEMENT: what moved the stock. Every ledger line falls in exactly one kind, so opening + the kinds = closing. A reversal counts with the document it
+ *  reverses (a reversed purchase bill is a negative purchase); a purchase return is its own kind, as the bill it is booked on says "Purchase return". */
+export const MOVEMENT_KINDS: { id: string; label: string }[] = [
+  { id: "purchase", label: "Purchases" }, { id: "purchaseReturn", label: "Purchase returns" }, { id: "sale", label: "Sales" }, { id: "saleReturn", label: "Sales returns" },
+  { id: "transfer", label: "Transfers" }, { id: "adjustment", label: "Adjustments" }, { id: "physical", label: "Physical count" },
+  { id: "issue", label: "Issues and consumption" }, { id: "production", label: "Finished goods" }, { id: "openingStock", label: "Opening stock" }, { id: "other", label: "Other" },
+];
+const KIND_OF_DOCUMENT: Record<string, string> = {
+  "Purchase bill": "purchase", "Purchase bill reversal": "purchase", "Purchase challan": "purchase", "Purchase return": "purchaseReturn",
+  "Sales invoice": "sale", "Sales invoice reversal": "sale", "Sales challan": "sale", "Sales return": "saleReturn",
+  "Stock transfer": "transfer", "Stock adjustment": "adjustment", "Physical stock": "physical",
+  "Stock issue": "issue", "Stock consumption": "issue", "Stock issue return": "issue", "Finished goods receipt": "production", "Opening stock": "openingStock",
+};
+export const movementKindOf = (docLabel: string) => KIND_OF_DOCUMENT[docLabel] ?? "other";
 // ticks inside one family add together (a whole group plus two other products); different families narrow each other
 const FAMILIES = [["productGroup", "productSubGroup", "product"]];
 
@@ -27,6 +42,7 @@ export type LedgerRow = {
   openValue: number | null; inValue: number; outValue: number; closeValue: number | null;
   openRate: number | null; inRate: number | null; outRate: number | null; balanceRate: number | null; receiptCost: number | null; missingCost: boolean;
   lines: number;
+  /** quantity moved by each kind of movement (signed: out is negative); empty on an opening balance. See MOVEMENT_KINDS. */ moves: Record<string, number>;
   dims: Record<string, string>;
   // where the line sits, so a group can tell its opening and closing from the real running balances (see balances())
   productId: number; bucket: string; /** 0 on an opening balance, then 1, 2, 3 .. along this location + batch */ step: number; /** 1, 2, 3 .. along the whole product */ pstep: number;
@@ -54,6 +70,7 @@ export function ledgerRows(data: StockLedgerResult, calendar: "BS" | "AD"): Ledg
       openRate: Number(r.openQty) > 0 && Number(r.openValue ?? 0) > 0 ? Number(r.openValue) / Number(r.openQty) : null,
       inRate: qty > 0 ? num(r.rate) : null, outRate: qty < 0 ? num(r.rate) : null,
       balanceRate: num(r.balanceRate), receiptCost: num(r.receiptCost), missingCost: !!r.missingCost, lines: 1,
+      moves: opening ? {} : { [movementKindOf(r.docLabel)]: qty },
       productId: r.productId, bucket, step, pstep,
       bucketBefore: opening || r.bucketQty === null ? null : Number(r.bucketQty) - qty,
       valueBefore: opening || r.balanceValue === null || r.balanceValue === undefined ? null : Number(r.balanceValue) - value,
@@ -108,6 +125,12 @@ export function balances(rows: LedgerRow[], splitBuckets = false) {
   return { openQty: r6(openQty), closeQty: r6(closeQty), openValue: r2(openValue), closeValue: r2(closeValue) };
 }
 
+const sumMoves = (rows: LedgerRow[]) => {
+  const out: Record<string, number> = {};
+  for (const r of rows) for (const [k, v] of Object.entries(r.moves)) out[k] = addQty([out[k] ?? 0, v]);
+  return out;
+};
+
 /** One row standing for many: what they share is kept, quantities and values moved are added, opening and closing come from balances(). */
 export function collapse(rows: LedgerRow[], key: string, splitBuckets = false): LedgerRow {
   const first = rows[0];
@@ -123,7 +146,7 @@ export function collapse(rows: LedgerRow[], key: string, splitBuckets = false): 
     openRate: b.openValue !== null && b.openQty !== null && b.openQty > 0 && b.openValue > 0 ? b.openValue / b.openQty : null,
     inRate: inQty > 0 && inValue > 0 ? inValue / inQty : null, outRate: outQty > 0 && outValue > 0 ? outValue / outQty : null,
     balanceRate: b.closeValue !== null && b.closeQty !== null && b.closeQty > 0 && b.closeValue > 0 ? b.closeValue / b.closeQty : null, receiptCost: null, missingCost: rows.some((r) => r.missingCost),
-    lines: rows.length, dims: first.dims, productId: first.productId, bucket: first.bucket, step: 0, pstep: 0, bucketBefore: null, valueBefore: null,
+    lines: rows.length, moves: sumMoves(rows), dims: first.dims, productId: first.productId, bucket: first.bucket, step: 0, pstep: 0, bucketBefore: null, valueBefore: null,
   };
 }
 
@@ -156,6 +179,31 @@ export function layout(rows: LedgerRow[], o: Options): Entry[] {
       : [{ kind: "group", level, label: g.label, key: g.key, row: g.row }, ...walk(g.members, level + 1, g.key), { kind: "subtotal", level, label: g.label, key: g.key, row: g.row }]);
   };
   return walk(rows, 0, "");
+}
+
+/** Stock Movement columns: opening, the net quantity of each kind of movement that happened (`kinds`: only those with a line in the period), closing.
+ *  With values: opening value, value in, value out, closing value (value of each kind is not split: a product's value belongs to the whole product). */
+export function movementColumns(valued: boolean, kinds: string[]): LedgerColumn[] {
+  const base: LedgerColumn[] = [
+    { id: "product", label: "Product", kind: "text", value: (r) => r.product },
+    { id: "code", label: "Code", kind: "text", off: true, value: (r) => r.code },
+    { id: "unit", label: "Unit", kind: "text", value: (r) => r.unit },
+  ];
+  const kindColumns = MOVEMENT_KINDS.filter((k) => kinds.includes(k.id)).map((k): LedgerColumn => ({ id: `kind:${k.id}`, label: k.label, kind: "qty", value: (r) => (r.moves[k.id] ? r.moves[k.id] : r.kind === "GROUP" ? 0 : null) }));
+  const qty: LedgerColumn[] = [
+    { id: "openQty", label: "Opening qty", kind: "qty", value: (r) => (r.kind === "MOVEMENT" && !r.openQty ? null : r.openQty) },
+    ...kindColumns,
+    { id: "inQty", label: "Total in", kind: "qty", off: true, value: (r) => (r.inQty === 0 && r.kind !== "GROUP" ? null : r.inQty) },
+    { id: "outQty", label: "Total out", kind: "qty", off: true, value: (r) => (r.outQty === 0 && r.kind !== "GROUP" ? null : r.outQty) },
+    { id: "closeQty", label: "Closing qty", kind: "qty", value: (r) => r.closeQty },
+  ];
+  if (!valued) return [...base, ...qty];
+  return [...base, ...qty,
+    { id: "openValue", label: "Opening value", kind: "money", value: (r) => (r.kind === "MOVEMENT" && !r.openValue ? null : r.openValue) },
+    { id: "inValue", label: "Value in", kind: "money", value: (r) => (r.inValue === 0 && r.kind !== "GROUP" ? null : r.inValue) },
+    { id: "outValue", label: "Value out", kind: "money", value: (r) => (r.outValue === 0 && r.kind !== "GROUP" ? null : r.outValue) },
+    { id: "closeValue", label: "Closing value", kind: "money", value: (r) => r.closeValue },
+  ];
 }
 
 export function ledgerColumns(valued: boolean): LedgerColumn[] {

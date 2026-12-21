@@ -23,6 +23,7 @@ import {
     "rpt-bank",
     "inv-stock-ledger",
     "inv-stock-summary",
+    "inv-stock-movement",
     "inv-stock-valuation",
     "opening-balance",
     "opening-bills",

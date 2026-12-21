@@ -9,7 +9,7 @@ export const PALETTE_ALIASES: Record<string, string> = {
   "rpt-day-book": "rdb", "rpt-vat": "rvat", "rpt-cash": "rcash", "rpt-bank": "rbank", "rpt-journal": "rjvr",
   "rpt-purchase": "rpur", "rpt-purchase-return": "rpurr", "rpt-sales": "rsal", "rpt-sales-return": "rsalr",
   "rpt-debit-note": "rdn", "rpt-credit-note": "rcn", "rpt-receipt-payment": "rrp", "rpt-outstanding": "rout", "rpt-ageing": "rage",
-  "inv-stock-ledger": "rsl", "inv-stock-summary": "rss", "inv-stock-valuation": "rsv",
+  "inv-stock-ledger": "rsl", "inv-stock-summary": "rss", "inv-stock-movement": "rsm", "inv-stock-valuation": "rsv",
   "fs-ledgers": "rgl", "fs-trial-balance": "rtb", "fs-profit-loss": "rpl", "fs-balance-sheet": "rbs", "fs-cash-flow": "rcf", "fs-owners-equity": "roe", "fs-statement-templates": "rst",
   "nfrs-sme-reporting": "rnsm", "nfrs-sme-trial-balance": "rnstb", "nfrs-sme-profit-loss": "rnspl",
   "nfrs-sme-balance-sheet": "rnsbs", "nfrs-sme-changes-equity": "rnsce", "nfrs-sme-cash-flow": "rnscf",

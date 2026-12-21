@@ -4,7 +4,7 @@ import { stockApi, type StockLedgerResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { DateInput } from "../../components/DateInput";
 import { reportFilterError } from "../../components/reports/ReportFilters";
-import { DIMENSIONS, collapse, dimensionLabel, filterRows, layout, ledgerColumns, ledgerRows, splitsBuckets, type LedgerColumn, type LedgerRow } from "../../lib/stockLedger";
+import { DIMENSIONS, collapse, dimensionLabel, filterRows, layout, ledgerColumns, ledgerRows, movementColumns, splitsBuckets, type LedgerColumn, type LedgerRow } from "../../lib/stockLedger";
 import type { Filters, Sort } from "../../lib/purchaseRegister";
 import { moveColumn, orderColumns, readStored, store, withSetup, type Setup } from "../../lib/purchaseRegisterSetups";
 import { Menu, monthRange, monthsOf } from "./PurchaseRegisterScreen";
@@ -44,16 +44,19 @@ function cellText(c: LedgerColumn, r: LedgerRow, calendar: "BS" | "AD"): string 
 export default function StockLedgerScreen(p: {
   companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
-  /** "summary": one line per product (under its product group) with opening, in, out and balance, values on. Default: the full ledger. */
-  mode?: "ledger" | "summary";
+  /** "summary": one line per product (under its product group) with opening, in, out and balance, values on. "movement": the same lines with the net quantity of each
+   *  kind of movement (purchases, sales, transfers ..) between opening and closing. Default: the full ledger. */
+  mode?: "ledger" | "summary" | "movement";
 }) {
+  const movement = p.mode === "movement";
   const summary = p.mode === "summary";
-  const keys = storeKeys(summary ? "namo.stockSummary" : "namo.stockLedger");
+  const title = movement ? "Stock Movement" : summary ? "Stock Summary" : "Stock Ledger";
+  const keys = storeKeys(movement ? "namo.stockMovement" : summary ? "namo.stockSummary" : "namo.stockLedger");
   const [period, setPeriod] = useState({ from: p.fyStart, to: p.fyEnd });
   const [valued, setValued] = useState<boolean>(() => { const saved = readStored<boolean | null>(keys.valued, null); return saved === null ? summary : saved === true; });
   const [filters, setFilters] = useState<Filters>({});
-  const [levels, setLevels] = useState<string[]>(summary ? ["productGroup", "product"] : ["product"]);
-  const [totalsOnly, setTotalsOnly] = useState(summary);
+  const [levels, setLevels] = useState<string[]>(summary || movement ? ["productGroup", "product"] : ["product"]);
+  const [totalsOnly, setTotalsOnly] = useState(summary || movement);
   const [totalsPlacement, setTotalsPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>(null);
@@ -84,14 +87,15 @@ export default function StockLedgerScreen(p: {
     try {
       const result = await stockApi.ledger({ companyId: p.companyId, branchId: p.branchId, from: period.from, to: period.to, valued });
       if (mine === request.current) setData(result);
-    } catch (e) { if (mine === request.current) setError((e as Error).message || `Could not load the ${summary ? "Stock Summary" : "Stock Ledger"}.`); }
+    } catch (e) { if (mine === request.current) setError((e as Error).message || `Could not load the ${title}.`); }
     finally { if (mine === request.current) setBusy(false); }
   }, [p.companyId, p.branchId, period, periodError, valued]);
   useEffect(() => { void load(); }, [load]);
 
   const allRows = useMemo(() => data ? ledgerRows(data, p.calendar) : [], [data, p.calendar]);
   const rows = useMemo(() => filterRows(allRows, filters, search), [allRows, filters, search]);
-  const columns = useMemo(() => ledgerColumns(valued), [valued]);
+  const kinds = useMemo(() => [...new Set(allRows.flatMap((r) => Object.keys(r.moves)))], [allRows]);
+  const columns = useMemo(() => movement ? movementColumns(valued, kinds) : ledgerColumns(valued), [movement, valued, kinds]);
   const split = splitsBuckets(levels, filters);
   const entries = useMemo(() => layout(rows, { levels, totalsOnly: totalsOnly && levels.length > 0, totalsPlacement, sort, columns, split }), [rows, levels, totalsOnly, totalsPlacement, sort, columns, split]);
   const bodyRows = useMemo(() => entries.flatMap((e) => e.kind === "row" ? [e.row] : []), [entries]);
@@ -144,7 +148,7 @@ export default function StockLedgerScreen(p: {
     const body = bodyRows.map((r) => [...lead.map((id) => csvCell(r.dims[id])), ...visible.map((c) => csvCell(numeric(c) ? c.value(r) : cellText(c, r, p.calendar)))].join(","));
     const blob = new Blob(["﻿" + [head, ...body].join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = url; a.download = `${summary ? "stock-summary" : "stock-ledger"}${valued ? "-with-value" : ""}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    a.href = url; a.download = `${movement ? "stock-movement" : summary ? "stock-summary" : "stock-ledger"}${valued ? "-with-value" : ""}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const periodLabel = `${date(period.from || null, p.calendar)} to ${date(period.to || null, p.calendar)}`;
@@ -156,7 +160,7 @@ export default function StockLedgerScreen(p: {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DocHeader title={summary ? "Stock Summary" : "Stock Ledger"} branchName={p.branchName} fyCode={p.fyCode} />
+      <DocHeader title={title} branchName={p.branchName} fyCode={p.fyCode} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2">
         <Menu label="Period" open={menu === "period"} onToggle={toggleMenu("period")}>
           <label className="block font-medium text-slate-600">From ({p.calendar})<DateInput fieldName="report.from" value={period.from} onChange={(from) => setPeriod((v) => ({ ...v, from }))} calendar={p.calendar} hasError={!!periodError} onBlurField={() => {}} /></label>
