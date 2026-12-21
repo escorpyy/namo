@@ -50,9 +50,10 @@
   .ledger .font-mono { @apply font-ledger-mono; letter-spacing: 0; }
   .ledger ::selection { background: #cbd9ff; }
 
-  /* A calm, light work surface lets green accents feel intentional rather than overwhelming. */
-  .app-body { background-color: #f4f7f4; }
-  .app-body > .ledger { background-color: transparent; }
+  /* Colour scheme: the whole workspace is a mid-dark green with white text; inputs are off-white with black text;
+     the field being typed in is yellow (rule near the end of this file). See the ".app-body" block at the end for the overrides. */
+  .app-body { background-color: #2f4d43; color: #fff; }
+  .app-body > .ledger { background-color: transparent; color: #fff; }
 
   /* Statement Designer — a paper-and-inspector surface inspired by the reference app,
      scoped so the rest of Namo keeps its ERP visual language. */
@@ -239,57 +240,34 @@ textarea:focus:not(:disabled):not([readonly]) {
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) select:disabled:has(> option[value=""]:checked) { color: transparent !important; -webkit-text-fill-color: transparent; }
 
 
-/* Green is the action/selection colour; content remains neutral for legibility.
-   Scope through the app-body content child so the sibling sidebar keeps its own styling. */
-.app-body { --xl-line: #dce6df; }
-.app-body > :not([data-zone="sidebar"]) { background-color: #f4f7f4; }
-.app-body > :not([data-zone="sidebar"]) .btn-primary {
-  background-color: #2f6b50;
-  border-color: #285b44;
-  color: #fff;
-}
-.app-body > :not([data-zone="sidebar"]) .btn-primary:hover:not(:disabled) {
-  background-color: #285b44;
-  border-color: #285b44;
-}
-.app-body > :not([data-zone="sidebar"]) .purchase-tab-active .purchase-tab-icon {
-  background-color: #2f6b50;
-  color: #fff;
-}
-.app-body > :not([data-zone="sidebar"]) .btn:not(.btn-primary):not(.btn-danger) {
-  border-color: #cbd8cf;
-}
-.app-body > :not([data-zone="sidebar"]) .btn:not(.btn-primary):not(.btn-danger):hover:not(:disabled) {
-  background-color: #edf3ef;
-  border-color: #a9c0b1;
-}
-.app-body > :not([data-zone="sidebar"]) .fld:not(:focus):not(:disabled):not([readonly]) {
-  background-color: #f8faf8;
-  border-color: #cbd8cf;
-  color: #1f2933;
-  -webkit-text-fill-color: #1f2933;
-  color-scheme: light;
-}
-.app-body > :not([data-zone="sidebar"]) .fld:focus:not(:disabled):not([readonly]) {
-  border-color: #d9a406;
+/* ===== Green workspace: white text on mid-dark green, off-white inputs ===== */
+.app-body { --xl-line: rgba(255, 255, 255, 0.22); }
+/* panels, cards, tables: a slightly lighter green than the body */
+.app-body :is(.bg-white, .lg-card, .purchase-tab-panel, .lg-chip, .purchase-tab-active) { background-color: #38594e; }
+.app-body :is(.bg-slate-50, .bg-slate-100, .bg-slate-100\/80, .lg-th, .xl-head, .xl-table thead th, .xl-table tfoot td, .xl-rowhead, .lg-count, .purchase-tab-badge) { background-color: #2a463d; }
+.app-body :is(.border-slate-100, .border-slate-200, .border-slate-300, .lg-card, .lg-card-head, .purchase-tabs, .purchase-tab-panel, .lg-chip, .lg-th) { border-color: rgba(255, 255, 255, 0.22); }
+.app-body .lg-ledger :is(th, td) { border-color: rgba(255, 255, 255, 0.35); }
+.app-body :is(.xl-table tbody tr:hover, .lg-row:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover) { background-color: rgba(255, 255, 255, 0.1); }
+.app-body :is(.xl-table tbody tr:focus, .lg-row:focus, .lg-row[aria-selected="true"], .xl-table tbody tr[aria-selected="true"]) { background-color: rgba(255, 255, 255, 0.16); }
+/* text: white, with a lighter-green tint for the secondary text */
+.app-body :is(.text-ink, .text-slate-900, .text-slate-800, .text-slate-700, .text-black, .lg-title, .lg-card-title, .lg-chip b, .purchase-tab-label, .xl-table tfoot td) { color: #fff; }
+.app-body :is(.text-slate-600, .text-slate-500, .text-slate-400, .lg-label, .lg-card-hint, .lg-chip, .lg-count, .purchase-tab-detail, .purchase-tab-badge, .xl-head, .xl-table thead th, .xl-rowhead, .lg-th) { color: #d3e3dc; }
+/* buttons (not the coloured primary / danger ones) */
+.app-body .btn:not(.btn-primary):not(.btn-danger) { background-color: #44695c; border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+.app-body .btn:not(.btn-primary):not(.btn-danger):hover { background-color: #4f7667; }
+
+/* INPUTS: off-white background, black text. Focus turns them yellow (rule above). */
+.app-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea):not(:focus),
+.app-body .lg-grid .fld:not(:focus):not(.fld-err),
+.app-body .lg-grid .fld:not(:focus):not(:disabled):not(.fld-err):hover,
+.app-body :is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled {
+  background-color: #f4f1e8 !important;
   color: #111827;
   -webkit-text-fill-color: #111827;
+  border-color: #b9b5a6;
+  color-scheme: light;
 }
-.app-body > :not([data-zone="sidebar"]) :is(.lg-card, .purchase-tab-panel) { border-color: #dce6df; }
-.app-body > :not([data-zone="sidebar"]) :is(.lg-card-head, .purchase-tabs) { border-color: #e5ece7; }
-.app-body > :not([data-zone="sidebar"]) :is(.lg-th, .xl-head, .xl-table thead th, .xl-table tfoot td, .xl-rowhead) {
-  background-color: #edf3ef;
-}
-.app-body > :not([data-zone="sidebar"]) :is(.xl-table tbody tr:hover, .lg-row:hover) { background-color: #f0f6f2; }
-.app-body > :not([data-zone="sidebar"]) :is(.xl-table tbody tr:focus, .lg-row:focus, .lg-row[aria-selected="true"], .xl-table tbody tr[aria-selected="true"]) {
-  background-color: #e4f0e8;
-}
-.app-body > :not([data-zone="sidebar"]) :is(.xl-table tbody tr:focus > td:first-child, .xl-table tbody tr[aria-selected="true"] > td:first-child, .lg-row:focus, .lg-row[aria-selected="true"]) {
-  box-shadow: inset 3px 0 0 #2f6b50;
-}
-.app-body > :not([data-zone="sidebar"]) .xl-table tbody tr[data-selected="true"] > td { background-color: #e4f0e8; }
-.app-body > :not([data-zone="sidebar"]) :is(.xl-table tbody tr[data-selected="true"] > td.xl-rowhead, .xl-row[data-selected="true"] > .xl-rowhead) {
-  background-color: #2f6b50;
-  color: #fff;
-}
-.app-body > :not([data-zone="sidebar"]) :focus-visible:not(input):not(textarea):not(select) { outline-color: #2f6b50; }
+.app-body :is(input, textarea)::placeholder { color: #7a7d78; -webkit-text-fill-color: #7a7d78; }
+.app-body select option { background-color: #f4f1e8; color: #111827; }
+.app-body :is(input, select, textarea):focus:not(:disabled):not([readonly]) { color: #111827; -webkit-text-fill-color: #111827; }
+.app-body :is(input, select, textarea).fld-err:not(:focus) { border-color: #dc2626; }
