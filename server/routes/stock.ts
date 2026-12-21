@@ -3,6 +3,8 @@ import { db } from "../db";
 import { stockBalance } from "../services/stockLedger";
 import { stockLedgerReport } from "../services/stockLedgerReport";
 import { stockValuation } from "../services/stockValuation";
+import { stockAging } from "../services/stockAging";
+import { parseEdges } from "../services/stockAgingMath";
 import { HttpError, wrap } from "./_util";
 
 // GET /api/stock/balance?companyId[&branchId][&productId][&locationId][&asOf=YYYY-MM-DD]
@@ -46,4 +48,14 @@ stockRouter.get("/valuation", wrap(async (req, res) => {
   const asOf = typeof req.query.asOf === "string" ? req.query.asOf : "";
   if (asOf && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new HttpError(400, "asOf must be a date like 2026-11-23.", "asOf");
   res.json(await stockValuation(db, { companyId: whole(req.query.companyId, "companyId")!, branchId: whole(req.query.branchId, "branchId", false), productId: whole(req.query.productId, "productId", false), asOf: asOf || undefined }));
+}));
+
+// GET /api/stock/aging?companyId&branchId&asOf=YYYY-MM-DD[&buckets=30,60,90,180]
+// Stock Aging: the stock on hand on a date, by product, in age slabs (days since receipt, oldest issued first). Quantity and value add up to Stock Valuation.
+stockRouter.get("/aging", wrap(async (req, res) => {
+  const asOf = req.query.asOf;
+  if (typeof asOf !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new HttpError(400, "asOf is required, as a date like 2026-11-23.", "asOf");
+  let edges: number[];
+  try { edges = parseEdges(typeof req.query.buckets === "string" ? req.query.buckets : undefined); } catch (e) { throw new HttpError(400, (e as Error).message, "buckets"); }
+  res.json(await stockAging(db, { companyId: whole(req.query.companyId, "companyId")!, branchId: whole(req.query.branchId, "branchId")!, asOf, edges }));
 }));
