@@ -98,12 +98,13 @@ describe.skipIf(!DB_READY)("Stock Ledger Report (database): agrees with Stock Va
     });
   });
 
-  it("opening stock dated inside the period is a line; a later start carries it forward as opening balances per location", async () => {
+  it("opening stock dated on the period start is an opening balance, not an In line; a later start carries it forward per location", async () => {
     await run(async (tx, w) => {
       const first = await report.stockLedgerReport(tx, { companyId: w.companyId, branchId: w.branchId, from: "2025-07-17", to: "2025-12-31", valued: false });
       const fifo = first.rows.filter((r) => r.productId === w.products.FIFO);
-      expect(fifo.filter((r) => r.kind === "OPENING")).toHaveLength(0);
-      expect(fifo.filter((r) => r.docLabel === "Opening stock").map((r) => Number(r.qty))).toEqual([10, 10]);
+      // opening stock dated on the period's first day is the brought-forward balance, not In quantity (see replayProduct)
+      expect(fifo.filter((r) => r.kind === "OPENING").map((r) => `${r.location}:${Number(r.openQty)}`).sort()).toEqual(["SHOP:10", "STORE:10"]);
+      expect(fifo.filter((r) => r.docLabel === "Opening stock")).toHaveLength(0);
       const later = await report.stockLedgerReport(tx, { companyId: w.companyId, branchId: w.branchId, from: "2025-08-01", to: "2025-12-31", valued: false });
       const opening = later.rows.filter((r) => r.productId === w.products.FIFO && r.kind === "OPENING");
       expect(opening.map((r) => `${r.location}:${Number(r.openQty)}`).sort()).toEqual(["SHOP:10", "STORE:2"]);

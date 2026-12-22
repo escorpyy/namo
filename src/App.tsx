@@ -23,6 +23,7 @@ import OutstandingScreen from "./screens/reports/OutstandingScreen";
 import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
+import StockAgingScreen from "./screens/reports/StockAgingScreen";
 import StockLedgerScreen from "./screens/reports/StockLedgerScreen";
 import LedgerReportScreen from "./screens/reports/LedgerReportScreen";
 import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen";
@@ -342,6 +343,11 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
+        ) : screen === "inv-stock-aging" ? (
+          <StockAgingScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "inv-stock-valuation" ? (
           <StockValuationScreen

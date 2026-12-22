@@ -378,7 +378,15 @@ export const stockApi = {
   ledger: (p: { companyId: number; branchId: number; from: string; to: string; valued?: boolean }) => req<StockLedgerResult>(`/api/stock/ledger?${qstr({ ...p, valued: p.valued ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId?: number; productId?: number }) => req<StockBalanceRow[]>(`/api/stock/balance?${qstr(p)}`),
   valuation: (p: { companyId: number; branchId?: number; asOf?: string }) => req<{ asOf: string | null; rows: StockValuationRow[]; totalValue: string }>(`/api/stock/valuation?${qstr(p)}`),
+  aging: (p: { companyId: number; branchId: number; asOf: string; buckets?: string }) => req<StockAgingResult>(`/api/stock/aging?${qstr(p)}`),
 };
+/** Stock Aging: one row per product with its quantity and value in each age slab (`buckets` names the slabs, in the same order). */
+export interface StockAgingRow {
+  productId: number; code: string; description: string; unit: string; group: string; subGroup: string; category: string | null;
+  qty: string; value: string; oldestDate: string | null; oldestDays: number | null; bucketQty: string[]; bucketValue: string[]; negative: boolean; missingCost: boolean;
+}
+export interface StockAgingResult { asOf: string; buckets: string[]; rows: StockAgingRow[]; totalValue: string; totalBucketValue: string[] }
+
 
 export const purchaseApi = {
   register: (p: Record<string, string | number | undefined>) => req<PRegister>(`/api/purchase/bills/register?${qstr(p)}`),
