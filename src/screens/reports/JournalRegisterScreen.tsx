@@ -92,7 +92,7 @@ export default function JournalRegisterScreen(p: {
     {overallError ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{overallError}</p> : null}
     {(applied.masters.generalLedgerId || applied.masters.subLedgerId || applied.masters.agentId) && <p className="mx-5 mt-2 text-[11px] text-slate-500">Master filters select vouchers with a matching journal line; debit and credit columns remain full voucher totals.</p>}
     <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
-      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="w-full min-w-[900px] border-collapse text-[12.5px]">
+      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="rpt w-full min-w-[900px] border-collapse text-[12.5px]">
         <thead><tr><th className={th}>Voucher date</th><th className={th}>Voucher no.</th><th className={th}>Remarks</th><th className={th}>Status</th><th className={`${th} text-right`}>Lines</th><th className={`${th} text-right`}>Debit</th><th className={`${th} text-right`}>Credit</th></tr></thead>
         <tbody>{data.rows.map((r) => <tr key={r.id} role="link" tabIndex={0} onClick={() => p.onOpenSource("journal", r.id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenSource("journal", r.id); }} className="cursor-pointer hover:bg-blue-50">
           <td className={`${td} whitespace-nowrap tabular-nums`}>{date(r.voucherDate, p.calendar)}</td>

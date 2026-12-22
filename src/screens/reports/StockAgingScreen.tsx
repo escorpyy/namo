@@ -93,7 +93,7 @@ export default function StockAgingScreen(p: {
           : (
             <>
               {warn && <p role="status" className="mb-2 border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-800">Some products have a negative balance or a receipt with no cost (marked “?”); their ageing or value may be off.</p>}
-              <table className="w-full min-w-[860px] border-collapse text-[13px]">
+              <table className="rpt w-full min-w-[860px] border-collapse text-[13px]">
                 <thead className="sticky top-0 bg-white">
                   <tr className="border-b border-slate-300">
                     <th className="px-3 py-2 text-left text-[12px] font-semibold text-slate-600">Product</th>

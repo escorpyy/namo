@@ -27,7 +27,7 @@ export default function CashFlowClasses({ companyId, onChange }: { companyId: nu
   return <section className="mx-5 mt-3 max-h-96 overflow-auto rounded border bg-white">
     <p className="px-3 py-2 text-xs text-slate-500">Set a class on a group; set it on a subgroup or ledger only where it differs. Cash and equity accounts need no class.</p>
     {error && <p className="px-3 pb-2 text-sm text-rose-700">{error}</p>}
-    {!data ? <p className="px-3 pb-2 text-xs text-slate-500">Loading…</p> : <table className="w-full text-sm"><tbody>
+    {!data ? <p className="px-3 pb-2 text-xs text-slate-500">Loading…</p> : <table className="rpt w-full text-sm"><tbody>
       {data.groups.filter((g) => classesFor(g.type).length).flatMap((g) => {
         const ledgers = data.ledgers.filter((l) => l.accountGroupId === g.id && !l.isCashOrBank);
         return [

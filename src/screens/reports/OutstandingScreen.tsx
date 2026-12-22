@@ -55,7 +55,7 @@ export default function OutstandingScreen(p: {
         {err ? <p role="alert" className="text-rose-700">{err}</p> : !data ? <p className="text-slate-500">Loading…</p> : data.parties.length === 0
           ? <p className="text-slate-500">Nothing is outstanding. {sales ? "Every posted invoice is settled." : "Every posted bill is settled."}</p>
           : (
-            <table className="w-full min-w-[860px] border-collapse text-[13px]">
+            <table className="rpt w-full min-w-[860px] border-collapse text-[13px]">
               <thead className="sticky top-0 bg-white">
                 <tr className="border-b border-slate-300">
                   <th className={thl}>{sales ? "Invoice" : "Bill"}</th><th className={thl}>Date</th><th className={thl}>Due</th>
@@ -66,7 +66,7 @@ export default function OutstandingScreen(p: {
               <tbody>
                 {data.parties.map((r) => (
                   <Fragment key={r.generalLedgerId}>
-                    <tr className="border-b border-slate-200 bg-slate-50"><td colSpan={8} className="px-3 py-2 font-semibold">{r.name}</td></tr>
+                    <tr data-tone="g1" className="border-b border-slate-200 bg-slate-50"><td colSpan={8} className="px-3 py-2 font-semibold">{r.name}</td></tr>
                     {r.bills.map((b) => (
                       <tr key={`${b.kind}:${b.id}`} className="border-b border-slate-100">
                         <td className="px-3 py-1.5 font-mono font-semibold text-cobalt-800">{b.number}{b.kind === "OPENING_BILL" && <span className="ml-1 font-sans font-normal text-slate-500">(opening)</span>}</td>
@@ -75,7 +75,7 @@ export default function OutstandingScreen(p: {
                         <td className={td}>{b.days}</td><td className={`${td} ${b.overdueDays ? "text-rose-700" : ""}`}>{b.overdueDays || "–"}</td>
                       </tr>
                     ))}
-                    <tr className="border-b border-slate-300">
+                    <tr data-tone="sub" className="border-b border-slate-300">
                       <td colSpan={5} className="px-3 py-1.5 text-right text-slate-600">
                         {Number(r.advance) !== 0 && <>Advance <span className="tabular-nums text-emerald-700">{groupIN(r.advance)}</span> · Net <span className="tabular-nums">{groupIN(r.net)}</span> · </>}Party total
                       </td>

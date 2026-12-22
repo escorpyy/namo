@@ -132,7 +132,7 @@ export default function CashReportsScreen(p: Props) {
             <label className="ml-auto text-xs text-slate-600">Search accounts <input className="input h-8 ml-1" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Code or name" /></label>
           </div>
           {visibleSummary.length === 0 ? <div className="p-6 text-center text-sm text-slate-500">No posted cash/bank movements for this period.</div> : <div className="overflow-auto">
-            <table className="w-full min-w-[720px] text-sm"><thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-3 py-2">Ledger</th><th className="px-3 py-2 text-right">Opening</th><th className="px-3 py-2 text-right">Receipts</th><th className="px-3 py-2 text-right">Payments</th><th className="px-3 py-2 text-right">Closing</th><th className="px-3 py-2" /></tr></thead>
+            <table className="rpt w-full min-w-[720px] text-sm"><thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-3 py-2">Ledger</th><th className="px-3 py-2 text-right">Opening</th><th className="px-3 py-2 text-right">Receipts</th><th className="px-3 py-2 text-right">Payments</th><th className="px-3 py-2 text-right">Closing</th><th className="px-3 py-2" /></tr></thead>
               <tbody>{visibleSummary.map((r) => <SummaryRow key={r.generalLedgerId} row={r} onOpen={() => openBook(r.generalLedgerId)} />)}</tbody>
               <tfoot><SummaryTotal rows={summary.summary} /></tfoot>
             </table>
@@ -147,8 +147,8 @@ export default function CashReportsScreen(p: Props) {
             <Metric label="Closing" value={balanceOf(minor(book.summary[0]?.closing ?? "0"))} />
           </div>
           {book.rows.length === 0 ? <div className="p-8 text-center text-sm text-slate-500">No posted transactions in this account for the selected period.</div> : <div className="overflow-auto">
-            <table className="w-full min-w-[980px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Date</th><th className="px-3 py-2">Voucher</th><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Receipt</th><th className="px-3 py-2 text-right">Payment</th><th className="px-3 py-2 text-right">Running balance</th><th className="px-3 py-2 text-right">Source</th></tr></thead>
-              <tbody>{book.rows.map((r) => <tr key={`${r.kind}-${r.lineId}`} className={`border-t hover:bg-blue-50 ${minor(r.running) < 0n ? "bg-rose-50" : ""}`}>
+            <table className="rpt w-full min-w-[980px] text-xs"><thead><tr className="bg-slate-700 text-left text-white"><th className="px-3 py-2">Date</th><th className="px-3 py-2">Voucher</th><th className="px-3 py-2">Particulars</th><th className="px-3 py-2 text-right">Receipt</th><th className="px-3 py-2 text-right">Payment</th><th className="px-3 py-2 text-right">Running balance</th><th className="px-3 py-2 text-right">Source</th></tr></thead>
+              <tbody>{book.rows.map((r) => <tr key={`${r.kind}-${r.lineId}`} data-tone={minor(r.running) < 0n ? "warn" : undefined} className={`border-t hover:bg-blue-50 ${minor(r.running) < 0n ? "bg-rose-50" : ""}`}>
                 <td className="whitespace-nowrap px-3 py-2">{dateLabel(r.d, p.calendar)}</td>
                 <td className="whitespace-nowrap px-3 py-2 font-medium">{voucherRef(r)}</td>
                 <td className="px-3 py-2">{r.narration || r.remarks || `${r.sourceLabel} ${r.sourceNumber}`}</td>
@@ -185,5 +185,5 @@ function SummaryRow({ row, onOpen }: { row: LedgerReportSummary; onOpen: () => v
 }
 function SummaryTotal({ rows }: { rows: LedgerReportSummary[] }) {
   const t = summarizeCashLedgers(rows);
-  return <tr className="border-t-2 bg-slate-100 font-semibold"><td className="px-3 py-2">Total</td><td className="px-3 py-2 text-right tabular-nums">{balanceOf(t.opening)}</td><td className="px-3 py-2 text-right tabular-nums text-emerald-700">{fmtMinor(t.receipts)}</td><td className="px-3 py-2 text-right tabular-nums text-rose-700">{fmtMinor(t.payments)}</td><td className="px-3 py-2 text-right tabular-nums">{balanceOf(t.closing)}</td><td /> </tr>;
+  return <tr data-tone="total" className="border-t-2 bg-slate-100 font-semibold"><td className="px-3 py-2">Total</td><td className="px-3 py-2 text-right tabular-nums">{balanceOf(t.opening)}</td><td className="px-3 py-2 text-right tabular-nums text-emerald-700">{fmtMinor(t.receipts)}</td><td className="px-3 py-2 text-right tabular-nums text-rose-700">{fmtMinor(t.payments)}</td><td className="px-3 py-2 text-right tabular-nums">{balanceOf(t.closing)}</td><td /> </tr>;
 }

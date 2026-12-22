@@ -207,7 +207,7 @@ export default function BankReconciliationScreen(p: Props) {
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{transactions.length.toLocaleString()} entries</span>
           </div>
           {transactions.length === 0 ? <div className="p-8 text-center text-sm text-slate-500">No eligible journal or cash/bank entries were returned for this statement date.</div> : <div className="max-h-[58vh] overflow-auto">
-            <table className="w-full min-w-[900px] text-sm">
+            <table className="rpt w-full min-w-[900px] text-sm">
               <thead className="sticky top-0 z-10 bg-slate-700 text-left text-xs text-white"><tr>
                 <th className="w-10 px-3 py-2"><input type="checkbox" aria-label="Select all entries" checked={selectedAll} onChange={(e) => setAll(e.target.checked)} /></th>
                 <th className="whitespace-nowrap px-3 py-2">Date</th><th className="whitespace-nowrap px-3 py-2">Voucher</th><th className="px-3 py-2">Memo / particulars</th><th className="px-3 py-2">Source</th><th className="px-3 py-2 text-right">Debit</th><th className="px-3 py-2 text-right">Credit</th>
@@ -235,7 +235,7 @@ function SummaryCard({ label, value, detail, icon }: { label: string; value: str
   return <div className="rounded-md border bg-white px-3 py-2"><div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500"><span>{label}</span><span className="text-blue-700">{icon}</span></div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</div><div className="mt-1 text-[11px] text-slate-500">{detail}</div></div>;
 }
 function TransactionRow({ row, calendar, onToggle }: { row: BankReconciliationTransaction; calendar: "BS" | "AD"; onToggle: () => void }) {
-  return <tr className={`border-t border-slate-100 hover:bg-blue-50 ${row.selected ? "bg-blue-50/60" : ""}`}>
+  return <tr aria-selected={row.selected} className={`border-t border-slate-100 hover:bg-blue-50 ${row.selected ? "bg-blue-50/60" : ""}`}>
     <td className="px-3 py-2"><input type="checkbox" aria-label={`Match ${row.voucherNumber}`} checked={row.selected} onChange={onToggle} /></td>
     <td className="whitespace-nowrap px-3 py-2 text-slate-600">{dateLabel(row.date, calendar)}</td>
     <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-800">{row.voucherNumber || "—"}</td>

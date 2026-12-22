@@ -85,7 +85,7 @@ export default function DayBookScreen(p: {
         {err ? <p role="alert" className="text-rose-700">{err}</p> : !data ? <p className="text-slate-500">Loading…</p> : data.rows.length === 0
           ? <p className="text-slate-500">No vouchers match these filters.</p>
           : (
-            <table className="w-full min-w-[860px] border-collapse text-[13px]">
+            <table className="rpt w-full min-w-[860px] border-collapse text-[13px]">
               <thead className="sticky top-0 bg-white">
                 <tr className="border-b border-slate-300">
                   <th className={th}>Date</th><th className={th}>Type</th><th className={th}>Voucher no.</th><th className={th}>Particulars</th><th className={th}>Status</th><th className={`${th} text-right`}>Amount</th>

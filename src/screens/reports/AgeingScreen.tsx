@@ -64,7 +64,7 @@ export default function AgeingScreen(p: {
         {err ? <p role="alert" className="text-rose-700">{err}</p> : !data ? <p className="text-slate-500">Loading…</p> : data.rows.length === 0
           ? <p className="text-slate-500">Nothing is outstanding. {sales ? "Every posted invoice is settled." : "Every posted bill is settled."}</p>
           : (
-            <table className="w-full min-w-[920px] border-collapse text-[13px]">
+            <table className="rpt w-full min-w-[920px] border-collapse text-[13px]">
               <thead className="sticky top-0 bg-white">
                 <tr className="border-b border-slate-300">
                   <th className="px-3 py-2 text-left text-[12px] font-semibold text-slate-600">{sales ? "Customer" : "Vendor"}</th>
@@ -87,7 +87,7 @@ export default function AgeingScreen(p: {
                     {open === r.generalLedgerId && (
                       <tr className="border-b border-slate-200 bg-slate-50/70"><td colSpan={COLS.length + 5} className="px-8 py-2">
                         {bills === null ? <span className="text-slate-500">Loading…</span> : bills.length === 0 ? <span className="text-slate-500">No unpaid bills.</span> : (
-                          <table className="w-full text-[12.5px]"><thead><tr className="text-slate-500"><th className="py-1 text-left font-medium">{sales ? "Invoice" : "Bill"}</th><th className="text-left font-medium">Date</th><th className="text-left font-medium">Due</th><th className="text-right font-medium">Total</th><th className="text-right font-medium">Settled</th><th className="text-right font-medium">Outstanding</th><th className="text-right font-medium">Days late</th></tr></thead>
+                          <table className="rpt w-full text-[12.5px]"><thead><tr className="text-slate-500"><th className="py-1 text-left font-medium">{sales ? "Invoice" : "Bill"}</th><th className="text-left font-medium">Date</th><th className="text-left font-medium">Due</th><th className="text-right font-medium">Total</th><th className="text-right font-medium">Settled</th><th className="text-right font-medium">Outstanding</th><th className="text-right font-medium">Days late</th></tr></thead>
                             <tbody>{bills.map((b) => (
                               <tr key={`${b.kind}:${b.id}`} className="border-t border-slate-200"><td className="py-1 font-mono font-semibold text-cobalt-800">{b.number}{b.kind === "OPENING_BILL" && <span className="ml-1 font-sans font-normal text-slate-500">(opening)</span>}</td><td className="tabular-nums">{date(b.date)}</td><td className="tabular-nums">{b.dueDate ? date(b.dueDate) : "—"}</td>
                                 <td className="text-right tabular-nums">{groupIN(b.total)}</td><td className="text-right tabular-nums">{n(b.settled)}</td><td className="text-right font-medium tabular-nums">{groupIN(b.outstanding)}</td><td className="text-right tabular-nums">{b.overdueDays || "–"}</td></tr>

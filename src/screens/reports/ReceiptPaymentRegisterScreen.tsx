@@ -100,7 +100,7 @@ export default function ReceiptPaymentRegisterScreen(p: {
     </form>
     {overallError ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{overallError}</p> : null}
     <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
-      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="w-full min-w-[1250px] border-collapse text-[12.5px]">
+      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="rpt w-full min-w-[1250px] border-collapse text-[12.5px]">
         <thead><tr><th className={th}>Date</th><th className={th}>Voucher no.</th><th className={th}>Cash / bank</th><th className={th}>Particulars</th><th className={th}>Instrument</th><th className={th}>Reference</th><th className={`${th} text-right`}>Receipt</th><th className={`${th} text-right`}>Payment</th><th className={th}>Status</th></tr></thead>
         <tbody>{data.rows.map((r) => <tr key={r.id} role="link" tabIndex={0} onClick={() => p.onOpenSource("cash-bank", r.id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenSource("cash-bank", r.id); }} className="cursor-pointer hover:bg-blue-50">
           <td className={`${td} whitespace-nowrap tabular-nums`}>{date(r.voucherDate, p.calendar)}</td><td className={`${td} whitespace-nowrap font-mono text-blue-700 underline decoration-blue-200 underline-offset-2`}>{r.voucherNumber}</td>

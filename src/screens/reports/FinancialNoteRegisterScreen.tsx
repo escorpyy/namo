@@ -100,7 +100,7 @@ export default function FinancialNoteRegisterScreen(p: {
     {overallError ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{overallError}</p> : null}
     {applied.masters.adjustmentGLId && <p className="mx-5 mt-2 text-[11px] text-slate-500">Adjustment ledger selects notes with a matching journal line; amounts shown remain the full note totals.</p>}
     <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
-      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="w-full min-w-[1150px] border-collapse text-[12.5px]">
+      {busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="rpt w-full min-w-[1150px] border-collapse text-[12.5px]">
         <thead><tr><th className={th}>Note date</th><th className={th}>Note no.</th><th className={th}>{partyLabel}</th><th className={th}>Sub-ledger</th><th className={th}>Party reference</th><th className={th}>Reason</th><th className={th}>Journal voucher</th><th className={th}>Status</th><th className={`${th} text-right`}>Total</th><th className={`${th} text-right`}>Applied</th><th className={`${th} text-right`}>Available</th></tr></thead>
         <tbody>{data.rows.map((r) => <tr key={r.id} role="link" tabIndex={0} onClick={() => p.onOpenSource(openScreen, r.id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenSource(openScreen, r.id); }} className="cursor-pointer hover:bg-blue-50">
           <td className={`${td} whitespace-nowrap tabular-nums`}>{date(r.noteDate, p.calendar)}</td>

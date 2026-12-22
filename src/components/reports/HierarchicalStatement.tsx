@@ -69,8 +69,8 @@ export function HierarchicalStatement({ rows, comparative, kind, result, priorRe
   const tot = (list: Row[]) => sumOf(list, now);
   const totPrev = (list: Row[]) => sumOf(list, prev);
 
-  const Line = ({ label, note, a, b, level = 0, tone = "" }: { label: ReactNode; note?: string; a: number; b: number; level?: number; tone?: string }) => (
-    <tr className={`border-t hover:bg-blue-50 ${tone}`}>
+  const Line = ({ label, note, a, b, level = 0, tone = "", band }: { band?: "sub" | "total"; label: ReactNode; note?: string; a: number; b: number; level?: number; tone?: string }) => (
+    <tr data-tone={band} className={`border-t hover:bg-blue-50 ${tone}`}>
       <td className="py-1.5 pr-3 text-slate-800" style={{ paddingLeft: 16 + level * 20 }}>{label}</td>
       <td className="px-2 py-1.5 text-center text-slate-500">{note ?? ""}</td>
       <td className="px-3 py-1.5 text-right tabular-nums">{signed(a)}</td>
@@ -78,13 +78,13 @@ export function HierarchicalStatement({ rows, comparative, kind, result, priorRe
     </tr>
   );
   const GroupHeading = ({ label, note, level = 0, tone = "" }: { label: ReactNode; note?: string; level?: number; tone?: string }) => (
-    <tr className={`border-t bg-slate-50 ${tone}`}>
+    <tr data-tone={level ? "g3" : "g2"} className={`border-t bg-slate-50 ${tone}`}>
       <td className="py-1.5 pr-3 text-slate-800" style={{ paddingLeft: 16 + level * 20 }}>{label}</td>
       <td className="px-2 py-1.5 text-center text-slate-500">{note ?? ""}</td><td /><td />
     </tr>
   );
-  const Section = ({ children }: { children: ReactNode }) => <tr className="bg-slate-100 font-semibold uppercase tracking-wide text-slate-700"><td colSpan={4} className="border-t px-4 py-2">{children}</td></tr>;
-  const Total = ({ label, a, b, strong }: { label: string; a: number; b: number; strong?: boolean }) => <Line label={label} a={a} b={b} tone={strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"} />;
+  const Section = ({ children }: { children: ReactNode }) => <tr data-tone="g1" className="bg-slate-100 font-semibold uppercase tracking-wide text-slate-700"><td colSpan={4} className="border-t px-4 py-2">{children}</td></tr>;
+  const Total = ({ label, a, b, strong }: { label: string; a: number; b: number; strong?: boolean }) => <Line label={label} a={a} b={b} band={strong ? "total" : "sub"} tone={strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"} />;
 
   // Account Group -> Sub Group -> Ledger, in the application's own order and names.
   const tree = (list: Row[], sortGroups?: (a: Group, b: Group) => number, baseLevel = 0): ReactNode[] =>
@@ -176,6 +176,6 @@ export function HierarchicalStatement({ rows, comparative, kind, result, priorRe
     {profitNow > 0 || profitPrior > 0 ? <Line label={`${resName} (profit for the period)`} a={profitNow} b={profitPrior} level={1} /> : null}
     <Total label="Total equity" a={equityNow} b={equityPrior} />
     <Total label="Total liabilities and equity" a={liabNow + equityNow} b={liabPrior + equityPrior} strong />
-    {(Math.abs(diffNow) >= 0.005 || Math.abs(diffPrior) >= 0.005) && <tr className="border-t bg-rose-50 text-rose-700"><td className="px-4 py-1.5">Difference (assets less liabilities and equity)</td><td /><td className="px-3 py-1.5 text-right tabular-nums">{signed(diffNow)}</td><td className="px-3 py-1.5 text-right tabular-nums">{signed(diffPrior)}</td></tr>}
+    {(Math.abs(diffNow) >= 0.005 || Math.abs(diffPrior) >= 0.005) && <tr data-tone="warn" className="border-t bg-rose-50 text-rose-700"><td className="px-4 py-1.5">Difference (assets less liabilities and equity)</td><td /><td className="px-3 py-1.5 text-right tabular-nums">{signed(diffNow)}</td><td className="px-3 py-1.5 text-right tabular-nums">{signed(diffPrior)}</td></tr>}
   </>;
 }

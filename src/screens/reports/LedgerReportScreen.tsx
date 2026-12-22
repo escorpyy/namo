@@ -124,7 +124,7 @@ export function RowDetail({ r, show = detailShowAll() }: { r: LedgerReportRow; s
 function EdgeRow({ label, balance, debit, credit, cols, strong, title }: { label: string; balance: bigint; debit?: bigint; credit?: bigint; cols: number; strong?: boolean; title?: string }) {
   const cell = `px-3 py-1 text-right tabular-nums ${strong ? "border-t border-slate-300 font-semibold text-slate-900" : "italic text-slate-600"}`;
   return (
-    <tr className="bg-slate-50" title={title}>
+    <tr data-tone={strong ? "sub" : undefined} className="bg-slate-50" title={title}>
       <td colSpan={cols - 3} className={`px-3 py-1 ${strong ? "border-t border-slate-300 font-semibold text-slate-900" : "italic text-slate-600"}`}>{label}</td>
       <td className={cell}>{debit !== undefined ? fmtMinor(debit) : ""}</td><td className={cell}>{credit !== undefined ? fmtMinor(credit) : ""}</td><td className={`${cell} whitespace-nowrap font-medium`}>{balanceOf(balance)}</td>
     </tr>
@@ -468,8 +468,8 @@ export default function LedgerReportScreen(p: {
   };
   const renderSummaryGroupRows = (nodes: LedgerGroupNode<LedgerReportResult["summary"][number]>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
     const key = `${prefix}${node.field}-${i}-${node.label}`, totals = summarySubtotal(node.rows);
-    const groupHeader = <tr key={`${key}-header`} className="bg-cobalt-50/70 text-slate-700"><td colSpan={7} className={`${td} font-semibold`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} ledgers</span></td></tr>;
-    const subtotal = <tr key={`${key}-subtotal`} className="bg-slate-50 font-semibold text-slate-800"><td className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal</td>{[totals.openingDebit, totals.openingCredit, totals.debit, totals.credit, totals.closingDebit, totals.closingCredit].map((value, col) => <td key={col} className={`${td} border-t border-slate-200 whitespace-nowrap text-right tabular-nums`}>{value ? fmtMinor(value) : "—"}</td>)}</tr>;
+    const groupHeader = <tr key={`${key}-header`} data-tone={`g${Math.min(node.depth + 1, 4)}`} className="bg-cobalt-50/70 text-slate-700"><td colSpan={7} className={`${td} font-semibold`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} ledgers</span></td></tr>;
+    const subtotal = <tr key={`${key}-subtotal`} data-tone="sub" className="bg-slate-50 font-semibold text-slate-800"><td className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal</td>{[totals.openingDebit, totals.openingCredit, totals.debit, totals.credit, totals.closingDebit, totals.closingCredit].map((value, col) => <td key={col} className={`${td} border-t border-slate-200 whitespace-nowrap text-right tabular-nums`}>{value ? fmtMinor(value) : "—"}</td>)}</tr>;
     const body = node.children.length ? renderSummaryGroupRows(node.children, `${key}/`) : node.rows.map(summaryLedgerRow);
     return totalsPlacement === "above" ? [groupHeader, subtotal, ...body] : [groupHeader, ...body, subtotal];
   });
@@ -488,9 +488,9 @@ export default function LedgerReportScreen(p: {
   });
   const renderLineGroupRows = (nodes: LedgerGroupNode<LedgerReportRow>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
     const key = `${prefix}${node.field}-${i}-${node.label}`, totals = lineSubtotal(node);
-    const header = <tr key={`${key}-header`} className="bg-cobalt-50/70"><td colSpan={cols} className={`${td} font-semibold text-slate-700`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} rows on this page</span></td></tr>;
+    const header = <tr key={`${key}-header`} data-tone={`g${Math.min(node.depth + 1, 4)}`} className="bg-cobalt-50/70"><td colSpan={cols} className={`${td} font-semibold text-slate-700`} style={{ paddingLeft: `${12 + node.depth * 16}px` }}>{LEDGER_GROUP_FIELDS.find((f) => f.id === node.field)?.label}: {node.label}<span className="ml-2 text-[10px] font-normal text-slate-500">{node.rows.length} rows on this page</span></td></tr>;
     const body = node.children.length ? renderLineGroupRows(node.children, `${key}/`) : node.rows.map(lineRow);
-    const subtotal = <tr key={`${key}-subtotal`} className="bg-slate-50 font-semibold text-slate-800"><td colSpan={cols - 3} className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal · {totals.count} rows{totals.count > node.rows.length ? ` (${node.rows.length} on this page)` : ""}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.debit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.credit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{balanceOf(totals.debit - totals.credit)}</td></tr>;
+    const subtotal = <tr key={`${key}-subtotal`} data-tone="sub" className="bg-slate-50 font-semibold text-slate-800"><td colSpan={cols - 3} className={`${td} border-t border-slate-200`} style={{ paddingLeft: `${18 + node.depth * 16}px` }}>Subtotal · {totals.count} rows{totals.count > node.rows.length ? ` (${node.rows.length} on this page)` : ""}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.debit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{fmtMinor(totals.credit)}</td><td className={`${td} border-t border-slate-200 text-right tabular-nums`}>{balanceOf(totals.debit - totals.credit)}</td></tr>;
     return totalsPlacement === "above" ? [header, subtotal, ...body] : [header, ...body, subtotal];
   });
   const renderLineMobileGroups = (nodes: LedgerGroupNode<LedgerReportRow>[], prefix = ""): React.ReactNode[] => nodes.flatMap((node, i) => {
@@ -634,11 +634,11 @@ export default function LedgerReportScreen(p: {
               <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
                 <p className="border-b border-slate-100 px-3 py-2 text-[11px] text-slate-500">Balances show posted activity for the selected period; transaction filters apply to Lines and Details.</p>
                 <div className="hidden overflow-x-auto md:block">
-                  <table className="lg-ledger w-full min-w-[900px] text-[12px]">
+                  <table className="rpt lg-ledger w-full min-w-[900px] text-[12px]">
                     <thead><tr><th className={th}>Ledger</th><th className={`${th} text-right`}>Opening Dr</th><th className={`${th} text-right`}>Opening Cr</th><th className={`${th} text-right`}>Period Dr</th><th className={`${th} text-right`}>Period Cr</th><th className={`${th} text-right`}>Closing Dr</th><th className={`${th} text-right`}>Closing Cr</th></tr></thead>
                     <tbody>
                       {activeGroupByFields.length ? renderSummaryGroupRows(summaryGroupTree) : summaryRows.map(summaryLedgerRow)}
-                      <tr className="bg-slate-50 font-semibold text-slate-900"><td className="border-t border-slate-300 px-3 py-1.5">Total</td>{Object.values(summaryTotals).map((v, i) => <td key={i} className="border-t border-slate-300 px-3 py-1.5 text-right tabular-nums">{v ? fmtMinor(v) : "—"}</td>)}</tr>
+                      <tr data-tone="total" className="bg-slate-50 font-semibold text-slate-900"><td className="border-t border-slate-300 px-3 py-1.5">Total</td>{Object.values(summaryTotals).map((v, i) => <td key={i} className="border-t border-slate-300 px-3 py-1.5 text-right tabular-nums">{v ? fmtMinor(v) : "—"}</td>)}</tr>
                       {summaryRows.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-500">No ledger balances in this selection.</td></tr>}
                     </tbody>
                   </table>
@@ -655,11 +655,11 @@ export default function LedgerReportScreen(p: {
               <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
                 {lineGrouped && <p className="border-b border-sky-100 bg-sky-50/70 px-3 py-1.5 text-[10px] text-sky-900">Grouped by the selected hierarchy. Subtotals cover every line in the report, not just this page, and a group can continue on the next page. Opening/closing balances remain in Summary; each line’s running balance remains per ledger.</p>}
                 <div className="hidden md:block">
-                  <table className="lg-ledger w-full min-w-[760px] text-[12px]">
+                  <table className="rpt lg-ledger w-full min-w-[760px] text-[12px]">
                     <thead><tr><th className={`${th} w-6 pr-0`} /><th className={`${th} w-[92px]`}>Date</th><th className={th}>Particulars</th>{showSub && <th className={th}>Sub-ledger</th>}<th className={`${th} w-[120px] text-right`}>Debit</th><th className={`${th} w-[120px] text-right`}>Credit</th><th className={`${th} w-[150px] text-right`}>Balance</th></tr></thead>
                     <tbody>
                       {lineGrouped ? renderLineGroupRows(lineGroupTree) : blocks.map((b) => <Fragment key={b.key}>
-                        {!single && <tr><td colSpan={cols} className="border-b border-slate-200 bg-slate-100 px-3 py-1 text-[12px] font-semibold text-slate-700">{b.name}<span className="ml-2 font-mono text-[11px] font-normal text-slate-500">{b.code}</span></td></tr>}
+                        {!single && <tr data-tone="g1"><td colSpan={cols} className="border-b border-slate-200 bg-slate-100 px-3 py-1 text-[12px] font-semibold text-slate-700">{b.name}<span className="ml-2 font-mono text-[11px] font-normal text-slate-500">{b.code}</span></td></tr>}
                         {b.start && <EdgeRow label={b.start.label} balance={b.start.balance} cols={cols} />}
                         {b.rows.length === 0 && <tr><td colSpan={cols} className="px-3 py-4 text-center text-slate-500">No transactions in this period.</td></tr>}
                         {b.rows.map(lineRow)}

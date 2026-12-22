@@ -42,11 +42,11 @@ export default function CashFlowScreen(p: {
   const noCash = !!bs && !bs.rows.some((r) => r.isCashOrBank && r.accountType === "ASSET");
 
   const money = (v: number | undefined) => (v === undefined ? "-" : signed(v));
-  const Head = ({ children }: { children: string }) => <tr className="bg-slate-100 font-semibold uppercase tracking-wide text-slate-700"><td colSpan={3} className="border-t px-4 py-2">{children}</td></tr>;
+  const Head = ({ children }: { children: string }) => <tr data-tone="g1" className="bg-slate-100 font-semibold uppercase tracking-wide text-slate-700"><td colSpan={3} className="border-t px-4 py-2">{children}</td></tr>;
   const Amounts = ({ v, prior }: { v: number; prior?: number }) => <><td className="px-3 py-1.5 text-right tabular-nums">{signed(v)}</td><td className="px-3 py-1.5 text-right tabular-nums">{money(prior)}</td></>;
   const Line = ({ l, level = 1 }: { l: { label: string; amount: number; prior?: number }; level?: number }) => <tr className="border-t hover:bg-blue-50"><td className="py-1.5 pr-3" style={{ paddingLeft: 16 + level * 20 }}>{l.label}</td><Amounts v={l.amount} prior={l.prior} /></tr>;
   const Lines = ({ lines }: { lines: ComparativeLine[] }) => <>{lines.map((l) => <Line key={l.label} l={py ? l : { label: l.label, amount: l.amount }} />)}</>;
-  const Total = ({ label, v, prior, strong }: { label: string; v: number; prior?: number; strong?: boolean }) => <tr className={`border-t ${strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"}`}><td className="px-4 py-1.5">{label}</td><Amounts v={v} prior={prior} /></tr>;
+  const Total = ({ label, v, prior, strong }: { label: string; v: number; prior?: number; strong?: boolean }) => <tr data-tone={strong ? "total" : "sub"} className={`border-t ${strong ? "border-t-2 bg-blue-100 font-bold" : "bg-slate-50 font-semibold"}`}><td className="px-4 py-1.5">{label}</td><Amounts v={v} prior={prior} /></tr>;
   const differs = (v: number | undefined) => Math.abs(v ?? 0) >= 0.005;
 
   const Root = p.embedded ? "div" : "main";
@@ -66,7 +66,7 @@ export default function CashFlowScreen(p: {
     {noCash && <div className="mx-5 mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">No ledger is flagged Cash or bank, so cash and cash equivalents show as zero. Flag your cash and bank ledgers in the General Ledger master.</div>}
     <div className="p-5 overflow-auto"><div className="fs-print min-w-[720px] rounded border bg-white shadow-sm">
       <div className="border-b px-4 py-4 text-center">{p.companyName && <div className="text-base font-bold text-slate-900">{p.companyName}</div>}<div className="font-semibold text-slate-800">Statement of Cash Flows</div><div className="text-xs font-medium uppercase text-slate-600">For the period {date(from)} to {date(to)}</div><div className="text-xs text-slate-500">Figures in NPR · {p.fyCode}{p.previousFy ? ` compared with ${p.previousFy.code}` : ""}</div></div>
-      {cf && <table className="w-full text-sm"><thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-4 py-2">Particulars</th><th className="px-3 py-2 text-right">{p.fyCode}</th><th className="px-3 py-2 text-right">{p.previousFy?.code ?? "Comparative"}</th></tr></thead><tbody>
+      {cf && <table className="rpt w-full text-sm"><thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-4 py-2">Particulars</th><th className="px-3 py-2 text-right">{p.fyCode}</th><th className="px-3 py-2 text-right">{p.previousFy?.code ?? "Comparative"}</th></tr></thead><tbody>
         <Head>Cash flows from operating activities</Head>
         <Line l={{ label: differs(cf.profitBeforeTax - cf.profit) || differs(py ? py.profitBeforeTax - py.profit : 0) ? "Profit / (loss) before tax" : "Profit / (loss) for the period", amount: cf.profitBeforeTax, prior: py?.profitBeforeTax }} />
         <Lines lines={withPrior(cf.adjustments, py?.adjustments)} />
@@ -84,7 +84,7 @@ export default function CashFlowScreen(p: {
         <Total label="Net increase / (decrease) in cash and cash equivalents" v={cf.netChange} prior={py?.netChange} strong />
         <Line l={{ label: "Cash and cash equivalents at the beginning of the period", amount: cf.openingCash, prior: py?.openingCash }} level={0} />
         <Total label="Cash and cash equivalents at the end of the period" v={cf.openingCash + cf.netChange} prior={py ? py.openingCash + py.netChange : undefined} strong />
-        {(differs(cf.difference) || differs(py?.difference)) && <tr className="border-t bg-rose-50 text-rose-700"><td className="px-4 py-1.5">Difference to cash and bank ledgers (check classification)</td><Amounts v={cf.difference} prior={py?.difference} /></tr>}
+        {(differs(cf.difference) || differs(py?.difference)) && <tr data-tone="warn" className="border-t bg-rose-50 text-rose-700"><td className="px-4 py-1.5">Difference to cash and bank ledgers (check classification)</td><Amounts v={cf.difference} prior={py?.difference} /></tr>}
       </tbody></table>}
       {loading && <div className="p-3 text-center text-xs text-slate-500">Loading…</div>}
       {cf && <div className="border-t px-4 py-4 text-xs text-slate-600"><div className="font-medium uppercase">The accompanying notes are an integral part of these financial statements.</div><div className="mt-8 grid grid-cols-3 gap-6 text-center">{["Accounts Head", "Director", "Chairperson"].map((t) => <div key={t}><div className="border-t border-slate-400 pt-1">{t}</div></div>)}</div><div className="mt-6 text-center"><div className="mx-auto w-64 border-t border-slate-400 pt-1">Auditor (Chartered Accountants / Registered Auditor)</div></div></div>}

@@ -9,8 +9,10 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./index.css";
 import { installDragResize } from "./lib/dragResize";
+import { initReportRowSelection } from "./lib/reportRowSelection";
 
 installDragResize();
+initReportRowSelection();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

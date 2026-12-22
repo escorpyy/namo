@@ -243,3 +243,37 @@ textarea:focus:not(:disabled):not([readonly]) {
 /* an empty blocked field stays empty: no "Choose…" or "YYYY.MM.DD" that could be read as a value */
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) :is(input, textarea):disabled::placeholder { color: transparent !important; -webkit-text-fill-color: transparent; }
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) select:disabled:has(> option[value=""]:checked) { color: transparent !important; -webkit-text-fill-color: transparent; }
+
+/* ===== Report tables (.rpt): one colour scheme for every report =====
+   Heading mid blue; group headings slate grey, each deeper level lighter; subtotals light yellow and totals yellow, both bold;
+   body off-white; the selected row looks like the Ledger report's. Rows say what they are with data-tone="g1|g2|g3|g4|sub|total|warn". */
+:root {
+  --rpt-head: #2e4a70;
+  --rpt-g1: #d3d8e0;
+  --rpt-g2: #dee2e8;
+  --rpt-g3: #e8ebef;
+  --rpt-g4: #f1f3f5;
+  --rpt-sub: #fbf1cc;
+  --rpt-total: #f5da7e;
+  --rpt-body: #fdfcf9;
+}
+table.rpt, table.rpt tbody tr > td { background-color: var(--rpt-body); }
+table.rpt thead tr > th { background-color: var(--rpt-head); color: #fff; font-weight: 700; }
+table.rpt thead tr > th * { color: inherit; }
+table.rpt tbody tr:hover > td { background-color: #f1f5ff; }
+table.rpt tbody tr:focus > td { background-color: #eef3ff; }
+table.rpt tbody tr:is([aria-selected="true"], [data-rpt-selected]) > td { background-color: #e3ebff; }
+table.rpt tbody tr:is([aria-selected="true"], [data-rpt-selected], :focus) > td:first-child { box-shadow: inset 3px 0 0 0 #2f54d6; }
+table.rpt tbody tr[data-tone="warn"] > td { background-color: #ffe9ea; }
+table.rpt tbody tr[data-tone^="g"] > td { background-color: var(--rpt-g1); color: #232c3b; font-weight: 700; }
+table.rpt tbody tr[data-tone="g2"] > td { background-color: var(--rpt-g2); }
+table.rpt tbody tr[data-tone="g3"] > td { background-color: var(--rpt-g3); }
+table.rpt tbody tr[data-tone="g4"] > td { background-color: var(--rpt-g4); }
+table.rpt tbody tr[data-tone^="g"] > td * { color: inherit; }
+table.rpt tbody tr[data-tone="sub"] > td { background-color: var(--rpt-sub); font-weight: 700; }
+table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { background-color: var(--rpt-total); font-weight: 700; }
+table.rpt tbody tr > td { border-bottom: 1px solid #ebe6da; }
+table.rpt thead tr > th { font-weight: 600; letter-spacing: 0.01em; }
+table.rpt tbody tr:is([data-tone="g2"], [data-tone="g3"], [data-tone="g4"]) > td { font-weight: 600; }
+table.rpt tbody tr[data-tone="sub"] > td { color: #3f3410; }
+table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { color: #2b2206; border-top: 2px solid #b8932f; }

@@ -304,7 +304,7 @@ export default function PurchaseRegisterScreen(p: {
       {error ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{error}</p> : null}
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
         {busy && !data ? <p className="text-slate-500">Loading…</p> : grand ? (
-          <table className="w-full border-collapse whitespace-nowrap text-[12.5px]">
+          <table className="rpt w-full border-collapse whitespace-nowrap text-[12.5px]">
             <thead><tr>{visible.map((c) => <th key={c.id} aria-sort={sort?.id === c.id ? sort.dir === 1 ? "ascending" : "descending" : undefined} className={`${th} ${right(c) ? "text-right" : "text-left"}`}>
               {c.kind === "seq" ? c.label : <button type="button" className="font-semibold" onClick={() => clickSort(c.id)}>{c.label}{sort?.id === c.id ? sort.dir === 1 ? " ▲" : " ▼" : ""}</button>}
             </th>)}</tr></thead>
@@ -313,14 +313,14 @@ export default function PurchaseRegisterScreen(p: {
               drawn++;
               if (e.kind === "group") {
                 const lead = Math.max(1, visible.findIndex((c) => c.kind === "money"));
-                return <tr key={`g:${e.key}`} className={e.level === 0 ? "bg-slate-200/70" : "bg-slate-100/80"}>
+                return <tr key={`g:${e.key}`} data-tone={`g${Math.min(e.level + 1, 4)}`} className={e.level === 0 ? "bg-slate-200/70" : "bg-slate-100/80"}>
                   <td colSpan={lead} className={`${td} font-semibold`} style={{ paddingLeft: 10 + e.level * 16 }}>{e.label}</td>
                   {visible.slice(lead).map((c) => <td key={c.id} className={`${td} text-right font-semibold tabular-nums`}>{totalsPlacement === "above" && c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}
                 </tr>;
               }
               if (e.kind === "subtotal") {
                 const lead = Math.max(1, visible.findIndex((c) => c.kind === "money"));
-                return <tr key={`s:${e.key}`} className="bg-slate-50 font-semibold text-slate-700"><td colSpan={lead} className={`${td} border-t border-slate-300`} style={{ paddingLeft: 10 + e.level * 16 }}>Subtotal · {e.label}</td>{visible.slice(lead).map((c) => <td key={c.id} className={`${td} border-t border-slate-300 text-right tabular-nums`}>{c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}</tr>;
+                return <tr key={`s:${e.key}`} data-tone="sub" className="bg-slate-50 font-semibold text-slate-700"><td colSpan={lead} className={`${td} border-t border-slate-300`} style={{ paddingLeft: 10 + e.level * 16 }}>Subtotal · {e.label}</td>{visible.slice(lead).map((c) => <td key={c.id} className={`${td} border-t border-slate-300 text-right tabular-nums`}>{c.kind === "money" ? money(c.value(e.row) as number) : ""}</td>)}</tr>;
               }
               const r = e.row, at = ++seq;
               const open = () => { if (r.billId) p.onOpenSource("purchase-bills", r.billId); };

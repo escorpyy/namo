@@ -80,9 +80,9 @@ export default function ChangesInEquityScreen(p: {
     {error && <div className="mx-5 mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>}
     <div className="p-5 overflow-auto"><div className="fs-print min-w-[760px] rounded border bg-white shadow-sm">
       <div className="border-b px-4 py-4 text-center">{p.companyName && <div className="text-base font-bold text-slate-900">{p.companyName}</div>}<div className="font-semibold text-slate-800">Statement of Changes in Equity</div><div className="text-xs font-medium uppercase text-slate-600">For the period {date(from)} to {date(to)}</div><div className="text-xs text-slate-500">Figures in NPR · {p.fyCode}</div></div>
-      {model && <table className="w-full text-sm">
+      {model && <table className="rpt w-full text-sm">
         <thead><tr className="bg-slate-700 text-left text-xs text-white"><th className="px-4 py-2">Particulars</th>{model.list.map((c) => <th key={c.key} className="px-3 py-2 text-right">{c.name}</th>)}<th className="px-3 py-2 text-right">Total</th></tr></thead>
-        <tbody>{lines.map((l) => <tr key={l.label} className={`border-t ${l.strong ? "bg-slate-50 font-semibold" : ""}`}><td className="px-4 py-2">{l.label}</td>{model.list.map((c) => <td key={c.key} className="px-3 py-2 text-right tabular-nums">{signed(l.get(c))}</td>)}<td className="px-3 py-2 text-right tabular-nums">{signed(l.get(model.total))}</td></tr>)}</tbody>
+        <tbody>{lines.map((l) => <tr key={l.label} data-tone={l.strong ? "sub" : undefined} className={`border-t ${l.strong ? "bg-slate-50 font-semibold" : ""}`}><td className="px-4 py-2">{l.label}</td>{model.list.map((c) => <td key={c.key} className="px-3 py-2 text-right tabular-nums">{signed(l.get(c))}</td>)}<td className="px-3 py-2 text-right tabular-nums">{signed(l.get(model.total))}</td></tr>)}</tbody>
       </table>}
       {model && !model.list.length && <div className="p-8 text-center text-slate-500">No equity ledgers or period result.</div>}
       {loading && <div className="p-3 text-center text-xs text-slate-500">Loading…</div>}

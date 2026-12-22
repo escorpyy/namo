@@ -94,13 +94,13 @@ export default function VatRegisterScreen(p: {
         {!period ? <p className="text-rose-700">This fiscal year's dates are outside the supported Nepali calendar.</p>
           : err ? <p role="alert" className="text-rose-700">{err}</p> : !report ? <p className="text-slate-500">Loading…</p>
           : book === "summary" ? (
-            <table className="fs-print w-full max-w-xl border-collapse text-[13px]">
+            <table className="rpt fs-print w-full max-w-xl border-collapse text-[13px]">
               <caption className="pb-2 text-left font-semibold text-slate-800">VAT summary · {report.company.name} · {period.label}</caption>
               <tbody>
                 {([["VAT on sales", report.summary.salesTax], ["Less: VAT on sales returns", report.summary.salesReturnTax], ["VAT on purchases and imports", report.summary.purchaseTax], ["Less: VAT on purchase returns", report.summary.purchaseReturnTax]] as const).map(([l, v]) => (
                   <tr key={l}><td className={td}>{l}</td><td className={`${td} text-right tabular-nums`}>{money(v) || "0.00"}</td></tr>
                 ))}
-                <tr className="font-semibold"><td className={th.replace("text-center", "text-left")}>{Number(report.summary.netPayable) < 0 ? "Net VAT credit (input exceeds output)" : "Net VAT payable"}</td><td className={`${th.replace("text-center", "text-right")} tabular-nums`}>{money(report.summary.netPayable.replace("-", "")) || "0.00"}</td></tr>
+                <tr data-tone="total" className="font-semibold"><td className={th.replace("text-center", "text-left")}>{Number(report.summary.netPayable) < 0 ? "Net VAT credit (input exceeds output)" : "Net VAT payable"}</td><td className={`${th.replace("text-center", "text-right")} tabular-nums`}>{money(report.summary.netPayable.replace("-", "")) || "0.00"}</td></tr>
               </tbody>
             </table>
           ) : (
@@ -110,7 +110,7 @@ export default function VatRegisterScreen(p: {
                 <p className="text-[12px] text-slate-600">{VAT_LAYOUTS[book].rule}</p>
                 <p className="mt-1 whitespace-pre-wrap text-left text-[12px] font-medium text-slate-700">{taxpayerLine(report, period)}</p>
               </div>
-              <table className="border-collapse text-[12.5px]">
+              <table className="rpt border-collapse text-[12.5px]">
                 <thead>
                   <tr>{VAT_LAYOUTS[book].groups.map((g, i) => g.label ? <th key={i} className={th} colSpan={g.columns.length}>{g.label}</th> : <th key={i} className={`${th} max-w-40`} rowSpan={2}>{g.columns[0].label}</th>)}</tr>
                   <tr>{VAT_LAYOUTS[book].groups.filter((g) => g.label).flatMap((g) => g.columns).map((c) => <th key={c.key} className={`${th} max-w-40`}>{c.label}</th>)}</tr>
