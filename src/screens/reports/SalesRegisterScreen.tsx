@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { salesInvoiceApi, type SalesInvoiceRow, type RegisterSummary } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { ReportFilters, emptyReportFilters, type ReportFilterValues, type ReportMasterFilter } from "../../components/reports/ReportFilters";
+import { ProductLinesRow, ProductLinesToggle, useProductLines, useShowProductLines } from "../../components/reports/ProductLines";
 import type { StatusInfo } from "../../types";
 import { adToBs } from "../../lib/nepaliDate";
 
@@ -60,6 +61,8 @@ export default function SalesRegisterScreen(p: {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => p.setStatus({ mode: "view", count: data?.total ?? 0, shown: data?.rows.length ?? 0, message: error || (busy || !data ? "Loading…" : "Ready"), kind: error ? "err" : "info", hints: ["Filter by date and sales masters", "Select a row to open its sales invoice"] }), [data, error, busy, p.setStatus]);
 
+  const [showLines, setShowLines] = useShowProductLines();
+  const productLines = useProductLines(showLines, p.companyId, p.branchId, (data?.rows ?? []).map((r) => ({ source: "SALES_INVOICE" as const, id: r.id })));
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE)), start = (data?.total ?? 0) ? page * PAGE_SIZE + 1 : 0, end = Math.min((page + 1) * PAGE_SIZE, data?.total ?? 0);
   const th = "sticky top-0 border-b border-slate-300 bg-slate-100 px-2.5 py-2 text-left text-[11.5px] font-semibold text-slate-600", td = "border-b border-slate-100 px-2.5 py-2 align-top";
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -68,17 +71,18 @@ export default function SalesRegisterScreen(p: {
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-2 text-[12px] text-slate-600">
       <span>{data ? `${data.total.toLocaleString()} invoices · ${start.toLocaleString()}–${end.toLocaleString()} shown` : busy ? "Loading register…" : ""}</span>
       <span className="ml-auto flex flex-wrap items-center gap-4"><span>Basic <b className="tabular-nums text-slate-800">{data ? money(data.summary?.basicAmount) : "—"}</b></span><span>Terms <b className="tabular-nums text-slate-800">{data ? money(data.summary?.termAmount) : "—"}</b></span><span>Total <b className="tabular-nums text-slate-800">{data ? money(data.summary?.totalAmount) : "—"}</b></span>
+        <ProductLinesToggle show={showLines} onChange={setShowLines} />
         <button type="button" className="btn" disabled={!data?.rows.length} onClick={() => data && exportPage(data.rows)}><Download size={13} /> Export page</button><button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button></span>
     </div>
-    {lookupError || error ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{lookupError || error}</p> : null}
+    {lookupError || error || productLines.error ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{lookupError || error || productLines.error}</p> : null}
     {applied.masters.productId || applied.masters.locationId ? <p className="mx-5 mt-2 text-[11px] text-slate-500">Product and location narrow the report to matching invoices; amounts shown remain each invoice’s full document totals.</p> : null}
     <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">{busy && !data ? <p className="text-slate-500">Loading…</p> : data?.rows.length ? <table className="rpt w-full min-w-[1250px] border-collapse text-[12.5px]"><thead><tr>
       <th className={th}>Invoice date</th><th className={th}>Invoice no.</th><th className={th}>Customer</th><th className={th}>Sub-ledger</th><th className={th}>Agent</th><th className={th}>Invoice type</th><th className={th}>Sales type</th><th className={th}>Status</th><th className={`${th} text-right`}>Basic</th><th className={`${th} text-right`}>Terms</th><th className={`${th} text-right`}>Total</th>
-    </tr></thead><tbody>{data.rows.map((r) => <tr key={r.id} role="link" tabIndex={0} onClick={() => p.onOpenSource("sales-invoices", r.id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenSource("sales-invoices", r.id); }} className="cursor-pointer hover:bg-blue-50">
+    </tr></thead><tbody>{data.rows.map((r) => <Fragment key={r.id}><tr role="link" tabIndex={0} onClick={() => p.onOpenSource("sales-invoices", r.id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenSource("sales-invoices", r.id); }} className="cursor-pointer hover:bg-blue-50">
       <td className={`${td} whitespace-nowrap tabular-nums`}>{date(r.invoiceDate, p.calendar)}</td><td className={`${td} font-mono text-blue-700 underline decoration-blue-200 underline-offset-2`}>{r.invoiceNumber}</td><td className={td}><span className="font-mono text-[11px] text-slate-500">{r.customerCode}</span> {r.customerName}</td>
       <td className={td}>{r.subLedgerName ? `${r.subLedgerCode} · ${r.subLedgerName}` : "—"}</td><td className={td}>{r.agentName || "—"}</td><td className={td}>{INVOICE_TYPES[r.invoiceType]}</td><td className={td}>{SALES_TYPES[r.salesType]}</td><td className={td}>{STATES[r.state]}</td>
       <td className={`${td} text-right tabular-nums`}>{money(r.basicAmount)}</td><td className={`${td} text-right tabular-nums`}>{money(r.termAmount)}</td><td className={`${td} text-right font-medium tabular-nums`}>{money(r.totalAmount)}</td>
-    </tr>)}</tbody></table> : data ? <p className="py-8 text-center text-[13px] text-slate-500">No sales invoices match these filters.</p> : !lookupError && <p className="text-slate-500">Loading sales masters…</p>}</div>
+    </tr>{showLines && <ProductLinesRow lines={productLines.lines[`SALES_INVOICE:${r.id}`]} loading={productLines.loading} columns={11} />}</Fragment>)}</tbody></table> : data ? <p className="py-8 text-center text-[13px] text-slate-500">No sales invoices match these filters.</p> : !lookupError && <p className="text-slate-500">Loading sales masters…</p>}</div>
     <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-2 text-[12px] text-slate-600"><span>Showing document totals in the selected branch and date range.</span><div className="flex items-center gap-2"><button className="btn" type="button" disabled={page <= 0 || busy} onClick={() => setPage((v) => Math.max(0, v - 1))}>Previous</button><span>Page {Math.min(page + 1, totalPages)} of {totalPages}</span><button className="btn" type="button" disabled={page + 1 >= totalPages || busy} onClick={() => setPage((v) => v + 1)}>Next</button></div></div>
   </section>;
 }

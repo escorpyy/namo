@@ -581,6 +581,13 @@ export interface SalesInvoiceDoc {
   [key: string]: any;
 }
 export interface SalesInvoiceWrite { result: Record<string, any>; document: SalesInvoiceDoc }
+export type RegisterLineSource = "SALES_INVOICE" | "PURCHASE_BILL" | "RETURN_NOTE";
+export interface RegisterLine { code: string; description: string; qty: string; unit: string; rate: string; amount: string }
+export const registerLinesApi = {
+  list: (p: { companyId: number; branchId: number; source: RegisterLineSource; ids: number[] }) =>
+    req<Record<string, RegisterLine[]>>(`/api/register-lines?${qstr({ companyId: p.companyId, branchId: p.branchId, source: p.source, ids: p.ids.join(",") })}`),
+};
+
 export const salesInvoiceApi = {
   lookups: (p: { companyId: number; branchId: number; userId?: number }) => req<SalesLookups>(`/api/sales/invoices/lookups?${qstr(p)}`),
   list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; invoiceType?: string; salesType?: string; limit?: number; offset?: number }) =>

@@ -15,6 +15,7 @@ import { stockOpeningRouter } from "./routes/stockOpening";
 import { purchaseRouter } from "./routes/purchase";
 import { salesRouter } from "./routes/sales";
 import { returnsRouter } from "./routes/returns";
+import { registerLinesRouter } from "./routes/registerLines";
 import { journalVoucherRouter } from "./routes/journalVoucher";
 import { financialNotesRouter } from "./routes/financialNotes";
 import { cashBankVoucherRouter } from "./routes/cashBankVoucher";
@@ -79,6 +80,7 @@ app.use("/api", wrap(async (req, res, next) => {
 }));
 app.use("/api/context", contextRouter);
 app.use("/api/companies", companiesRouter);
+app.use("/api/register-lines", registerLinesRouter);
 app.use("/api/opening-balance", openingBalanceRouter);
 app.use("/api/opening-bills", openingBillRouter);
 app.use("/api/stock-opening", stockOpeningRouter);

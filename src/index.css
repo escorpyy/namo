@@ -285,6 +285,6 @@ table.rpt tr > :first-child { border-left-width: 1px; }
 table.rpt thead:first-of-type > tr:first-child > th, table.rpt > tbody:first-child > tr:first-child > td { border-top-width: 1px; }
 table.rpt thead tr:not(:first-child) > th:first-child { border-left-width: 0; }
 table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { border-top: 2px solid #4a78bd; }
-/* Headings and total rows are centred; figures in total rows stay right-aligned so the decimals line up. */
+/* Headings are centred; labels and figures in subtotal and total rows are right-aligned. */
 table.rpt thead tr > th { text-align: center !important; }
-table.rpt tfoot tr > td:not(.text-right), table.rpt tbody tr:is([data-tone="sub"], [data-tone="total"]) > td:not(.text-right) { text-align: center !important; }
+table.rpt tfoot tr > td:not(.text-right), table.rpt tbody tr:is([data-tone="sub"], [data-tone="total"]) > td:not(.text-right) { text-align: right !important; }
