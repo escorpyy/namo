@@ -245,7 +245,7 @@ textarea:focus:not(:disabled):not([readonly]) {
 :is([data-purchase-document], [data-assessment-document], [data-view-mode]) select:disabled:has(> option[value=""]:checked) { color: transparent !important; -webkit-text-fill-color: transparent; }
 
 /* ===== Report tables (.rpt): one colour scheme for every report =====
-   Heading mid blue; group headings slate grey, each deeper level lighter; subtotals light yellow and totals yellow, both bold;
+   Heading mid blue; group headings slate grey, each deeper level lighter; subtotals light yellow and grand totals light blue, both bold;
    body off-white; the selected row looks like the Ledger report's. Rows say what they are with data-tone="g1|g2|g3|g4|sub|total|warn". */
 :root {
   --rpt-head: #2e4a70;
@@ -254,7 +254,7 @@ textarea:focus:not(:disabled):not([readonly]) {
   --rpt-g3: #e8ebef;
   --rpt-g4: #f1f3f5;
   --rpt-sub: #fbf1cc;
-  --rpt-total: #f5da7e;
+  --rpt-total: #c5dbf7;
   --rpt-body: #fdfcf9;
 }
 table.rpt, table.rpt tbody tr > td { background-color: var(--rpt-body); }
@@ -272,8 +272,19 @@ table.rpt tbody tr[data-tone="g4"] > td { background-color: var(--rpt-g4); }
 table.rpt tbody tr[data-tone^="g"] > td * { color: inherit; }
 table.rpt tbody tr[data-tone="sub"] > td { background-color: var(--rpt-sub); font-weight: 700; }
 table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { background-color: var(--rpt-total); font-weight: 700; }
-table.rpt tbody tr > td { border-bottom: 1px solid #ebe6da; }
 table.rpt thead tr > th { font-weight: 600; letter-spacing: 0.01em; }
 table.rpt tbody tr:is([data-tone="g2"], [data-tone="g3"], [data-tone="g4"]) > td { font-weight: 600; }
 table.rpt tbody tr[data-tone="sub"] > td { color: #3f3410; }
-table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { color: #2b2206; border-top: 2px solid #b8932f; }
+table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { color: #12294a; border-top: 2px solid #4a78bd; }
+
+/* Excel-style grid: every cell boxed. border-separate keeps the lines on sticky headers and footers while rows scroll. */
+:root { --rpt-line: #a9b1bf; }
+table.rpt { border-collapse: separate; border-spacing: 0; }
+table.rpt tr > th, table.rpt tr > td { border: 0 solid var(--rpt-line); border-right-width: 1px; border-bottom-width: 1px; vertical-align: middle; }
+table.rpt tr > :first-child { border-left-width: 1px; }
+table.rpt thead:first-of-type > tr:first-child > th, table.rpt > tbody:first-child > tr:first-child > td { border-top-width: 1px; }
+table.rpt thead tr:not(:first-child) > th:first-child { border-left-width: 0; }
+table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { border-top: 2px solid #4a78bd; }
+/* Headings and total rows are centred; figures in total rows stay right-aligned so the decimals line up. */
+table.rpt thead tr > th { text-align: center !important; }
+table.rpt tfoot tr > td:not(.text-right), table.rpt tbody tr:is([data-tone="sub"], [data-tone="total"]) > td:not(.text-right) { text-align: center !important; }
