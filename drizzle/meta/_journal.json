@@ -561,6 +561,13 @@
       "when": 1797727994477,
       "tag": "0079_unique_master_names",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797998394491,
+      "tag": "0080_opening_balance_gl_roles",
+      "breakpoints": true
     }
   ]
 }

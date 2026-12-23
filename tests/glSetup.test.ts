@@ -56,4 +56,12 @@ describe("GL Setup roles and entry controls", () => {
     await expect(assertGlRolesAllowed(tx as never, 1, ["CLOSING_STOCK_BS"], "STOCK_OPENING"))
       .rejects.toThrow(/STOCK is not allowed for Stock Opening/);
   });
+
+  it("lets the cash and VAT ledgers carry an opening balance", () => {
+    for (const key of ["CASH_BOOK", "INPUT_VAT", "OUTPUT_VAT", "IMPORT_INPUT_VAT"]) {
+      const role = GL_SETUP_ROLES.find((item) => item.key === key)!;
+      expect(role.visibleControls).toContain("allowOpeningBalance");
+      expect(role.defaults.allowOpeningBalance).toBe(true);
+    }
+  });
 });
