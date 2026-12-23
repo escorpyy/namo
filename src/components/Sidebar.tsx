@@ -26,6 +26,8 @@ import {
     "inv-stock-movement",
     "inv-stock-valuation",
     "inv-stock-aging",
+    "inv-slow-fast-moving",
+    "inv-stock-adjustment-report",
     "opening-balance",
     "opening-bills",
     "stock-opening",

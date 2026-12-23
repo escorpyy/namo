@@ -24,6 +24,7 @@ import AgeingScreen from "./screens/reports/AgeingScreen";
 import VatRegisterScreen from "./screens/reports/VatRegisterScreen";
 import StockValuationScreen from "./screens/reports/StockValuationScreen";
 import StockAgingScreen from "./screens/reports/StockAgingScreen";
+import { SlowFastScreen, StockAdjustmentScreen } from "./screens/reports/StockAnalysisScreens";
 import StockLedgerScreen from "./screens/reports/StockLedgerScreen";
 import LedgerReportScreen from "./screens/reports/LedgerReportScreen";
 import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen";
@@ -344,7 +345,14 @@ export default function App() {
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
-        ) : screen === "inv-stock-aging" ? (
+        ) : screen === "inv-slow-fast-moving" || screen === "inv-stock-adjustment-report" ? (() => {
+          const rp = {
+            companyId, branchId, branchName: co.branches.find((b) => b.id === branchId)?.name ?? "-", fyCode: currentFy?.code ?? "-",
+            fyStart: currentFy?.startDate ?? "", fyEnd: currentFy?.endDate ?? "", calendar, setStatus, dirtyRef,
+          };
+          const k = `${screen}:${companyId}:${branchId}:${fyId}`;
+          return screen === "inv-slow-fast-moving" ? <SlowFastScreen key={k} {...rp} /> : <StockAdjustmentScreen key={k} {...rp} onOpenSource={openSource} />;
+        })() : screen === "inv-stock-aging" ? (
           <StockAgingScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}

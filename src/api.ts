@@ -366,6 +366,7 @@ export interface ProductPurchaseRow { billId: number; invoiceNumber: string; inv
 export interface StockBalanceRow { productId: number; code: string; description: string; locationId: number | null; batchNo: string | null; expiryDate: string | null; qty: string }
 /** One line of the Stock Ledger Report: an opening balance of a location + batch, or one stock movement. Value fields are there only when `valued`. */
 export interface StockLedgerRow {
+  reason?: string | null; remarks?: string | null;
   key: string; kind: "OPENING" | "MOVEMENT"; date: string;
   productId: number; code: string; product: string; unit: string; group: string; subGroup: string; category: string | null;
   locationId: number | null; location: string | null; batchNo: string | null;

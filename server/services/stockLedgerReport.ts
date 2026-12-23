@@ -22,7 +22,7 @@ export type StockLedgerRow = {
   key: string; kind: "OPENING" | "MOVEMENT"; date: string;
   productId: number; code: string; product: string; unit: string; group: string; subGroup: string; category: string | null;
   locationId: number | null; location: string | null; batchNo: string | null;
-  sourceType: string; docLabel: string; docNo: string; docId: number | null; screen: string | null; party: string;
+  sourceType: string; /** stock entries only */ reason?: string | null; remarks?: string | null; docLabel: string; docNo: string; docId: number | null; screen: string | null; party: string;
   /** signed movement quantity (0 on an opening row) */ qty: string;
   /** an opening row: the quantity of this location + batch brought forward (0 on a movement) */ openQty: string;
   /** the product's balance after this movement; null on an opening row */ balanceQty: string | null;
@@ -41,11 +41,12 @@ const ENTRY: Record<string, { label: string; screen: string }> = {
   ISSUE_RETURN: { label: "Stock issue return", screen: "stock-issue-return" }, FINISHED_GOODS: { label: "Finished goods receipt", screen: "stock-finished-goods" },
   PHYSICAL: { label: "Physical stock", screen: "physical-stock" },
 };
-type DocInfo = { label: string; no: string; screen: string | null; party: string };
+type DocInfo = { label: string; no: string; screen: string | null; party: string; reason?: string | null; remarks?: string | null };
 
 async function documentsOf(tx: Tx | typeof db, movs: Mov[]): Promise<Map<string, DocInfo>> {
   const ids = (type: string) => [...new Set(movs.filter((m) => m.st === type).map((m) => m.sid))];
   const out = new Map<string, DocInfo>();
+  const notesOf = new Map<string, { reason: string | null; remarks: string | null }>();
   const pending: { key: string; label: string; no: string; screen: string; gl: number | null }[] = [];
 
   const bills = ids("PURCHASE_BILL");
@@ -66,12 +67,14 @@ async function documentsOf(tx: Tx | typeof db, movs: Mov[]): Promise<Map<string,
     pending.push({ key: `${sales ? "SALES_RETURN" : "PURCHASE_RETURN"}:${r.id}`, label: sales ? "Sales return" : "Purchase return", no: r.no, screen: sales ? "sales-returns" : "purchase-returns", gl: r.gl });
   }
   const entries = ids("STOCK_ENTRY");
-  if (entries.length) for (const r of await tx.select({ id: S.stockEntry.id, no: S.stockEntry.entryNumber, type: S.stockEntry.entryType }).from(S.stockEntry).where(inArray(S.stockEntry.id, entries)))
+  if (entries.length) for (const r of await tx.select({ id: S.stockEntry.id, no: S.stockEntry.entryNumber, type: S.stockEntry.entryType, reason: S.stockEntry.reason, remarks: S.stockEntry.remarks }).from(S.stockEntry).where(inArray(S.stockEntry.id, entries))) {
+    notesOf.set(`STOCK_ENTRY:${r.id}`, { reason: r.reason, remarks: r.remarks });
     pending.push({ key: `STOCK_ENTRY:${r.id}`, label: ENTRY[r.type]?.label ?? "Stock entry", no: r.no, screen: ENTRY[r.type]?.screen ?? "", gl: null });
+  }
 
   const glIds = [...new Set(pending.flatMap((p) => (p.gl === null ? [] : [p.gl])))];
   const names = new Map(glIds.length ? (await tx.select({ id: S.generalLedger.id, name: S.generalLedger.name }).from(S.generalLedger).where(inArray(S.generalLedger.id, glIds))).map((r) => [r.id, r.name] as const) : []);
-  for (const p of pending) out.set(p.key, { label: p.label, no: p.no, screen: p.screen || null, party: p.gl === null ? "" : names.get(p.gl) ?? "" });
+  for (const p of pending) out.set(p.key, { label: p.label, no: p.no, screen: p.screen || null, party: p.gl === null ? "" : names.get(p.gl) ?? "", ...notesOf.get(p.key) });
   return out;
 }
 
@@ -120,6 +123,7 @@ export async function stockLedgerReport(tx: Tx | typeof db, q: { companyId: numb
       rows.push({
         ...base, ...place(m), key: `m:${m.id}`, kind: "MOVEMENT", date: m.d, sourceType: m.st,
         docLabel: opening ? "Opening stock" : doc?.label ?? m.st, docNo: doc?.no ?? "", docId: opening ? null : doc ? m.sid : null, screen: doc?.screen ?? null, party: doc?.party ?? "",
+        ...(m.st === "STOCK_ENTRY" ? { reason: doc?.reason ?? null, remarks: doc?.remarks ?? null } : {}),
         qty: fmt(m.qty), openQty: fmt(ZERO), balanceQty: fmt(x.balance), bucketQty: fmt(x.bucket),
         ...(q.valued ? {
           openValue: fmt(ZERO, 2), value: fmt(x.delta!, 2), balanceValue: fmt(x.after!, 2),
