@@ -168,11 +168,14 @@ export const entryControlApi = {
 };
 export interface ProductGLDefaults {
   companyId: number;
+  autoFill: boolean;
   stock: { openingGLId: number | null; closingPLGLId: number | null; closingBSGLId: number | null; purchaseGLId: number | null; purchaseReturnGLId: number | null; salesGLId: number | null; salesReturnGLId: number | null };
   nonStock: { purchaseGLId: number | null; salesGLId: number | null };
 }
 export const productGLDefaultsApi = {
   get: (companyId: number) => req<ProductGLDefaults>(`/api/product-gl-defaults?companyId=${companyId}`),
+  setAutoFill: (companyId: number, userId: number, autoFill: boolean) =>
+    req<{ autoFill: boolean }>("/api/product-gl-defaults/auto-fill", { method: "PUT", body: JSON.stringify({ companyId, userId, autoFill }) }),
   apply: (companyId: number, userId: number, roles: GlRoleKey[], mode: "UPDATE_ALL" | "PRESERVE_EXPLICIT") =>
     req<{ ok: true; affected: number; mode: "UPDATE_ALL" | "PRESERVE_EXPLICIT" }>("/api/product-gl-defaults/apply", {
       method: "POST", body: JSON.stringify({ companyId, userId, roles, mode }),

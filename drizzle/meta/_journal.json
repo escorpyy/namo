@@ -568,6 +568,13 @@
       "when": 1797998394491,
       "tag": "0080_opening_balance_gl_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798081723051,
+      "tag": "0081_product_gl_autofill",
+      "breakpoints": true
     }
   ]
 }

@@ -152,4 +152,4 @@ export interface CodeRuleRow {
   key: string; label: string; module: string; mode: CodeMode; template: string; isDefault: boolean;
   defaultMode: CodeMode; defaultTemplate: string; example: string; parentLabel: string | null; usesType: boolean; usesName: boolean; codeMax: number;
 }
-export interface CodeSuggestion { mode: CodeMode; code: string | null; reason?: string }
+export interface CodeSuggestion { mode: CodeMode; code: string | null; reason?: string; tooLong?: boolean }

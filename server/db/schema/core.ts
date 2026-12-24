@@ -53,6 +53,8 @@ export const company = pgTable(
 
     baseCurrency: varchar({ length: 3 }).notNull().default("NPR"),
     defaultCalendarPref: calendarPreferenceEnum().notNull().default("BS"),
+    // GL Setup: fill the mapped ledgers into new Stock and Bundle products
+    autoFillProductGL: boolean().notNull().default(true),
 
     isActive: boolean().notNull().default(true),
     // In the Trash since this moment (null = a live company). Restorable for 30 days, then erased (server/services/companyTrash.ts).

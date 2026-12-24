@@ -5,6 +5,7 @@ import * as S from "../db/schema";
 import { GL_SETUP_ROLES, type GlRoleKey } from "../../shared/glSetup";
 import { inActorTx } from "../services/purchase/common";
 import { HttpError, wrap } from "./_util";
+import { actorOf, whole } from "./_input";
 
 export const productGlDefaultsRouter = Router();
 const ROLE_KEYS = new Set<GlRoleKey>(GL_SETUP_ROLES.map((role) => role.key));
@@ -32,8 +33,10 @@ productGlDefaultsRouter.get("/", wrap(async (req, res) => {
   const rows = await db.select({ role: S.generalLedgerSetup.role, generalLedgerId: S.generalLedgerSetup.generalLedgerId })
     .from(S.generalLedgerSetup).where(eq(S.generalLedgerSetup.companyId, companyId));
   const byRole = new Map(rows.map((row) => [row.role, row.generalLedgerId]));
+  const [company] = await db.select({ autoFill: S.company.autoFillProductGL }).from(S.company).where(eq(S.company.id, companyId));
   res.json({
     companyId,
+    autoFill: company?.autoFill ?? true,
     stock: {
       openingGLId: byRole.get("OPENING_STOCK_PL") ?? null,
       closingPLGLId: byRole.get("CLOSING_STOCK_PL") ?? null,
@@ -45,6 +48,16 @@ productGlDefaultsRouter.get("/", wrap(async (req, res) => {
     },
     nonStock: { purchaseGLId: byRole.get("PURCHASE_ACCOUNT") ?? null, salesGLId: byRole.get("SALES_ACCOUNT") ?? null },
   });
+}));
+
+productGlDefaultsRouter.put("/auto-fill", wrap(async (req, res) => {
+  const companyId = whole(req.body?.companyId, "companyId"), autoFill = req.body?.autoFill;
+  if (typeof autoFill !== "boolean") throw new HttpError(400, "autoFill must be true or false.", "autoFill");
+  const actor = await actorOf(req);
+  const rows = await inActorTx(actor, undefined, (tx) =>
+    tx.update(S.company).set({ autoFillProductGL: autoFill }).where(eq(S.company.id, companyId)).returning({ id: S.company.id }));
+  if (!rows.length) throw new HttpError(404, "Company not found.");
+  res.json({ autoFill });
 }));
 
 productGlDefaultsRouter.post("/apply", wrap(async (req, res) => {

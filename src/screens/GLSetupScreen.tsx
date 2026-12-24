@@ -23,13 +23,15 @@ export default function GLSetupScreen({ companyId, userId, setStatus, dirtyRef }
   const [busy, setBusy] = useState(false);
   const [pendingRoles, setPendingRoles] = useState<GLSetupRole["role"][]>([]);
   const [loading, setLoading] = useState(true);
+  const [autoFill, setAutoFill] = useState(true);
   const [msg, setMsg] = useState<{ text: string; kind: MsgKind }>({ text: "Loading GL Setup…", kind: "info" });
   const dirty = !!savedSnapshot && checkedState(roles) !== savedSnapshot;
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await glSetupApi.get(companyId);
+      const [data, productDefaults] = await Promise.all([glSetupApi.get(companyId), productGLDefaultsApi.get(companyId)]);
+      setAutoFill(productDefaults.autoFill);
       setRoles(data.roles);
       setLedgers(data.ledgers);
       setSavedSnapshot(checkedState(data.roles));
@@ -49,6 +51,17 @@ export default function GLSetupScreen({ companyId, userId, setStatus, dirtyRef }
 
   const update = (role: GLSetupRole["role"], patch: Partial<GLSetupRole>) => {
     setRoles((current) => current.map((row) => row.role === role ? { ...row, ...patch } : row));
+  };
+
+  const toggleAutoFill = async (on: boolean) => {
+    setAutoFill(on);
+    try {
+      await productGLDefaultsApi.setAutoFill(companyId, userId, on);
+      setMsg({ text: `Auto-fill in new products turned ${on ? "on" : "off"}.`, kind: "ok" });
+    } catch (error) {
+      setAutoFill(!on);
+      setMsg({ text: error instanceof ApiError ? error.message : "Could not save the auto-fill setting.", kind: "err" });
+    }
   };
 
   const changedProductRoles = () => {
@@ -129,6 +142,11 @@ export default function GLSetupScreen({ companyId, userId, setStatus, dirtyRef }
           <ShieldCheck size={16} className="mt-0.5 shrink-0 text-blue-700" />
           <p>These company defaults do not replace account mappings on individual products. Only applicable posting permissions are shown for each role; an unmapped ledger keeps the existing behavior.</p>
         </div>
+
+        <label className="lg-card mb-3 flex items-start gap-2 p-3 text-[13px]">
+          <input type="checkbox" className="mt-1 accent-blue-800" checked={autoFill} disabled={loading} onChange={(event) => void toggleAutoFill(event.target.checked)} />
+          <span><b>Auto-fill in new Stock and Bundle products</b><span className="block text-[11px] text-slate-500">Stock items get the mapped stock, purchase and sales ledgers; bundles get the Sales ledger. You can change them on each product. Saved as soon as you tick or untick.</span></span>
+        </label>
 
         {pendingRoles.length > 0 && <section role="dialog" aria-modal="true" aria-labelledby="product-default-choice" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
           <h2 id="product-default-choice" className="font-semibold">Product defaults changed</h2>

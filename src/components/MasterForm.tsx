@@ -29,6 +29,8 @@ interface Props {
   hints?: Record<string, string>;
   /** What the Esc button of a New form is called (a Ctrl+M dialog calls it "Cancel"). */
   clearLabel?: string;
+  /** fields filled by the system (a numbered code): shown as a read-only cell */
+  lockedFields?: string[];
   actions: { save: () => void; clear: () => void; edit: () => void; del: () => void; newRec: () => void; copy?: () => void; cancel: () => void };
 }
 
@@ -39,7 +41,7 @@ const Kbd = ({ k }: { k: string }) => <span className="kbd">{k}</span>;
 const whereDefaults = (w: FieldDef["lookupWhere"]): Record<string, string | boolean> | undefined =>
   w && (typeof w.value === "string" || typeof w.value === "boolean") ? { [w.field]: w.value } : undefined;
 
-export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlurField, selected, dirty, saving, lookups, calendar, tab, onTab, actions, hints, clearLabel }: Props) {
+export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlurField, selected, dirty, saving, lookups, calendar, tab, onTab, actions, hints, clearLabel, lockedFields }: Props) {
   const formRef = useRef<HTMLDivElement>(null);
   const editable = mode !== "view";
   const two = def.cols === 2;
@@ -78,6 +80,8 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
 
   const editor = (f: FieldDef) => {
     const err = errors[f.name];
+    if (lockedFields?.includes(f.name))
+      return <input data-field={f.name} readOnly tabIndex={-1} aria-label={f.label} aria-invalid={!!err} value={String(form[f.name])} className={`fld font-mono bg-slate-100 text-slate-600 cursor-default ${err ? "fld-err" : ""}`} />;
     if (f.type === "lines")
       return <LinesEditor field={f} value={String(form[f.name])} onChange={(v) => set(f.name, v)} lookups={lookups} contextKey={String(companyId)} hasError={!!err} onBlurField={() => onBlurField(f.name)} onCommit={(el) => moveFocus(el, 1)} />;
     if (f.type === "checkbox")

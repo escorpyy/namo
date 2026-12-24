@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { codeSpec } from "../../shared/codeRules";
+import { fillProductLedgers } from "../lib/productDefaults";
+import { rememberCreated, withLastParents } from "../lib/lastParent";
+import { useCodeLock } from "../lib/useCodeLock";
 import { MASTERS, type MasterDef } from "../../shared/masters";
-import { ApiError, codeRulesApi, masterApi } from "../api";
+import { ApiError, codeRulesApi, masterApi, productGLDefaultsApi, type ProductGLDefaults } from "../api";
 import { emptyForm, sameForm, tabsOf, toPayload, validate, type Errors, type FormState, type Row } from "../lib/form";
 import { useOnMasterChanged } from "../lib/masterEvents";
 import { buildLookups, lookupKeysOf } from "../lib/masterLookups";
@@ -72,11 +75,17 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
   const [items, setItems] = useState<Row[]>([]);
   const [lookupRows, setLookupRows] = useState<Record<string, Row[]>>({});
   const [ready, setReady] = useState(false);
+  const productDefaults = useRef<ProductGLDefaults | null>(null), appliedLedgers = useRef<Record<string, string>>({});
+  const [inherited, setInherited] = useState<FormState | null>(null); // the form as it opened, parents filled in
   const [form, setForm] = useState<FormState>(() => startForm(def, req));
   const [errors, setErrors] = useState<Errors>({});
   const [tab, setTab] = useState("");
   const [saving, setSaving] = useState(false);
   const [codeHint, setCodeHint] = useState("");
+  const ruleLocked = useCodeLock(companyId, def.key);
+  const [codeTooLong, setCodeTooLong] = useState(false); // the rule cannot make a code that fits: let the user type one
+  const [renumber, setRenumber] = useState(0);
+  const codeLocked = ruleLocked && !codeTooLong;
   const [autoCode, setAutoCode] = useState("");
   const savingRef = useRef(false), codeTouched = useRef(false), autoRef = useRef("");
   const keys = useMemo(() => lookupKeysOf(def), [def]);
@@ -87,11 +96,19 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
   // ---- load: the master's own rows (for the duplicate check) and every list its fields read from ----
   useEffect(() => {
     let live = true;
-    Promise.all([masterApi(def.key).list(companyId), ...keys.map((k) => masterApi(k).list(companyId))])
-      .then(([own, ...rest]) => {
+    // a failed defaults request only means nothing is pre-filled
+    const ledgerDefaults = def.key === "products" ? productGLDefaultsApi.get(companyId).catch(() => null) : Promise.resolve(null);
+    Promise.all([ledgerDefaults, masterApi(def.key).list(companyId), ...keys.map((k) => masterApi(k).list(companyId))])
+      .then(([defaults, own, ...rest]) => {
         if (!live) return;
         setItems(own);
-        setLookupRows(Object.fromEntries(keys.map((k, i) => [k, rest[i]])));
+        const loaded: Record<string, Row[]> = Object.fromEntries(keys.map((k, i) => [k, rest[i]]));
+        setLookupRows(loaded);
+        const parented = withLastParents(companyId, def, startForm(def, req), (k) => (k === def.key ? own : (loaded[k] ?? [])));
+        productDefaults.current = defaults;
+        const { form: start, applied } = fillProductLedgers(defaults, parented, {});
+        appliedLedgers.current = applied;
+        setInherited(start); setForm(start);
         setReady(true);
       })
       .catch((e: Error) => { if (live) { void dlg.error(e.message, { title: `Could not open New ${def.singular}` }); onClose(null); } });
@@ -117,28 +134,30 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
   const codeEmpty = !form.code;
   useEffect(() => {
     if (!spec || !ready) return;
-    if (codeTouched.current && !codeEmpty) return;
+    if (!ruleLocked && codeTouched.current && !codeEmpty) return;
     let stale = false;
     const timer = setTimeout(async () => {
       try {
         const r = await codeRulesApi.suggest(companyId, def.key, { parentId: parentVal ? Number(parentVal) : null, name: nameVal, type: typeVal });
         if (stale) return;
         const prev = autoRef.current;
+        setCodeTooLong(!!r.tooLong);
         autoRef.current = r.code ?? ""; setAutoCode(r.code ?? "");
-        setForm((f) => (codeTouched.current && f.code ? f : f.code === (r.code ?? "") || (f.code && f.code !== prev) ? f : { ...f, code: r.code ?? "" }));
-        setCodeHint(r.code ? "Suggested by the numbering rule; type a code to use your own." : r.mode === "SUGGESTED" ? (r.reason ?? "") : "");
+        setForm((f) => (ruleLocked && !r.tooLong ? (f.code === (r.code ?? "") ? f : { ...f, code: r.code ?? "" }) : codeTouched.current && f.code ? f : f.code === (r.code ?? "") || (f.code && f.code !== prev) ? f : { ...f, code: r.code ?? "" }));
+        setCodeHint(r.code ? (ruleLocked ? "Set by Code Numbering." : "Suggested by the numbering rule; type a code to use your own.") : r.mode === "SUGGESTED" ? (r.reason ?? "") : "");
       } catch { if (!stale) setCodeHint(""); }
     }, 250);
     return () => { stale = true; clearTimeout(timer); };
-  }, [spec, ready, companyId, def.key, parentVal, nameVal, typeVal, codeEmpty]);
+  }, [spec, ready, companyId, def.key, parentVal, nameVal, typeVal, codeEmpty, ruleLocked, renumber]);
 
   // What the form looks like untouched (a suggested code alone is not a change).
-  const base = useMemo(() => ({ ...startForm(def, req), ...(autoCode ? { code: autoCode } : {}) }), [def, req, autoCode]);
+  const base = useMemo(() => ({ ...(inherited ?? startForm(def, req)), ...(autoCode ? { code: autoCode } : {}) }), [def, req, inherited, autoCode]);
   const dirty = ready && !sameForm(def, form, base);
 
   const onChangeForm = (raw: FormState) => {
     if (spec && raw.code !== form.code) codeTouched.current = !!raw.code && raw.code !== autoRef.current;
-    const f = suggestedFrom(def, raw, form, rowsOf);
+    const { form: f, applied } = fillProductLedgers(productDefaults.current, suggestedFrom(def, raw, form, rowsOf), appliedLedgers.current);
+    appliedLedgers.current = applied;
     const next: Errors = { ...errors };
     for (const k of Object.keys(f)) if (f[k] !== form[k]) delete next[k];
     setForm(f); setErrors(next);
@@ -162,14 +181,16 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
     const first = def.fields.find((f) => errs[f.name]);
     if (first) {
       setErrors(errs);
-      focusField(first.name);
+      focusField((def.fields.find((f) => errs[f.name] && !(codeLocked && f.name === "code")) ?? first).name);
       return;
     }
     savingRef.current = true; setSaving(true);
     try {
       const rec = await masterApi(def.key).create(companyId, toPayload(def, form, "new"));
+      rememberCreated(companyId, def, rec);
       onClose(rec);
     } catch (e) {
+      if (codeLocked && e instanceof ApiError && e.field === "code") setRenumber((n) => n + 1); // the number was taken meanwhile: get the next one
       if (e instanceof ApiError && e.field && def.fields.some((f) => f.name === e.field)) {
         setErrors({ [e.field]: e.message });
         focusField(e.field);
@@ -221,7 +242,7 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
         <div className="min-h-0 flex-1 overflow-auto">
           {ready ? (
             <MasterForm
-              hints={codeHint ? { code: codeHint } : undefined} def={def} companyId={companyId} mode="new" form={form} setForm={onChangeForm} errors={errors} onBlurField={onBlurField}
+              hints={codeHint ? { code: codeHint } : undefined} lockedFields={codeLocked ? ["code"] : undefined} def={def} companyId={companyId} mode="new" form={form} setForm={onChangeForm} errors={errors} onBlurField={onBlurField}
               selected={null} dirty={dirty} saving={saving} lookups={lookups} calendar={calendar} tab={tab} onTab={setTab} clearLabel="Cancel"
               actions={{ save: () => void save(), clear: () => void cancel(), edit: () => {}, del: () => {}, newRec: () => {}, cancel: () => {} }}
             />

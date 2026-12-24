@@ -87,6 +87,6 @@ export async function suggestCode(companyId: number, key: string, input: Suggest
   else if (spec.parentField && input.parentId && cols[spec.parentField]) where.push(eq(cols[spec.parentField], input.parentId));
   const used = (await db.select({ code: cols.code }).from(table).where(and(...where))) as { code: string }[];
   const code = nextCode(made.prefix, made.width, used.map((u) => u.code));
-  if (code.length > codeMax(key)) return { mode, code: null, reason: `The next code, ${code}, is longer than the ${codeMax(key)} characters this code allows. Type one yourself.` };
+  if (code.length > codeMax(key)) return { mode, code: null, tooLong: true, reason: `The next code, ${code}, is longer than the ${codeMax(key)} characters this code allows. Type one yourself.` };
   return { mode, code };
 }

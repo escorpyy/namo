@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 import { codeSpec } from "../../shared/codeRules";
+import { fillProductLedgers } from "../lib/productDefaults";
+import { rememberCreated, withLastParents } from "../lib/lastParent";
+import { useCodeLock } from "../lib/useCodeLock";
 import { MASTERS, matchWhere, type MasterDef, type Opt } from "../../shared/masters";
 import { ApiError, codeRulesApi, ledgerReassignApi, masterApi, productGLDefaultsApi, type ProductGLDefaults } from "../api";
 import { useOnMasterChanged } from "../lib/masterEvents";
@@ -44,6 +47,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
   const [form, setForm] = useState<FormState>(() => emptyForm(def));
   const initialUserAction = useRef(false);
   const returnToViewId = useRef<number | null>(null);
+  const [inherited, setInherited] = useState<FormState | null>(null); // a new form as it opened, parents filled in
   const [productGLDefaults, setProductGLDefaults] = useState<ProductGLDefaults | null>(null);
   const lastProductDefaults = useRef<Record<string, string>>({});
   const [errors, setErrors] = useState<Errors>({});
@@ -57,6 +61,10 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
   const codeSpecOf = codeSpec(def.key);
   const [autoCode, setAutoCode] = useState("");
   const [codeHint, setCodeHint] = useState("");
+  const ruleLocked = useCodeLock(companyId, def.key);
+  const [codeTooLong, setCodeTooLong] = useState(false); // the rule cannot make a code that fits: let the user type one
+  const [renumber, setRenumber] = useState(0);
+  const codeLocked = ruleLocked && !codeTooLong;
   const codeTouched = useRef(false), autoRef = useRef("");
   const savingRef = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -91,18 +99,9 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
     return () => { live = false; };
   }, [companyId, def.key]);
   const withProductGLDefaults = (value: FormState, previous = lastProductDefaults.current, forceNew = false): FormState => {
-    if (def.key !== "products" || !productGLDefaults || (mode !== "new" && !forceNew)) return value;
-    const type = String(value.type ?? "STOCK");
-    if (type !== "STOCK" && type !== "BUNDLE") return value;
-    const defaults = type === "STOCK" ? productGLDefaults.stock : { salesGLId: productGLDefaults.stock.salesGLId };
-    const supported = ["openingGLId", "closingPLGLId", "closingBSGLId", "purchaseGLId", "purchaseReturnGLId", "salesGLId", "salesReturnGLId"];
-    const next = { ...value };
-    for (const key of supported) {
-      const current = String(value[key] ?? "");
-      const oldDefault = previous[key] ?? "";
-      if (!current || current === oldDefault) next[key] = defaults[key as keyof typeof defaults] == null ? "" : String(defaults[key as keyof typeof defaults]);
-    }
-    lastProductDefaults.current = Object.fromEntries(supported.map((key) => [key, defaults[key as keyof typeof defaults] == null ? "" : String(defaults[key as keyof typeof defaults])]));
+    if (def.key !== "products" || (mode !== "new" && !forceNew)) return value;
+    const { form: next, applied } = fillProductLedgers(productGLDefaults, value, previous);
+    lastProductDefaults.current = applied;
     return next;
   };
   useEffect(() => {
@@ -112,7 +111,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productGLDefaults, def.key, mode, companyId]);
 
-  const baseline = mode === "edit" && selected ? toForm(def, selected) : mode === "new" && autoCode ? { ...emptyForm(def), code: autoCode } : emptyForm(def); // a suggested code alone is not a change
+  const baseline = mode === "edit" && selected ? toForm(def, selected) : mode === "new" ? { ...(inherited ?? emptyForm(def)), ...(autoCode ? { code: autoCode } : {}) } : emptyForm(def); // a suggested code alone is not a change
   const dirty = mode !== "view" && !sameForm(def, form, baseline);
 
   const filtered = useMemo(() => {
@@ -199,7 +198,10 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
 
   // ---- mode transitions ----
   const resetToNew = () => {
-    setSelectedId(null); setMode("new"); setForm(withProductGLDefaults(emptyForm(def), {}, true)); setErrors({});
+    const start = withLastParents(companyId, def, emptyForm(def), rowsOf);
+    const filled = withProductGLDefaults(start, {}, true);
+    setInherited(filled);
+    setSelectedId(null); setMode("new"); setForm(filled); setErrors({});
     setTimeout(() => focusField(firstField), 0);
   };
 
@@ -239,11 +241,11 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
     initialUserAction.current = true;
     guard(() => {
       codeTouched.current = false; autoRef.current = ""; setAutoCode(""); setCodeHint("");
-      setSelectedId(null); setMode("new"); setForm(copyMasterForm(def, selected, items)); setErrors({});
+      setInherited(null); setSelectedId(null); setMode("new"); setForm(copyMasterForm(def, selected, items)); setErrors({});
       setTimeout(() => focusField(firstField), 0);
     });
   };
-  const clear = () => { initialUserAction.current = true; return dirty ? guard(resetToNew) : (setForm(withProductGLDefaults(emptyForm(def))), setErrors({}), focusField(firstField)); };
+  const clear = () => { initialUserAction.current = true; return guard(resetToNew); };
   const edit = () => { if (mode === "view" && selected) { initialUserAction.current = true; setMode("edit"); setErrors({}); setTimeout(() => focusField(firstField), 0); } };
   const cancelEdit = () => guard(() => {
     if (!selected) return;
@@ -280,6 +282,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
         sd.set(choice);
       }
       const rec = wasEdit ? await api.update(selectedId!, companyId, payload, userId, reassign, reassignSales) : await api.create(companyId, payload, userId);
+      if (!wasEdit) rememberCreated(companyId, def, rec);
       const ledgerJob = (rec as { ledgerJob?: { id: number } }).ledgerJob;
       if (ledgerJob) window.dispatchEvent(new CustomEvent("namo:ledger-job", { detail: ledgerJob.id })); // the progress box opens (LedgerJobWatcher)
       setItems((prev) => sortRows(def, [...prev.filter((i) => i.id !== rec.id), rec]));
@@ -289,6 +292,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
       focusForm();
       return true;
     } catch (e) {
+      if (codeLocked && !wasEdit && e instanceof ApiError && e.field === "code") setRenumber((n) => n + 1); // the number was taken meanwhile: get the next one
       if (e instanceof ApiError && e.field && def.fields.some((f) => f.name === e.field)) {
         setErrors({ [e.field]: e.message });
         setTimeout(() => focusField(e.field!), 0);
@@ -307,7 +311,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
     if (first) {
       setErrors(errs);
       flash("Please correct the highlighted fields.", "warn");
-      focusField(first.name);
+      focusField((def.fields.find((f) => errs[f.name] && !(codeLocked && f.name === "code")) ?? first).name);
       return false;
     }
     const payload = toPayload(def, form, mode);
@@ -397,20 +401,21 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
   const codeEmpty = !form.code;
   useEffect(() => {
     if (!codeSpecOf || mode !== "new") { setCodeHint(""); setAutoCode(""); autoRef.current = ""; codeTouched.current = false; return; }
-    if (codeTouched.current && !codeEmpty) return;
+    if (!ruleLocked && codeTouched.current && !codeEmpty) return;
     let stale = false;
     const timer = setTimeout(async () => {
       try {
         const r = await codeRulesApi.suggest(companyId, def.key, { parentId: parentVal ? Number(parentVal) : null, name: nameVal, type: typeVal });
         if (stale) return;
         const prev = autoRef.current;
+        setCodeTooLong(!!r.tooLong);
         autoRef.current = r.code ?? ""; setAutoCode(r.code ?? "");
-        setForm((f) => (codeTouched.current && f.code ? f : f.code === (r.code ?? "") || (f.code && f.code !== prev) ? f : { ...f, code: r.code ?? "" }));
-        setCodeHint(r.code ? "Suggested by the numbering rule; type a code to use your own." : r.mode === "SUGGESTED" ? (r.reason ?? "") : "");
+        setForm((f) => (ruleLocked && !r.tooLong ? (f.code === (r.code ?? "") ? f : { ...f, code: r.code ?? "" }) : codeTouched.current && f.code ? f : f.code === (r.code ?? "") || (f.code && f.code !== prev) ? f : { ...f, code: r.code ?? "" }));
+        setCodeHint(r.code ? (ruleLocked ? "Set by Code Numbering." : "Suggested by the numbering rule; type a code to use your own.") : r.mode === "SUGGESTED" ? (r.reason ?? "") : "");
       } catch { if (!stale) setCodeHint(""); }
     }, 250);
     return () => { stale = true; clearTimeout(timer); };
-  }, [codeSpecOf, mode, selectedId, companyId, def.key, parentVal, nameVal, typeVal, codeEmpty]);
+  }, [codeSpecOf, mode, selectedId, companyId, def.key, parentVal, nameVal, typeVal, codeEmpty, ruleLocked, renumber]);
 
   // ---- search box keys ----
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -476,7 +481,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
           <div className="double-rule mt-1" />
         </div>
         <MasterForm
-          hints={codeHint ? { code: codeHint } : undefined} def={def} companyId={companyId} mode={mode} form={form} setForm={onChangeForm} errors={errors} onBlurField={onBlurField}
+          hints={codeHint ? { code: codeHint } : undefined} lockedFields={codeLocked ? ["code"] : undefined} def={def} companyId={companyId} mode={mode} form={form} setForm={onChangeForm} errors={errors} onBlurField={onBlurField}
           selected={selected} dirty={dirty} saving={saving} lookups={lookups} calendar={calendar} tab={tab} onTab={setTab}
           actions={{ save: () => void save(), clear, edit, del: askDelete, newRec, copy: copyRec, cancel: cancelEdit }}
         />
