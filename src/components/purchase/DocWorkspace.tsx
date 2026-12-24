@@ -1,3 +1,4 @@
+import { useDraftAutosave } from "../../shell/useDraftAutosave";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest, type OpenRequest } from "../../lib/openRequest";
@@ -195,6 +196,16 @@ export default function DocWorkspace<F extends object, R extends { id: number },
       return changed ? next : cur;
     });
   }, []);
+
+  useDraftAutosave({
+    ready: !!lookups, tabs, snapOf: snapOf,
+    reopen: (snapshot) => {
+      const id = nextId.current++;
+      snapOf(id).current = snapshot;
+      setTabs((cur) => [...cur, { id, docId: null, title: "Restored draft", dirty: true }]);
+      activate(id);
+    },
+  });
 
   // the app asks before switching screen / company / branch / year: tell it whether any tab has unsaved work
   const anyDirty = tabs.some((t) => t.dirty);

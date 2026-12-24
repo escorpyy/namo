@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import Shell from "./shell/Shell";
+import { TAB } from "./shell/bridge";
 import { DialogProvider } from "./components/Dialog";
 // Bundled with the app (no CDN), so the purchase screens look the same on every machine.
 import "@fontsource-variable/ibm-plex-sans/wght.css";
@@ -17,7 +19,7 @@ initReportRowSelection();
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <DialogProvider>
-      <App />
+      {TAB ? <App /> : <Shell />}
     </DialogProvider>
   </React.StrictMode>,
 );

@@ -11,6 +11,9 @@ export async function announceMasterChanged(masterKey: string): Promise<void> {
   await Promise.all([...reloaders].map((fn) => fn(masterKey)));
 }
 
+// Another tab coming back into view calls this to refresh its pick-lists.
+if (typeof window !== "undefined") window.namoReload = () => { void announceMasterChanged("*").catch(() => {}); };
+
 /** Register a reloader for as long as the component is mounted (the latest `fn` is always the one called). */
 export function useOnMasterChanged(fn: Reloader, enabled = true) {
   const latest = useRef(fn);

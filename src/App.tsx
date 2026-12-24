@@ -2,13 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { ContextData, StatusInfo } from "./types";
 import { useDialog } from "./components/Dialog";
-import { Header } from "./components/Header";
-import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { GlobalCalculator } from "./components/GlobalCalculator";
 import { CommandPalette, type PaletteItem, type ReportPreset } from "./components/CommandPalette";
-import { PALETTE_ALIASES } from "./lib/paletteAliases";
-import { LedgerJobWatcher } from "./components/LedgerJobWatcher";
 import { QuickCreateHost } from "./components/QuickCreate";
 import MasterScreen from "./screens/MasterScreen";
 import CodeNumberingScreen from "./screens/CodeNumberingScreen";
@@ -62,14 +58,8 @@ import {
 } from "./lib/keyboardShortcuts";
 import { MASTERS } from "../shared/masters";
 import type { OpenRequest } from "./lib/openRequest";
-
-// Command palette (Ctrl+K): transactions, masters, and report screens. Report aliases all start with `r` so typing `r` is a fast report index.
-const REPORT_SECTIONS = new Set([
-  "Reports", "Inventory Reports", "FS — Financial Statements", "NFRS Reporting / SMEs",
-]);
-const PALETTE_ITEMS = READY_SCREEN_OPTIONS
-  .filter((s) => s.section === "Transactions" || s.section === "Master" || REPORT_SECTIONS.has(s.section))
-  .map((s) => ({ ...s, alias: PALETTE_ALIASES[s.id] }));
+import { PALETTE_ITEMS } from "./shell/paletteItems";
+import { TAB, shell } from "./shell/bridge";
 
 const todayInFiscalYear = (startDate: string, endDate: string) => {
   const d = new Date();
@@ -83,9 +73,10 @@ const SHORTCUT_ACTIONS = getShortcutActions(READY_SCREEN_OPTIONS);
 const SHORTCUT_ACTION_BY_ID = new Map<string, ShortcutActionDefinition>(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
 
 export default function App() {
+  const [intent] = useState(() => shell().intent(TAB!.id) ?? {});
   const [ctx, setCtx] = useState<ContextData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [screen, setScreen] = useState("account-groups");
+  const [screen, setScreen] = useState(TAB!.screen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [companyId, setCompanyId] = useState(0);
   const [branchId, setBranchId] = useState(0);
@@ -94,12 +85,12 @@ export default function App() {
   const [calendar, setCalendar] = useState<"BS" | "AD">(() => (localStorage.getItem("cal") as "BS" | "AD") ?? "BS");
   const [status, setStatus] = useState<StatusInfo>({ mode: "new", count: 0, shown: 0, message: "Loading…", kind: "info" });
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
-  const [openReq, setOpenReq] = useState<(OpenRequest & { screen: string }) | null>(null);
-  const [masterOpenReq, setMasterOpenReq] = useState<{ screen: string; recordId: number; n: number } | null>(null);
-  const [reportIntent, setReportIntent] = useState<{ screenId: string; preset: ReportPreset; n: number } | null>(null);
-  const [fromChallan, setFromChallan] = useState<{ id: number; n: number } | null>(null);
-  const [salesFromChallan, setSalesFromChallan] = useState<{ id: number; n: number } | null>(null);
-  const [returnFromInvoice, setReturnFromInvoice] = useState<{ id: number; n: number } | null>(null);
+  const [openReq, setOpenReq] = useState<(OpenRequest & { screen: string }) | null>(intent.openReq ?? null);
+  const [masterOpenReq, setMasterOpenReq] = useState<{ screen: string; recordId: number; n: number } | null>(intent.masterOpenReq ?? null);
+  const [reportIntent, setReportIntent] = useState<{ screenId: string; preset: ReportPreset; n: number } | null>(intent.reportIntent ?? null);
+  const [fromChallan, setFromChallan] = useState<{ id: number; n: number } | null>(intent.fromChallan ?? null);
+  const [salesFromChallan, setSalesFromChallan] = useState<{ id: number; n: number } | null>(intent.salesFromChallan ?? null);
+  const [returnFromInvoice, setReturnFromInvoice] = useState<{ id: number; n: number } | null>(intent.returnFromInvoice ?? null);
   const dirtyRef = useRef(false);
   const dlg = useDialog();
   const shortcutActionRef = useRef<(actionId: string) => void>(() => {});
@@ -128,7 +119,7 @@ export default function App() {
     setError(null);
     api.context().then((d) => {
       if (!d.companies.length) return setError("Database me koi company nahi hai. `npm run db:seed` chalao.");
-      setCtx(d); setCompanyId(d.companies[0].id); pickDefaults(d.companies[0]);
+      setCtx(d); setCompanyId(TAB!.companyId); setBranchId(TAB!.branchId); setFyId(TAB!.fyId);
     }).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => { start(); }, [start]);
@@ -145,24 +136,20 @@ export default function App() {
     );
   }, [error, dlg]);
 
-  const toggleSidebar = useCallback(() => setCollapsed((c) => { localStorage.setItem("sb-collapsed", c ? "0" : "1"); return !c; }), []);
   useEffect(() => {
+    window.namoDirty = () => dirtyRef.current;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSidebar(); }
+      const k = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (k !== "k" && k !== "b")) return;
+      e.preventDefault();
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (k === "b") shell().toggleSidebar();
+      else setPaletteOpen(true);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
-      e.preventDefault(); // the browser would otherwise focus its address/search bar
-      if (document.querySelector('[aria-modal="true"]:not([aria-label="Command palette"])')) return;
-      setPaletteOpen((open) => !open);
-    };
+    const onStorage = (e: StorageEvent) => { if (e.key === "cal" && e.newValue) setCalendar(e.newValue as "BS" | "AD"); };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("storage", onStorage);
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("storage", onStorage); };
   }, []);
 
   const activeUserId = ctx?.user.id;
@@ -211,72 +198,26 @@ export default function App() {
   const okToLeave = async (message: string, title: string, confirmLabel: string) =>
     !dirtyRef.current || dlg.confirm(message, { title, variant: "warning", confirmLabel, cancelLabel: "Stay here" });
 
-  const changeCompany = async (id: number) => {
-    if (id === companyId) return;
-    if (!(await okToLeave("Unsaved changes will be lost. Switch company anyway?", "Switch company?", "Switch company"))) return;
-    setCompanyId(id);
-    pickDefaults(ctx.companies.find((c) => c.id === id)!);
-  };
+  const onCompanyCreated = async (id: number, setup: "DEFAULT" | "BLANK") => shell().companyCreated(id, setup === "DEFAULT" ? "gl-setup" : "account-groups");
+  const navigate = (id: string) => shell().open(id);
 
-  // A company was just created from the New Company screen: reload the list, switch to it and open the first useful screen.
-  const onCompanyCreated = async (id: number, setup: "DEFAULT" | "BLANK") => {
-    const d = await api.context();
-    setCtx(d);
-    setCompanyId(id);
-    const created = d.companies.find((c) => c.id === id);
-    if (created) pickDefaults(created);
-    setScreen(setup === "DEFAULT" ? "gl-setup" : "account-groups");
-  };
-
-  const guarded = (fn: () => void) => async () => {
-    if (!(await okToLeave("Unsaved changes will be lost. Continue?", "Discard unsaved changes?", "Continue"))) return;
-    fn();
-  };
-
-  const navigate = async (id: string) => {
-    if (id === screen) { setReportIntent(null); return; }
-    if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
-    setReturnFromInvoice(null);
-    setMasterOpenReq(null);
-    setReportIntent(null);
-    setScreen(id);
-  };
-
-  const selectPaletteItem = async (item: PaletteItem) => {
-    if (item.reportPreset && item.screenId) {
-      if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
-      setOpenReq(null);
-      setMasterOpenReq(null);
-      setReportIntent({ screenId: item.screenId, preset: item.reportPreset, n: Date.now() });
-      setScreen(item.screenId);
-      return;
-    }
-    if (item.recordId != null && item.screenId) {
-      if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
-      setOpenReq(null);
-      setReportIntent(null);
-      setMasterOpenReq({ screen: item.screenId, recordId: item.recordId, n: Date.now() });
-      setScreen(item.screenId);
-      return;
-    }
-    void navigate(item.id);
+  const selectPaletteItem = (item: PaletteItem) => {
+    const n = Date.now();
+    if (item.reportPreset && item.screenId) shell().open(item.screenId, { reportIntent: { screenId: item.screenId, preset: item.reportPreset, n } });
+    else if (item.recordId != null && item.screenId) shell().open(item.screenId, { masterOpenReq: { screen: item.screenId, recordId: item.recordId, n } });
+    else navigate(item.id);
   };
 
   shortcutActionRef.current = (actionId) => {
     const action = SHORTCUT_ACTION_BY_ID.get(actionId);
     if (!action) return;
     if (action.kind === "screen-key") dispatchScreenShortcut(action);
-    else if (action.kind === "toggle-sidebar") toggleSidebar();
-    else void navigate(action.target);
+    else if (action.kind === "toggle-sidebar") shell().toggleSidebar();
+    else navigate(action.target);
   };
 
-  // Ctrl+Enter on a ledger report line: open the record behind it, in view mode, in its own workspace.
-  const openSource = async (target: string, docId: number) => {
-    if (!(await okToLeave("Unsaved changes will be lost. Leave this screen?", "Leave this screen?", "Leave screen"))) return;
-    setOpenReq({ screen: target, docId, n: Date.now() });
-    setReturnFromInvoice(null);
-    setScreen(target);
-  };
+  // Ctrl+Enter on a ledger report line: open the record behind it in its own tab.
+  const openSource = (target: string, docId: number) => shell().open(target, { openReq: { screen: target, docId, n: Date.now() } });
   const openRequest = openReq?.screen === screen ? openReq : null;
   const selectedCompany = ctx.companies.find((c) => c.id === companyId);
   const fiscalYears = [...(selectedCompany?.fiscalYears ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -287,13 +228,7 @@ export default function App() {
   return (
     <QuickCreateHost companyId={companyId} calendar={calendar}>
     <div className="h-full flex flex-col">
-      <Header
-        companies={ctx.companies} companyId={companyId} branchId={branchId} fyId={fyId} userName={ctx.user.name} calendar={calendar}
-        onToggleSidebar={toggleSidebar} onCompany={changeCompany} onBranch={(id) => guarded(() => setBranchId(id))()} onFy={(id) => guarded(() => setFyId(id))()}
-        onCalendar={(c) => { setCalendar(c); localStorage.setItem("cal", c); }}
-      />
       <div className="app-body flex-1 min-h-0 flex">
-        <Sidebar collapsed={collapsed} active={screen} onToggle={toggleSidebar} onNavigate={navigate} onNotify={(text) => { setNote({ text, n: Date.now() }); void dlg.info(text, { title: "Not available yet" }); }} />
         {/* key: screen ya company badalne par list reload + form reset */}
         {screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
@@ -325,7 +260,7 @@ export default function App() {
             onOpenAssessment: (id: number) => void openSource("purchase-import-assessments", id),
           };
           return screen === "purchase-orders" ? <PurchaseOrderWorkspace key={k} {...pp} />
-            : screen === "purchase-challans" ? <PurchaseChallanWorkspace key={k} {...pp} onCreateBill={(id) => { setFromChallan({ id, n: Date.now() }); dirtyRef.current = false; setScreen("purchase-bills"); }} />
+            : screen === "purchase-challans" ? <PurchaseChallanWorkspace key={k} {...pp} onCreateBill={(id) => shell().open("purchase-bills", { fromChallan: { id, n: Date.now() } })} />
             : screen === "purchase-import-assessments" ? <ImportCostAssessmentWorkspace key={k} {...pp} />
             : <PurchaseBillWorkspace key={k} {...pp} fromChallan={fromChallan} />;
         })() : screen === "gl-setup" ? (
@@ -477,14 +412,14 @@ export default function App() {
         ) : screen === "nfrs-sme-reporting" ? (
           <NfrsSmeReportingScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
-            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} setStatus={setStatus} dirtyRef={dirtyRef} onNavigate={(target) => void navigate(target)}
+            fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} setStatus={setStatus} dirtyRef={dirtyRef} onNavigate={(target) => navigate(target)}
           />
         ) : screen === "sales-challans" ? (
           <SalesChallanWorkspace
             key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
-            onCreateInvoice={(id) => { setSalesFromChallan({ id, n: Date.now() }); dirtyRef.current = false; setScreen("sales-invoices"); }}
+            onCreateInvoice={(id) => shell().open("sales-invoices", { salesFromChallan: { id, n: Date.now() } })}
           />
         ) : screen === "stock-transfer" || screen === "stock-adjustment" || screen === "stock-issue" || screen === "stock-consumption" || screen === "stock-issue-return" || screen === "stock-finished-goods" || screen === "physical-stock" ? (
           <StockEntryWorkspace
@@ -497,7 +432,7 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}:${fyId}`} fromChallan={salesFromChallan} companyId={companyId} branchId={branchId} userId={ctx.user.id}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} openRequest={openRequest}
-            onReturnGoods={(id) => { setReturnFromInvoice({ id, n: Date.now() }); dirtyRef.current = false; setScreen("sales-returns"); }}
+            onReturnGoods={(id) => shell().open("sales-returns", { returnFromInvoice: { id, n: Date.now() } })}
           />
         ) : screen === "cash-bank" ? (
           <CashBankVoucherWorkspace
@@ -518,7 +453,7 @@ export default function App() {
         ) : screen === "copy-master" ? (
           <CopyMasterScreen key={screen} companies={ctx.companies} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} />
         ) : screen === "company-trash" ? (
-          <CompanyTrashScreen key={screen} setStatus={setStatus} onRestored={refreshCtx} />
+          <CompanyTrashScreen key={screen} setStatus={setStatus} onRestored={() => shell().contextChanged()} />
         ) : screen === "number-series" ? (
           <NumberSeriesScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} company={co} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} />
         ) : screen === "opening-bills" ? (
@@ -534,10 +469,9 @@ export default function App() {
             setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note}
           />
         ) : (
-        <MasterScreen key={`${screen}:${companyId}:${masterOpenReq?.n ?? 0}`} def={MASTERS[screen]} companyId={companyId} initialRecordId={masterOpenReq?.screen === screen ? masterOpenReq.recordId : null} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} calendar={calendar} onContextChanged={refreshCtx} userId={ctx.user.id} />
+        <MasterScreen key={`${screen}:${companyId}:${masterOpenReq?.n ?? 0}`} def={MASTERS[screen]} companyId={companyId} initialRecordId={masterOpenReq?.screen === screen ? masterOpenReq.recordId : null} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} calendar={calendar} onContextChanged={() => { refreshCtx(); shell().contextChanged(); }} userId={ctx.user.id} />
         )}
       </div>
-      <LedgerJobWatcher companyId={companyId} userId={ctx.user.id} />
       <StatusBar
         status={status} company={co.name}
         branch={co.branches.find((b) => b.id === branchId)?.name ?? "-"}

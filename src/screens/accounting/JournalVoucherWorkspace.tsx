@@ -1,3 +1,4 @@
+import { useDraftAutosave } from "../../shell/useDraftAutosave";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { RecordCount, parkRecord } from "../../lib/recordView";
 import { useOpenRequest } from "../../lib/openRequest";
@@ -140,6 +141,16 @@ export default function JournalVoucherWorkspace(p: PurchaseScreenProps & { compa
       return changed ? next : cur;
     });
   }, []);
+
+  useDraftAutosave({
+    ready: !!lookups, tabs, snapOf: (id) => snapOf(id).hook,
+    reopen: (snapshot) => {
+      const id = nextId.current++;
+      snapOf(id).hook.current = snapshot;
+      setTabs((cur) => [...cur, { id, docId: null, title: "Restored draft", dirty: true }]);
+      activate(id);
+    },
+  });
 
   // the app asks before switching screen / company / branch / year: tell it whether any tab has unsaved work
   const anyDirty = tabs.some((t) => t.dirty);
