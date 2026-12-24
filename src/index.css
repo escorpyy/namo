@@ -289,9 +289,11 @@ table.rpt tfoot tr > td, table.rpt tbody tr[data-tone="total"] > td { border-top
 table.rpt thead tr > th { text-align: center !important; }
 table.rpt tfoot tr > td:not(.text-right), table.rpt tbody tr:is([data-tone="sub"], [data-tone="total"]) > td:not(.text-right) { text-align: right !important; }
 
-/* The row being typed in is tinted across every cell, read-only ones included, so the eye keeps its place. */
-.lg-grid [data-row]:focus-within { background-color: #dbe7ff !important; box-shadow: inset 4px 0 0 #1d4ed8; }
-.lg-grid [data-row]:focus-within > .xl-row > * { background-color: transparent !important; }
-.lg-grid [data-row]:focus-within > .xl-row .fld:focus:not(:disabled):not([readonly]) { background-color: #fff7c2 !important; }
-.lg-grid [data-row]:focus-within > .xl-row > .xl-rowhead { background-color: #1d4ed8 !important; color: #fff; }
-.xl-table tbody tr:focus-within > td { background-color: #dbe7ff; }
+/* The row being typed in (or selected) is soft amber with black text, read-only cells included; the active field is white with a dark amber border. */
+.xl-row:focus-within, .xl-row[data-selected="true"] { background-color: #fef3c7 !important; box-shadow: inset 4px 0 0 #b45309; }
+.xl-row:focus-within > *, .xl-row[data-selected="true"] > * { background-color: transparent !important; color: #000 !important; }
+.xl-row:focus-within .fld, .xl-row[data-selected="true"] .fld { color: #000 !important; }
+.xl-row:focus-within .fld:focus:not(:disabled):not([readonly]) { background-color: #fff !important; border-color: #b45309 !important; box-shadow: 0 0 0 1px #b45309; }
+.xl-row:focus-within > .xl-rowhead, .xl-row[data-selected="true"] > .xl-rowhead { background-color: #b45309 !important; color: #fff !important; }
+.lg-grid [data-row]:has(> .xl-row:focus-within), .lg-grid [data-row]:has(> .xl-row[data-selected="true"]) { background-color: #fef3c7 !important; --tw-ring-color: #b45309 !important; }
+.xl-table tbody tr:focus-within > td, table.w-full tbody tr:focus-within > td { background-color: #fef3c7; color: #000; }

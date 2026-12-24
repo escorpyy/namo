@@ -11,7 +11,7 @@ import { PALETTE_ITEMS } from "./paletteItems";
 import { draftKeys, type TabIntent } from "./bridge";
 
 interface Tab { id: string; screen: string; companyId: number; branchId: number; fyId: number }
-interface Workspace { id: string; name: string; companyId: number; tabs: Tab[]; active: string }
+interface Workspace { id: string; name: string; companyId: number; tabs: Tab[]; active: string; last?: string }
 interface State { workspaces: Workspace[]; current: string }
 
 const KEY = "namo-workspaces";
@@ -73,13 +73,24 @@ export default function Shell() {
   useEffect(() => { if (ws && ws.companyId !== pick.companyId && ctx) { const c = ctx.companies.find((x) => x.id === ws.companyId); if (c) setPick(defaults(c)); } }, [ws, ctx, pick.companyId]);
 
   const patch = (fn: (w: Workspace) => Workspace) => setState((s) => ({ ...s, workspaces: s.workspaces.map((w) => (w.id === s.current ? fn(w) : w)) }));
-  const activate = (id: string) => patch((w) => ({ ...w, active: id }));
+  const activate = (id: string) => patch((w) => ({ ...w, active: id, last: id === "home" ? w.last : id }));
   const open = (screen: string, intent?: TabIntent, at = context) => {
     const same = !intent && !isEntry(screen) && ws?.tabs.find((t) => t.screen === screen && t.companyId === at.companyId && t.branchId === at.branchId && t.fyId === at.fyId);
     if (same) return activate(same.id);
     const next: Tab = { id: uid(), screen, companyId: at.companyId, branchId: at.branchId, fyId: at.fyId };
     if (intent) intents.current.set(next.id, intent);
-    patch((w) => ({ ...w, tabs: [...w.tabs, next], active: next.id }));
+    patch((w) => ({ ...w, tabs: [...w.tabs, next], active: next.id, last: next.id }));
+  };
+
+  // + opens another tab of the screen you were last on.
+  const addAnother = () => {
+    const from = tab ?? ws?.tabs.find((t) => t.id === ws.last) ?? ws?.tabs[ws.tabs.length - 1];
+    if (!from) {
+      if (collapsed) window.namoShell!.toggleSidebar();
+      return void dlg.info("Choose a screen from the left menu first.", { title: "Nothing opened yet" });
+    }
+    const next: Tab = { ...from, id: uid() };
+    patch((w) => ({ ...w, tabs: [...w.tabs, next], active: next.id, last: next.id }));
   };
 
   const isDirty = (id: string) => !!frames.current.get(id)?.contentWindow?.namoDirty?.() || draftKeys(id).length > 0;
@@ -176,14 +187,14 @@ export default function Shell() {
                 <button type="button" aria-label={`Close ${label(t.screen)}`} onClick={() => void close(t.id)}><X size={12} /></button>
               </span>
             ))}
-            <button type="button" className="mb-0.5 grid h-7 w-7 shrink-0 place-items-center" title="Open in a new tab (Ctrl+K)" aria-label="Open in a new tab" onClick={() => setPalette(true)}><Plus size={16} /></button>
+            <button type="button" className="mb-0.5 grid h-7 w-7 shrink-0 place-items-center" title="New tab of the last opened screen" aria-label="New tab of the last opened screen" onClick={addAnother}><Plus size={16} /></button>
           </div>
           {!tab && (
             <div className="lg-scroll min-h-0 flex-1 overflow-auto p-5">
               <div className="mx-auto grid max-w-[900px] gap-4 md:grid-cols-2">
                 <section className={card}>
                   <h2 className="mb-2 font-semibold">Continue working</h2>
-                  {!ws.tabs.length && <p className="text-[13px] text-slate-500">Nothing open yet. Press + or Ctrl+K.</p>}
+                  {!ws.tabs.length && <p className="text-[13px] text-slate-500">Nothing open yet. Choose from the left menu or press Ctrl+K.</p>}
                   {ws.tabs.map((t) => (
                     <button type="button" key={t.id} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100" onClick={() => activate(t.id)}>
                       <span className="text-[13px] font-medium">{label(t.screen)}{isDirty(t.id) ? " · unsaved" : ""}</span>
