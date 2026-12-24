@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Home, Plus, RotateCw, Trash2, X } from "lucide-react";
+import { Banknote, BookOpen, BookText, FileText, Plus, ReceiptText, RotateCw, Scale, Search, ShoppingCart, Trash2, X, type LucideIcon } from "lucide-react";
 import { api } from "../api";
 import type { ContextData } from "../types";
 import { Header } from "../components/Header";
@@ -9,7 +9,7 @@ import { LedgerJobWatcher } from "../components/LedgerJobWatcher";
 import { useDialog } from "../components/Dialog";
 import { PALETTE_ITEMS } from "./paletteItems";
 import { draftKeys, isRefreshKey, type TabIntent } from "./bridge";
-import { tabColor } from "./tabColors";
+import { homeTabColor, tabColor } from "./tabColors";
 
 interface Tab { id: string; screen: string; companyId: number; branchId: number; fyId: number }
 interface Workspace { id: string; name: string; companyId: number; tabs: Tab[]; active: string; last?: string }
@@ -21,6 +21,17 @@ const label = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === scre
 const sectionName = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === screen)?.section;
 const isEntry = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === screen)?.section === "Transactions";
 const QUICK = ["sales-invoices", "purchase-bills", "cash-bank", "journal", "opening-balance"];
+const ICONS: Record<string, LucideIcon> = { "sales-invoices": ReceiptText, "purchase-bills": ShoppingCart, "cash-bank": Banknote, journal: BookOpen, "opening-balance": Scale, ledger: BookText };
+const tile = (screen: string) => {
+  const Icon = ICONS[screen] ?? FileText;
+  return <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cobalt-50 text-cobalt-600"><Icon size={19} strokeWidth={1.6} aria-hidden="true" /></span>;
+};
+/** The house on the doorway-shaped HOME tab; takes the tab's text colour. */
+const HomeDoor = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 12 12 3l10 9M5 10v11h14V10M16 6V3h3v6M10 21v-6h4v6" />
+  </svg>
+);
 const blank = (companyId: number, name = "My work"): Workspace => ({ id: uid(), name, companyId, tabs: [], active: "home" });
 const load = (): State => {
   try { const s = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (s?.workspaces) return s; } catch { /* start fresh */ }
@@ -188,7 +199,7 @@ export default function Shell() {
   };
   const src = (t: Tab) => `${window.location.pathname}?tab=${t.id}&screen=${t.screen}&c=${t.companyId}&b=${t.branchId}&f=${t.fyId}`;
   const chip = "flex h-8 shrink-0 items-center gap-2 rounded-t-md border px-3 text-[12.5px]";
-  const card = "rounded-lg border border-slate-200 bg-white p-4";
+  const card = "rounded-xl border border-slate-200 bg-white";
 
   return (
     <div className="h-full flex flex-col">
@@ -201,7 +212,7 @@ export default function Shell() {
         <main className="flex min-w-0 min-h-0 flex-1 flex-col">
           <div className="lg-scroll flex shrink-0 items-end gap-1 overflow-x-auto border-b border-slate-300 bg-canvas px-2 pt-1.5">
             <button type="button" className="mb-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-blue-700 hover:bg-blue-50" title="Refresh this tab (F5)" aria-label="Refresh this tab (F5)" onClick={() => void reload()}><RotateCw size={14} /></button>
-            <button type="button" className={`${chip} border-b-[3px] font-bold text-white ${tab ? "border-blue-600 bg-blue-600 hover:bg-blue-700" : "border-blue-800 border-b-amber-400 bg-blue-800"}`} onClick={() => activate("home")}><Home size={14} className="text-amber-400" /> HOME</button>
+            <button type="button" className={`flex h-10 shrink-0 items-center gap-2 rounded-t-xl border-2 border-b-[5px] px-5 font-home text-[14px] font-bold ${homeTabColor(!tab)}`} onClick={() => activate("home")}><HomeDoor /> Home</button>
             {ws.tabs.map((t) => (
               <span key={t.id} className={`${chip} ${tabColor(sectionName(t.screen), t.id === tab?.id)} ${t.id === tab?.id ? "border-b-[3px] font-semibold" : "border-b-0 text-slate-700"}`} title={where(t)}>
                 <button type="button" className="max-w-[180px] truncate" onClick={() => activate(t.id)}>{label(t.screen)}</button>
@@ -212,37 +223,50 @@ export default function Shell() {
             <button type="button" className="mb-0.5 grid h-7 w-7 shrink-0 place-items-center" title="New tab of the last opened screen" aria-label="New tab of the last opened screen" onClick={addAnother}><Plus size={16} /></button>
           </div>
           {!tab && (
-            <div className="lg-scroll min-h-0 flex-1 overflow-auto p-5">
-              <div className="mx-auto grid max-w-[900px] gap-4 md:grid-cols-2">
-                <section className={card}>
-                  <h2 className="mb-2 font-semibold">Continue working</h2>
-                  {!ws.tabs.length && <p className="text-[13px] text-slate-500">Nothing open yet. Choose from the left menu or press Ctrl+K.</p>}
-                  {ws.tabs.map((t) => (
-                    <button type="button" key={t.id} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100" onClick={() => activate(t.id)}>
-                      <span className="text-[13px] font-medium">{label(t.screen)}{isDirty(t.id) ? " · unsaved" : ""}</span>
-                      <span className="block text-[11.5px] text-slate-500">{where(t)}</span>
+            <div className="lg-scroll min-h-0 flex-1 overflow-auto bg-canvas p-5 font-home text-ink">
+              <div className="mx-auto flex max-w-[760px] flex-col gap-4 py-6">
+                <h1 className="text-[28px] font-bold">What do you want to do?</h1>
+                <button type="button" className="flex items-center gap-3 rounded-xl border-2 border-cobalt-600 bg-white px-5 py-4 text-left text-slate-600 hover:bg-cobalt-50" onClick={() => setPalette(true)}>
+                  <Search size={21} className="text-cobalt-600" aria-hidden="true" />
+                  <span className="flex-1">Search screens, ledgers, bills…</span>
+                  <span className="kbd">Ctrl+K</span>
+                </button>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                  {QUICK.map((s) => (
+                    <button type="button" key={s} className={`${card} flex flex-col items-center gap-2.5 px-2 py-4 text-center text-[13px] font-semibold hover:border-cobalt-600`} onClick={() => open(s)}>
+                      {tile(s)}{label(s)}
                     </button>
                   ))}
-                </section>
-                <section className={card}>
-                  <h2 className="mb-2 font-semibold">Quick actions</h2>
-                  <div className="flex flex-wrap gap-2">{QUICK.map((s) => <button type="button" key={s} className="btn" onClick={() => open(s)}>{label(s)}</button>)}</div>
-                </section>
-                <section className={`${card} md:col-span-2`}>
-                  <h2 className="mb-2 font-semibold">Workspaces</h2>
+                </div>
+                <h2 className="mt-3 font-semibold text-slate-600">Continue working</h2>
+                <div className={`${card} divide-y divide-slate-200 overflow-hidden`}>
+                  {!ws.tabs.length && <p className="px-5 py-4 text-[13px] text-slate-500">Nothing open yet. Pick an entry above or press Ctrl+K.</p>}
+                  {ws.tabs.map((t) => (
+                    <button type="button" key={t.id} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-cobalt-50" onClick={() => activate(t.id)}>
+                      {tile(t.screen)}
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold">{label(t.screen)}</span>
+                        <span className="block text-[12px] text-slate-500">{where(t)}</span>
+                      </span>
+                      {isDirty(t.id) && <span className="text-[13px] text-red-700">Unsaved</span>}
+                    </button>
+                  ))}
+                </div>
+                <h2 className="mt-3 font-semibold text-slate-600">Workspaces</h2>
+                <div className={`${card} p-3`}>
                   {state.workspaces.map((w) => (
                     <div key={w.id} className="flex items-center gap-2 py-1 text-[13px]">
-                      <button type="button" className={`flex-1 rounded px-2 py-1 text-left hover:bg-slate-100 ${w.id === ws.id ? "bg-blue-50 font-semibold" : ""}`} onClick={() => setState((s) => ({ ...s, current: w.id }))}>
+                      <button type="button" className={`flex-1 rounded px-2 py-1 text-left hover:bg-cobalt-50 ${w.id === ws.id ? "bg-cobalt-50 font-semibold" : ""}`} onClick={() => setState((s) => ({ ...s, current: w.id }))}>
                         {w.name} <span className="text-slate-500">· {ctx.companies.find((c) => c.id === w.companyId)?.name} · {w.tabs.length} tab(s)</span>
                       </button>
                       {w.id !== ws.id && <button type="button" aria-label={`Delete ${w.name}`} onClick={() => void removeWorkspace(w)}><Trash2 size={14} /></button>}
                     </div>
                   ))}
                   <div className="mt-2 flex gap-2">
-                    <input className="fld flex-1" placeholder="New workspace name, e.g. Month end" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addWorkspace(); }} />
+                    <input className="fld flex-1" aria-label="New workspace name" placeholder="New workspace name, e.g. Month end" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addWorkspace(); }} />
                     <button type="button" className="btn" onClick={addWorkspace}>Create</button>
                   </div>
-                </section>
+                </div>
               </div>
             </div>
           )}

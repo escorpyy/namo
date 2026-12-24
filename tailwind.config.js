@@ -15,6 +15,8 @@ export default {
       },
       fontFamily: {
         sans: ['Inter', '"Segoe UI"', "system-ui", "sans-serif"],
+        // HOME only: Inter shipped with the app, so it never falls back to the computer's fonts.
+        home: ['"Inter Variable"', "Inter", '"Segoe UI"', "system-ui", "sans-serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "Consolas", "monospace"],
         ledger: ['"IBM Plex Sans Variable"', '"IBM Plex Sans"', "Inter", '"Segoe UI"', "system-ui", "sans-serif"],
         "ledger-mono": ['"IBM Plex Mono"', "ui-monospace", "Consolas", "monospace"],

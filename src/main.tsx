@@ -5,6 +5,7 @@ import Shell from "./shell/Shell";
 import { TAB } from "./shell/bridge";
 import { DialogProvider } from "./components/Dialog";
 // Bundled with the app (no CDN), so the purchase screens look the same on every machine.
+import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/ibm-plex-sans/wght.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
