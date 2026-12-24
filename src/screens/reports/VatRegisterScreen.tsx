@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Download, Printer, RefreshCw } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { vatApi } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { VAT_BOOKS, VAT_LAYOUTS, columnsOf, type VatAmount, type VatBook, type VatRegisterReport } from "../../../shared/vatRegister";
@@ -7,6 +7,7 @@ import { bsDot, vatPeriods } from "../../lib/vatPeriod";
 import { registerSheet, taxpayerLine } from "../../lib/vatExport";
 import { buildXlsx } from "../../lib/xlsx";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // VAT registers (sales, purchase and their returns) for one tax period, laid out like the IRD books, with Excel export. Read-only.
 const HINTS = ["Choose the tax period; Excel downloads all four books", "VAT is filed per PAN, so all branches are included unless you choose this one"];
@@ -62,6 +63,7 @@ export default function VatRegisterScreen(p: {
   const th = "border border-slate-300 bg-slate-100 px-2 py-1 text-center align-middle text-[11.5px] font-semibold text-slate-700";
   const td = "border border-slate-200 px-2 py-1 align-top";
 
+  useScreenRefresh(() => setTick((t) => t + 1));
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="VAT registers" branchName={thisBranch ? p.branchName : "All branches"} fyCode={p.fyCode} />
@@ -78,7 +80,6 @@ export default function VatRegisterScreen(p: {
         </label>
         <label className="flex items-center gap-1.5 text-[12px] text-slate-600"><input type="checkbox" checked={thisBranch} onChange={(e) => setThisBranch(e.target.checked)} /> Only {p.branchName}</label>
         <div className="ml-auto flex gap-2">
-          <button type="button" className="btn" onClick={() => setTick((t) => t + 1)}><RefreshCw size={13} /> Refresh</button>
           {book !== "summary" && <button type="button" className="btn" disabled={!report} onClick={() => exportBooks([book])}><Download size={13} /> This register</button>}
           <button type="button" className="btn btn-primary" disabled={!report} onClick={() => exportBooks(VAT_BOOKS)}><Download size={13} /> Excel (all four)</button>
           <button type="button" className="btn" disabled={!report} onClick={print}><Printer size={13} /> Print</button>

@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
-import { RefreshCw } from "lucide-react";
 import { cashBankApi, type OutstandingReport, type SettleKind } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Bill-wise outstanding: every unpaid invoice / bill under its customer / vendor, with how many days it has been outstanding.
 // Read-only; nothing here changes data.
@@ -34,6 +34,7 @@ export default function OutstandingScreen(p: {
   const thl = "px-3 py-2 text-left text-[12px] font-semibold text-slate-600";
   const td = "px-3 py-1.5 text-right tabular-nums";
 
+  useScreenRefresh(load);
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title={sales ? "Customer bill-wise outstanding" : "Vendor bill-wise outstanding"} branchName={p.branchName} fyCode={p.fyCode} />
@@ -48,7 +49,6 @@ export default function OutstandingScreen(p: {
             className={`ml-2 w-[120px] border px-2 py-1 text-[13px] tabular-nums ${valid ? "border-slate-300" : "border-rose-400 bg-rose-50"}`} />
           {valid && p.calendar === "BS" && <span className="ml-2 text-slate-500">{adToBs(asOf)}</span>}
         </label>
-        <button type="button" className="btn" onClick={load}><RefreshCw size={13} /> Refresh</button>
         <span className="text-[12px] text-slate-500">Outstanding days are counted from the bill date. Payments received / made are counted as of today.</span>
       </div>
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">

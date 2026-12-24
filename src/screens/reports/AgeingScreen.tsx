@@ -1,9 +1,10 @@
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { cashBankApi, type AgeBucketKey, type AgeingReport, type OpenDocument, type SettleKind } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Ageing: what each customer owes (unpaid invoices) or each vendor is owed (unpaid bills), by how late it is.
 // Click a party to see its bills. Age counts from the due date (invoices) or the bill date (bills). Read-only; nothing here changes data.
@@ -43,6 +44,7 @@ export default function AgeingScreen(p: {
   const date = (v: string) => (p.calendar === "BS" ? adToBs(v) ?? v : v);
   const th = "px-3 py-2 text-right text-[12px] font-semibold text-slate-600";
 
+  useScreenRefresh(load);
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title={sales ? "Customer ageing" : "Vendor ageing"} branchName={p.branchName} fyCode={p.fyCode} />
@@ -57,7 +59,6 @@ export default function AgeingScreen(p: {
             className={`ml-2 w-[120px] border px-2 py-1 text-[13px] tabular-nums ${valid ? "border-slate-300" : "border-rose-400 bg-rose-50"}`} />
           {valid && p.calendar === "BS" && <span className="ml-2 text-slate-500">{adToBs(asOf)}</span>}
         </label>
-        <button type="button" className="btn" onClick={load}><RefreshCw size={13} /> Refresh</button>
         <span className="text-[12px] text-slate-500">Age is counted from the {sales ? "due date" : "bill date"}. Payments received / made are counted as of today.</span>
       </div>
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">

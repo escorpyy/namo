@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Printer, RefreshCw } from "lucide-react";
+import { Printer } from "lucide-react";
 import { financialReportsApi, type FinancialReportResult } from "../../api";
 import { adToBs } from "../../lib/nepaliDate";
 import { signed } from "../../components/reports/HierarchicalStatement";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Statement of Changes in Equity (NFRS for SMEs): one column per EQUITY account group of this company (Share Capital, Reserves & Surplus, ...),
 // rows Opening, Profit for the period, Other movements, Closing. Closing equals the Statement of Financial Position's equity.
@@ -67,13 +68,13 @@ export default function ChangesInEquityScreen(p: {
   ];
 
   const Root = p.embedded ? "div" : "main";
+  useScreenRefresh(load);
   return <Root className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       {!p.embedded && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">{p.reportFamily ?? "NFRS for SMEs"}</div><h1 className="text-lg font-semibold text-slate-800">Statement of Changes in Equity</h1><p className="text-xs text-slate-500">{p.fyCode} · columns follow your equity account groups</p></div>}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
-        <button className="btn btn-primary h-8" onClick={load}><RefreshCw size={14} /> Refresh</button>
         {model && <button className="btn h-8" onClick={() => { document.body.classList.add("printing-fs"); window.addEventListener("afterprint", () => document.body.classList.remove("printing-fs"), { once: true }); window.print(); }}><Printer size={14} /> Print</button>}
       </div>
     </div>

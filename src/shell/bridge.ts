@@ -13,9 +13,11 @@ export interface ShellApi {
   companyCreated: (id: number, screen: string) => void;
   contextChanged: () => void;
   toggleSidebar: () => void;
+  /** reload the data of the tab in view (F5) */
+  reload: () => void;
 }
 declare global {
-  interface Window { namoShell?: ShellApi; namoDirty?: () => boolean; namoReload?: () => void }
+  interface Window { namoShell?: ShellApi; namoDirty?: () => boolean; namoReload?: () => void; namoRefresh?: () => void }
 }
 
 const params = new URLSearchParams(window.location.search);
@@ -23,6 +25,15 @@ export const TAB = params.get("tab")
   ? { id: params.get("tab")!, screen: params.get("screen")!, companyId: Number(params.get("c")), branchId: Number(params.get("b")), fyId: Number(params.get("f")) }
   : null;
 export const shell = () => window.parent.namoShell!;
+
+/** F5 alone refreshes the current tab; Ctrl+R / Ctrl+F5 still reload the whole app. */
+export const isRefreshKey = (e: KeyboardEvent) => e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+// inside a tab's frame the key never reaches the outer window, so it is passed on from here
+if (TAB) window.addEventListener("keydown", (e) => {
+  if (!isRefreshKey(e)) return;
+  e.preventDefault();
+  if (!e.repeat) shell().reload();
+}, true);
 
 export const draftPrefix = (tabId: string) => `namo-draft:${tabId}:`;
 export const draftKeys = (tabId: string) => Object.keys(localStorage).filter((k) => k.startsWith(draftPrefix(tabId)));

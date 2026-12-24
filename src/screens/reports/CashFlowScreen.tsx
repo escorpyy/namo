@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Printer, RefreshCw } from "lucide-react";
+import { Printer } from "lucide-react";
 import { cashFlowClassesApi, financialReportsApi, type CashFlowAccounts, type FinancialReportResult } from "../../api";
 import CashFlowClasses from "../../components/reports/CashFlowClasses";
 import { adToBs } from "../../lib/nepaliDate";
 import { buildCashFlow, classResolver, withPrior, type ComparativeLine } from "../../lib/cashFlow";
 import { signed } from "../../components/reports/HierarchicalStatement";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Statement of Cash Flows (indirect). Section lines are your own account group names; see src/lib/cashFlow.ts for how groups map to sections.
 export default function CashFlowScreen(p: {
@@ -50,13 +51,13 @@ export default function CashFlowScreen(p: {
   const differs = (v: number | undefined) => Math.abs(v ?? 0) >= 0.005;
 
   const Root = p.embedded ? "div" : "main";
+  useScreenRefresh(load);
   return <Root className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       {!p.embedded && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">{p.reportFamily ?? "NFRS for SMEs"}</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups and cash flow classes</p></div>}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
-        <button className="btn btn-primary h-8" onClick={load}><RefreshCw size={14} /> Refresh</button>
         <button className="btn h-8" onClick={() => setShowClasses((v) => !v)}>{showClasses ? "Hide classes" : "Cash flow classes"}</button>
         {cf && <button className="btn h-8" onClick={() => { document.body.classList.add("printing-fs"); window.addEventListener("afterprint", () => document.body.classList.remove("printing-fs"), { once: true }); window.print(); }}><Printer size={14} /> Print</button>}
       </div>

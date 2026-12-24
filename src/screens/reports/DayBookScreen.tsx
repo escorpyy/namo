@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { VOUCHER_TYPES, VOUCHER_TYPE_LABELS, type DayBookResult, type DayBookRow, type DayBookStatus, type VoucherType } from "../../../shared/dayBook";
 import { dayBookApi } from "../../api";
 import { DateInput } from "../../components/DateInput";
@@ -7,6 +7,7 @@ import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { monthsOf, pickInitialMonth, todayLocal } from "../../lib/ledgerReportLayout";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Day Book: every voucher of the period in date order, filtered by voucher type (the Journal Voucher screen holds only manual journals).
 // Click a line (or press Enter on it) to open the record behind it. Read-only; nothing here changes data.
@@ -55,6 +56,7 @@ export default function DayBookScreen(p: {
   const open = (r: DayBookRow) => p.onOpenSource(r.screen, r.docId);
   const state = (r: DayBookRow) => (!r.posted ? "Draft" : r.isReversal ? "Reversal" : r.isReversed ? "Reversed" : "");
 
+  useScreenRefresh(load);
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="Day Book" branchName={p.branchName} fyCode={p.fyCode} />
@@ -79,7 +81,6 @@ export default function DayBookScreen(p: {
         <label className="text-[12px] font-medium text-slate-600">Search
           <input className="fld block w-[200px]" value={search} maxLength={60} placeholder="Number or remarks" onChange={(e) => change(setSearch)(e.target.value)} />
         </label>
-        <button type="button" className="btn" onClick={load}><RefreshCw size={13} /> Refresh</button>
       </div>
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
         {err ? <p role="alert" className="text-rose-700">{err}</p> : !data ? <p className="text-slate-500">Loading…</p> : data.rows.length === 0

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { financialNoteApi, type FinancialNoteKind, type FinancialNoteRegisterResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { ReportFilters, emptyReportFilters, type ReportFilterValues, type ReportMasterFilter } from "../../components/reports/ReportFilters";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const PAGE_SIZE = 100;
 const STATES = { POSTED: "Posted", REVERSED: "Reversed" } as const;
@@ -80,6 +81,7 @@ export default function FinancialNoteRegisterScreen(p: {
   const td = "border-b border-slate-100 px-2.5 py-2 align-top";
   const openScreen = isCredit ? "credit-note" : "debit-note";
 
+  useScreenRefresh(() => { if (!busy) void load(); });
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DocHeader title={title} branchName={p.branchName} fyCode={p.fyCode} />
     <ReportFilters value={filters} calendar={p.calendar} masters={masters} onChange={setFilters} onApply={apply} onReset={reset} busy={busy || !lookups} />
@@ -94,7 +96,6 @@ export default function FinancialNoteRegisterScreen(p: {
         <span>Available <b className="tabular-nums text-slate-800">{data ? money(data.summary.availableAmount) : "—"}</b></span>
         <button type="submit" className="btn" disabled={busy || !lookups}>Search</button>
         <button type="button" className="btn" disabled={!data?.rows.length} onClick={() => data && exportPage(data, p.kind)}><Download size={13} /> Export page</button>
-        <button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button>
       </span>
     </form>
     {overallError ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{overallError}</p> : null}

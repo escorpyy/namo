@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { Bookmark, ChevronDown, Columns3, Download, Filter, GripVertical, Layers, RefreshCw, Trash2, X } from "lucide-react";
+import { Bookmark, ChevronDown, Columns3, Download, Filter, GripVertical, Layers, Trash2, X } from "lucide-react";
 import { purchaseApi, type PRegister } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { DateInput } from "../../components/DateInput";
@@ -12,6 +12,7 @@ import { moveColumn, orderColumns, readStored, store, withSetup, type Setup } fr
 import type { StatusInfo } from "../../types";
 import { adToBs, bsToAd } from "../../lib/nepaliDate";
 import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const FETCH = 1000, DRAWN = 1000;
 const money = (v: string | number | undefined) => groupIN(Number(v || 0).toFixed(2));
@@ -204,6 +205,7 @@ export default function PurchaseRegisterScreen(p: {
   const tag = "inline-flex max-w-xs items-center gap-1 rounded-full border border-blue-200 bg-blue-50 py-0.5 pl-2.5 pr-1 text-[11.5px] text-blue-900";
   let seq = 0, drawn = 0;
 
+  useScreenRefresh(() => { if (!busy) void load(); });
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="Purchase Register" branchName={p.branchName} fyCode={p.fyCode} />
@@ -282,7 +284,6 @@ export default function PurchaseRegisterScreen(p: {
         <input aria-label="Search register" value={search} onChange={(e) => { setSearch(e.target.value); setOrder([]); }} placeholder="Search bill, inv no, vendor, PAN, product" className="input h-8 w-72 text-[12px]" />
         <span className="ml-auto flex gap-2">
           <button type="button" className="btn" disabled={!bodyRows.length || !visible.length} onClick={exportCsv}><Download size={13} /> Export</button>
-          <button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button>
         </span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 px-5 py-1.5 text-[12px] text-slate-600">

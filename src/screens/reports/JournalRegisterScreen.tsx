@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { journalApi, type JRegisterResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { ReportFilters, emptyReportFilters, type ReportFilterValues, type ReportMasterFilter } from "../../components/reports/ReportFilters";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const PAGE_SIZE = 100;
 const STATES: Record<string, string> = { DRAFT: "Draft", POSTED: "Posted", REVERSED: "Reversed", REVERSAL: "Reversal" };
@@ -73,6 +74,7 @@ export default function JournalRegisterScreen(p: {
   const th = "sticky top-0 border-b border-slate-300 bg-slate-100 px-2.5 py-2 text-left text-[11.5px] font-semibold text-slate-600";
   const td = "border-b border-slate-100 px-2.5 py-2 align-top";
 
+  useScreenRefresh(() => { if (!busy) void load(); });
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DocHeader title="Journal Voucher Register" branchName={p.branchName} fyCode={p.fyCode} />
     <ReportFilters value={filters} calendar={p.calendar} masters={masters} onChange={setFilters} onApply={apply} onReset={reset} busy={busy || !lookups} />
@@ -86,7 +88,6 @@ export default function JournalRegisterScreen(p: {
         <span>Credit total <b className="tabular-nums text-slate-800">{data ? money(data.summary.creditAmount) : "—"}</b></span>
         <button type="submit" className="btn" disabled={busy || !lookups}>Search</button>
         <button type="button" className="btn" disabled={!data?.rows.length} onClick={() => data && exportPage(data)}><Download size={13} /> Export page</button>
-        <button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button>
       </span>
     </form>
     {overallError ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{overallError}</p> : null}

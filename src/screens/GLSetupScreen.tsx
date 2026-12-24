@@ -1,8 +1,9 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import { LockKeyhole, RotateCw, Save, ShieldCheck } from "lucide-react";
+import { LockKeyhole, Save, ShieldCheck } from "lucide-react";
 import { ApiError, glSetupApi, productGLDefaultsApi, type GLSetupLedger, type GLSetupRole } from "../api";
 import { GL_ENTRY_TYPES, GL_SETUP_ROLES } from "../../shared/glSetup";
 import type { MsgKind, StatusInfo } from "../types";
+import { useScreenRefresh } from "../shell/useScreenRefresh";
 
 interface Props {
   companyId: number;
@@ -119,6 +120,7 @@ export default function GLSetupScreen({ companyId, userId, setStatus, dirtyRef }
   const labelClass = "flex items-center gap-1.5 text-[11px] text-slate-700";
   const checkboxClass = "accent-blue-800";
 
+  useScreenRefresh(load, !dirty && !busy && !loading);
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col" aria-label="General Ledger Setup">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
@@ -128,9 +130,6 @@ export default function GLSetupScreen({ companyId, userId, setStatus, dirtyRef }
         </div>
         <div className="flex items-center gap-2">
           <span className="lg-chip"><b>{activeCount}</b> of {roles.length} mapped</span>
-          <button type="button" className="btn" disabled={dirty || busy || loading} onClick={() => void load()} title={dirty ? "Save changes before reloading." : "Reload GL Setup"}>
-            <RotateCw size={14} /> Reload
-          </button>
           <button type="button" className="btn btn-primary" disabled={!dirty || busy || loading} onClick={() => void save()}>
             <Save size={14} /> {busy ? "Saving…" : "Save changes"} <span className="kbd">Ctrl+S</span>
           </button>

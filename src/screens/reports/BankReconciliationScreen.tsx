@@ -6,6 +6,7 @@ import { adToBs, isValidAd } from "../../lib/nepaliDate";
 import { isStatementAmount, statementAmountText } from "../../lib/bankReconciliation";
 import { fmtMinor, minor, todayLocal } from "../../lib/ledgerReportLayout";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 type Props = {
   companyName: string; companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string;
@@ -136,6 +137,7 @@ export default function BankReconciliationScreen(p: Props) {
   const refresh = () => void load(statementDate, ledgerId);
   const selectedAll = transactions.length > 0 && selectedCount === transactions.length;
 
+  useScreenRefresh(() => { if (!loading && !dateError) refresh(); });
   return <main className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       <div>
@@ -152,7 +154,6 @@ export default function BankReconciliationScreen(p: Props) {
         <label className="text-xs text-slate-600">Statement date
           <span className="ml-1 inline-block align-middle"><DateInput fieldName="bankReconciliationDate" value={statementDate} onChange={setDate} calendar={p.calendar} hasError={!!dateError} onBlurField={() => undefined} /></span>
         </label>
-        <button className="btn h-8" onClick={refresh} disabled={loading || !!dateError}><RefreshCw size={14} /> Refresh</button>
         {data && <button className="btn h-8" onClick={print}><Printer size={14} /> Print</button>}
       </div>
     </div>

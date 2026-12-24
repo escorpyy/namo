@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { RotateCw, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { ApiError, entryControlApi, type EntryControlData } from "../api";
 import { ENTRY_RULE_LEVELS, resolveEntry, type EntryControlKind, type EntryFeature, type EntryRuleLevel, type EntryValues } from "../../shared/entryControl";
 import type { MsgKind, StatusInfo } from "../types";
+import { useScreenRefresh } from "../shell/useScreenRefresh";
 
 interface Props { companyId: number; userId: number; setStatus: (status: StatusInfo) => void; dirtyRef: MutableRefObject<boolean> }
 const HINTS = ["Ctrl+S save"];
@@ -52,6 +53,7 @@ export default function EntryControlScreen({ companyId, userId, setStatus, dirty
     return out;
   }, [mod]);
 
+  useScreenRefresh(load, !dirty && !busy);
   return (
     <main className="ledger flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Entry Control">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
@@ -60,7 +62,6 @@ export default function EntryControlScreen({ companyId, userId, setStatus, dirty
           <p className="mt-1 text-[12px] text-slate-500">For each source module: what to show, what the user may edit, what is mandatory, and how rules react (Ignore / Warn / Block). Applies to this company.</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" className="btn" disabled={dirty || busy} onClick={() => void load()} title={dirty ? "Save changes before reloading." : "Reload"}><RotateCw size={14} /> Reload</button>
           <button type="button" className="btn btn-primary" disabled={!dirty || busy} onClick={() => void save()}><Save size={14} /> {busy ? "Saving…" : "Save"}</button>
         </div>
       </header>

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { stockApi, type StockLedgerRow } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import { adjustmentRows, movementAnalysis, periodDays, type Movement } from "../../lib/stockAnalysis";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 type Props = {
   companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string;
@@ -45,6 +46,7 @@ function Report({ p, l, title, file, filters, note, head, rows, total, left }: {
     a.href = url; a.download = `${file}-${l.from}-${l.to}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const align = (i: number) => `px-3 py-2 ${i < left ? "text-left" : "text-right tabular-nums"}`;
+  useScreenRefresh(l.load);
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title={title} branchName={p.branchName} fyCode={p.fyCode} />
@@ -53,7 +55,6 @@ function Report({ p, l, title, file, filters, note, head, rows, total, left }: {
           <label key={name}>{name} (AD)<input value={value} onChange={(e) => set(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") l.load(); }} className="input ml-2 h-8 w-28 tabular-nums" /></label>
         ))}
         {filters}
-        <button type="button" className="btn" onClick={l.load}><RefreshCw size={13} /> Refresh</button>
         <button type="button" className="btn" disabled={!rows.length} onClick={exportCsv}><Download size={13} /> CSV</button>
         <span className="text-slate-500">{note}</span>
       </div>

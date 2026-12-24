@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Printer, RefreshCw } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { cashBankApi, ledgerReportApi, type CbLookups, type LedgerReportResult, type LedgerReportSummary } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { adToBs } from "../../lib/nepaliDate";
 import { amount, balanceOf, fmtMinor, minor, monthsOf, pickInitialMonth, todayLocal, voucherRef } from "../../lib/ledgerReportLayout";
 import { summarizeCashLedgers } from "../../lib/cashReports";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const PAGE_SIZE = 100;
 type Props = {
@@ -84,6 +85,7 @@ export default function CashReportsScreen(p: Props) {
   const negativeRows = (book?.rows ?? []).filter((r) => minor(r.running) < 0n);
   const pages = Math.max(1, Math.ceil((book?.total ?? 0) / PAGE_SIZE));
 
+  useScreenRefresh(() => { if (!loading) refresh(); });
   return <main className="flex-1 min-w-0 flex flex-col bg-slate-50">
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       <div>
@@ -98,7 +100,6 @@ export default function CashReportsScreen(p: Props) {
       <div className="ml-auto flex flex-wrap items-end gap-2">
         <label className="text-xs text-slate-600">From <DateInput fieldName="cashReportFrom" value={from} onChange={setFrom} calendar={p.calendar} hasError={!!error} onBlurField={() => undefined} /></label>
         <label className="text-xs text-slate-600">To <DateInput fieldName="cashReportTo" value={to} onChange={setTo} calendar={p.calendar} hasError={!!error} onBlurField={() => undefined} /></label>
-        <button className="btn btn-primary h-8" onClick={refresh} disabled={loading}><RefreshCw size={14} /> Refresh</button>
         {(summary || book) && <button className="btn h-8" onClick={print}><Printer size={14} /> Print</button>}
       </div>
     </div>
@@ -164,7 +165,7 @@ export default function CashReportsScreen(p: Props) {
             <div className="flex gap-2"><button className="btn h-7" disabled={loading || page <= 1} onClick={() => void loadBook(selectedId!, page - 1)}><ChevronLeft size={14} /> Previous</button><button className="btn h-7" disabled={loading || page >= pages} onClick={() => void loadBook(selectedId!, page + 1)}>Next <ChevronRight size={14} /></button></div>
           </div>
         </>}
-        {!loading && view === "summary" && !summary && activeLedgers.length > 0 && <div className="p-8 text-center text-sm text-slate-500">Refresh to load the selected period.</div>}
+        {!loading && view === "summary" && !summary && activeLedgers.length > 0 && <div className="p-8 text-center text-sm text-slate-500">Press F5 to load the selected period.</div>}
       </div>
     </div>
   </main>;

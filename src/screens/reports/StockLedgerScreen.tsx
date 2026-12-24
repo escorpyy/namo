@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Bookmark, Columns3, Download, Filter, GripVertical, Layers, RefreshCw, Trash2, X } from "lucide-react";
+import { Bookmark, Columns3, Download, Filter, GripVertical, Layers, Trash2, X } from "lucide-react";
 import { stockApi, type StockLedgerResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { DateInput } from "../../components/DateInput";
@@ -11,6 +11,7 @@ import { Menu, monthRange, monthsOf } from "./PurchaseRegisterScreen";
 import type { StatusInfo } from "../../types";
 import { adToBs } from "../../lib/nepaliDate";
 import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // STOCK LEDGER REPORT. Works like the Purchase Register (period, filter, group by, columns, saved setups, search, export, click a line to open its document),
 // on stock movements. "Quantity" is the plain ledger; "Quantity and value" adds value by the Stock Valuation rules (the server does the costing).
@@ -158,6 +159,7 @@ export default function StockLedgerScreen(p: {
   const seg = (on: boolean) => `px-3 py-1 text-[12px] ${on ? "bg-blue-700 font-semibold text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`;
   let drawn = 0;
 
+  useScreenRefresh(() => { if (!busy) void load(); });
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title={title} branchName={p.branchName} fyCode={p.fyCode} />
@@ -240,7 +242,6 @@ export default function StockLedgerScreen(p: {
         <input aria-label="Search ledger" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search doc no, party, product, batch" className="input h-8 w-64 text-[12px]" />
         <span className="ml-auto flex gap-2">
           <button type="button" className="btn" disabled={!bodyRows.length || !visible.length} onClick={exportCsv}><Download size={13} /> Export</button>
-          <button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button>
         </span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 px-5 py-1.5 text-[12px] text-slate-600">

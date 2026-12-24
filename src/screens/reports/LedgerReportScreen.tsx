@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, Filter, ListTree, RefreshCw, Search, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, Filter, ListTree, Search, X } from "lucide-react";
 import { ledgerReportApi, type LedgerReportLookups, type LedgerReportResult, type LedgerReportRow } from "../../api";
 import { Combobox, type ComboOption } from "../../components/Combobox";
 import { DateInput } from "../../components/DateInput";
@@ -8,6 +8,7 @@ import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPl
 import { amount, balanceOf, balanceText, buildBlocks, csvCell, DETAIL_GROUPS, detailShowAll, fmtMinor, minor, money, monthsOf, netBlockOf, parseDetailShow, pickInitialMonth, qtyText, rateText, todayLocal, voucherRef, type DetailKey, type DetailShow, type LedgerBlock } from "../../lib/ledgerReportLayout";
 import { buildLedgerGroupTree, buildServerGroupTree, firstLedgerGroupRow, groupTotalOf, LEDGER_GROUP_FIELDS, type LedgerGroupFieldId, type LedgerGroupNode } from "../../lib/ledgerReportGrouping";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 type Ledger = LedgerReportLookups["ledgers"][number];
 export type Query = {
@@ -510,6 +511,7 @@ export default function LedgerReportScreen(p: {
   });
   const edgeTitle = "Posted entries of this ledger for the whole period, whatever filters are set";
 
+  useScreenRefresh(() => { if (!loading && ready) load(); });
   return (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white">
       <div ref={barRef} className="lr-bar flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-1" role="toolbar" aria-label="Ledger report controls">
@@ -553,7 +555,6 @@ export default function LedgerReportScreen(p: {
         <div className="ml-auto flex items-center gap-1.5">
           {summary && <span className="lg-chip" title={`Opening ${balanceText(summary.opening)} · Debit ${amount(summary.debit)} · Credit ${amount(summary.credit)}`}>Closing <b className="tabular-nums">{balanceText(summary.closing)}</b></span>}
           {pageCount > 1 && <div className="flex items-center gap-1 text-[12px] text-slate-600"><button type="button" className="btn px-1.5" disabled={page <= 1 || loading} onClick={() => setPage((x) => Math.max(1, x - 1))} aria-label="Previous page"><ChevronLeft size={14} /></button><span className="tabular-nums" title={`${result?.total.toLocaleString()} lines`}>{page} / {pageCount}</span><button type="button" className="btn px-1.5" disabled={page >= pageCount || loading} onClick={() => setPage((x) => x + 1)} aria-label="Next page"><ChevronRight size={14} /></button></div>}
-          <button type="button" className="btn px-1.5" onClick={load} disabled={loading || !ready} aria-label="Refresh" title="Refresh"><RefreshCw size={13} className={loading ? "animate-spin" : ""} /></button>
           <button type="button" className="btn" onClick={exportCsv} disabled={!ready || exporting || !result?.total} title="Download every line of this query as CSV"><Download size={13} /> {exporting ? "Exporting…" : "CSV"}</button>
         </div>
       </div>

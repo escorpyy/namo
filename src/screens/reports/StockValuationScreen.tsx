@@ -1,9 +1,10 @@
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { stockApi, type StockValuationRow } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // Stock valuation: closing stock value = balance quantity x costing rate, per product, by that product's own valuation method.
 // Closing value feeds the period-end figure: COGS = opening stock + purchases + direct costs - closing stock. Read-only.
@@ -31,6 +32,7 @@ export default function StockValuationScreen(p: {
 
   const th = "px-3 py-2 text-right text-[12px] font-semibold text-slate-600";
   const warn = data?.rows.some((r) => r.missingCost || r.negative);
+  useScreenRefresh(load);
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="Stock valuation" branchName={p.branchName} fyCode={p.fyCode} />
@@ -40,7 +42,6 @@ export default function StockValuationScreen(p: {
             className={`ml-2 w-[120px] border px-2 py-1 text-[13px] tabular-nums ${valid ? "border-slate-300" : "border-rose-400 bg-rose-50"}`} />
           {valid && p.calendar === "BS" && <span className="ml-2 text-slate-500">{adToBs(asOf)}</span>}
         </label>
-        <button type="button" className="btn" onClick={load}><RefreshCw size={13} /> Refresh</button>
         <span className="text-[12px] text-slate-500">Value = balance qty × rate. Rate comes from each product's valuation method; purchase cost includes landed cost.</span>
       </div>
       <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">

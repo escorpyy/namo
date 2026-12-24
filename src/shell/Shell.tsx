@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Home, Plus, Trash2, X } from "lucide-react";
+import { Home, Plus, RotateCw, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { ContextData } from "../types";
 import { Header } from "../components/Header";
@@ -8,7 +8,8 @@ import { CommandPalette, type PaletteItem } from "../components/CommandPalette";
 import { LedgerJobWatcher } from "../components/LedgerJobWatcher";
 import { useDialog } from "../components/Dialog";
 import { PALETTE_ITEMS } from "./paletteItems";
-import { draftKeys, type TabIntent } from "./bridge";
+import { draftKeys, isRefreshKey, type TabIntent } from "./bridge";
+import { tabColor } from "./tabColors";
 
 interface Tab { id: string; screen: string; companyId: number; branchId: number; fyId: number }
 interface Workspace { id: string; name: string; companyId: number; tabs: Tab[]; active: string; last?: string }
@@ -17,6 +18,7 @@ interface State { workspaces: Workspace[]; current: string }
 const KEY = "namo-workspaces";
 const uid = () => Math.random().toString(36).slice(2, 10);
 const label = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === screen)?.label ?? screen;
+const sectionName = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === screen)?.section;
 const isEntry = (screen: string) => READY_SCREEN_OPTIONS.find((s) => s.id === screen)?.section === "Transactions";
 const QUICK = ["sales-invoices", "purchase-bills", "cash-bank", "journal", "opening-balance"];
 const blank = (companyId: number, name = "My work"): Workspace => ({ id: uid(), name, companyId, tabs: [], active: "home" });
@@ -40,6 +42,8 @@ export default function Shell() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sb-collapsed") === "1");
   const [calendar, setCalendar] = useState<"BS" | "AD">(() => (localStorage.getItem("cal") as "BS" | "AD") ?? "BS");
   const [, tick] = useState(0);
+  const [reloads, setReloads] = useState<Record<string, number>>({}); // a new number remounts that tab's frame
+  const reloading = useRef(false);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const visited = useRef(new Set<string>());
   const intents = useRef(new Map<string, TabIntent>());
@@ -117,7 +121,23 @@ export default function Shell() {
     setName("");
   };
 
+  // Refresh the tab in view; on HOME, the company list.
+  const reload = async () => {
+    if (reloading.current) return;
+    if (!tab) return void refresh().catch((e: Error) => void dlg.error(e.message));
+    const own = frames.current.get(tab.id)?.contentWindow?.namoRefresh;
+    if (own) return own();
+    reloading.current = true;
+    try {
+      if (!(await confirmLoss([tab.id], "Refresh this tab?"))) return;
+      draftKeys(tab.id).forEach((k) => localStorage.removeItem(k));
+      frames.current.delete(tab.id);
+      setReloads((r) => ({ ...r, [tab.id]: (r[tab.id] ?? 0) + 1 }));
+    } finally { reloading.current = false; }
+  };
+
   window.namoShell = {
+    reload: () => void reload(),
     open: (screen, intent) => open(screen, intent),
     intent: (id) => intents.current.get(id),
     companyCreated: (id, screen) => { refresh(id).then(() => window.setTimeout(() => window.namoShell!.open(screen), 0)).catch((e: Error) => void dlg.error(e.message)); },
@@ -133,6 +153,7 @@ export default function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isRefreshKey(e)) { e.preventDefault(); if (!e.repeat) window.namoShell?.reload(); return; }
       const k = e.key.toLowerCase();
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (k !== "k" && k !== "b")) return;
       e.preventDefault();
@@ -166,7 +187,7 @@ export default function Shell() {
     else open(item.id);
   };
   const src = (t: Tab) => `${window.location.pathname}?tab=${t.id}&screen=${t.screen}&c=${t.companyId}&b=${t.branchId}&f=${t.fyId}`;
-  const chip = (on: boolean) => `flex h-8 shrink-0 items-center gap-2 rounded-t-md border border-b-0 px-3 text-[12.5px] ${on ? "bg-white border-slate-300 font-semibold" : "border-transparent text-slate-600 hover:bg-white/60"}`;
+  const chip = "flex h-8 shrink-0 items-center gap-2 rounded-t-md border px-3 text-[12.5px]";
   const card = "rounded-lg border border-slate-200 bg-white p-4";
 
   return (
@@ -179,11 +200,12 @@ export default function Shell() {
           onNotify={(text) => void dlg.info(text, { title: "Not available yet" })} />
         <main className="flex min-w-0 min-h-0 flex-1 flex-col">
           <div className="lg-scroll flex shrink-0 items-end gap-1 overflow-x-auto border-b border-slate-300 bg-canvas px-2 pt-1.5">
-            <button type="button" className={chip(!tab)} onClick={() => activate("home")}><Home size={13} /> Home</button>
+            <button type="button" className="mb-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-blue-700 hover:bg-blue-50" title="Refresh this tab (F5)" aria-label="Refresh this tab (F5)" onClick={() => void reload()}><RotateCw size={14} /></button>
+            <button type="button" className={`${chip} border-b-[3px] font-bold text-white ${tab ? "border-blue-600 bg-blue-600 hover:bg-blue-700" : "border-blue-800 border-b-amber-400 bg-blue-800"}`} onClick={() => activate("home")}><Home size={14} className="text-amber-400" /> HOME</button>
             {ws.tabs.map((t) => (
-              <span key={t.id} className={chip(t.id === tab?.id)} title={where(t)}>
+              <span key={t.id} className={`${chip} ${tabColor(sectionName(t.screen), t.id === tab?.id)} ${t.id === tab?.id ? "border-b-[3px] font-semibold" : "border-b-0 text-slate-700"}`} title={where(t)}>
                 <button type="button" className="max-w-[180px] truncate" onClick={() => activate(t.id)}>{label(t.screen)}</button>
-                {isDirty(t.id) && <span className="h-2 w-2 rounded-full bg-amber-500" title="Unsaved entry" />}
+                {isDirty(t.id) && <span className="h-2 w-2 rounded-full bg-red-600" title="Unsaved entry" />}
                 <button type="button" aria-label={`Close ${label(t.screen)}`} onClick={() => void close(t.id)}><X size={12} /></button>
               </span>
             ))}
@@ -226,7 +248,7 @@ export default function Shell() {
           )}
           {/* Visited tabs stay mounted and only hide, so typed values, filters and scroll survive a switch. */}
           {state.workspaces.flatMap((w) => w.tabs).filter((t) => visited.current.has(t.id)).map((t) => (
-            <iframe key={t.id} title={label(t.screen)} src={src(t)} ref={(el) => { if (el) frames.current.set(t.id, el); }}
+            <iframe key={`${t.id}:${reloads[t.id] ?? 0}`} title={label(t.screen)} src={src(t)} ref={(el) => { if (el) frames.current.set(t.id, el); }}
               className="min-h-0 w-full flex-1 border-0" style={{ display: t.id === tab?.id ? "block" : "none" }} />
           ))}
         </main>

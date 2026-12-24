@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { salesInvoiceApi, type SalesInvoiceRow, type RegisterSummary } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { ReportFilters, emptyReportFilters, type ReportFilterValues, type ReportMasterFilter } from "../../components/reports/ReportFilters";
 import { ProductLinesRow, ProductLinesToggle, useProductLines, useShowProductLines } from "../../components/reports/ProductLines";
 import type { StatusInfo } from "../../types";
 import { adToBs } from "../../lib/nepaliDate";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const PAGE_SIZE = 100;
 const INVOICE_TYPES = { LOCAL: "Local", EXPORT: "Export" } as const;
@@ -65,6 +66,7 @@ export default function SalesRegisterScreen(p: {
   const productLines = useProductLines(showLines, p.companyId, p.branchId, (data?.rows ?? []).map((r) => ({ source: "SALES_INVOICE" as const, id: r.id })));
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE)), start = (data?.total ?? 0) ? page * PAGE_SIZE + 1 : 0, end = Math.min((page + 1) * PAGE_SIZE, data?.total ?? 0);
   const th = "sticky top-0 border-b border-slate-300 bg-slate-100 px-2.5 py-2 text-left text-[11.5px] font-semibold text-slate-600", td = "border-b border-slate-100 px-2.5 py-2 align-top";
+  useScreenRefresh(() => { if (!busy) void load(); });
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DocHeader title="Sales Register" branchName={p.branchName} fyCode={p.fyCode} />
     <ReportFilters value={filters} calendar={p.calendar} masters={masters} onChange={setFilters} onApply={() => { setPage(0); setApplied({ ...filters, masters: { ...filters.masters } }); }} onReset={() => { setFilters(defaults); setPage(0); setApplied(defaults); }} busy={busy || !lookups} />
@@ -72,7 +74,7 @@ export default function SalesRegisterScreen(p: {
       <span>{data ? `${data.total.toLocaleString()} invoices · ${start.toLocaleString()}–${end.toLocaleString()} shown` : busy ? "Loading register…" : ""}</span>
       <span className="ml-auto flex flex-wrap items-center gap-4"><span>Basic <b className="tabular-nums text-slate-800">{data ? money(data.summary?.basicAmount) : "—"}</b></span><span>Terms <b className="tabular-nums text-slate-800">{data ? money(data.summary?.termAmount) : "—"}</b></span><span>Total <b className="tabular-nums text-slate-800">{data ? money(data.summary?.totalAmount) : "—"}</b></span>
         <ProductLinesToggle show={showLines} onChange={setShowLines} />
-        <button type="button" className="btn" disabled={!data?.rows.length} onClick={() => data && exportPage(data.rows)}><Download size={13} /> Export page</button><button type="button" className="btn" onClick={() => void load()} disabled={busy}><RefreshCw size={13} /> Refresh</button></span>
+        <button type="button" className="btn" disabled={!data?.rows.length} onClick={() => data && exportPage(data.rows)}><Download size={13} /> Export page</button></span>
     </div>
     {lookupError || error || productLines.error ? <p role="alert" className="mx-5 mt-3 text-[13px] text-rose-700">{lookupError || error || productLines.error}</p> : null}
     {applied.masters.productId || applied.masters.locationId ? <p className="mx-5 mt-2 text-[11px] text-slate-500">Product and location narrow the report to matching invoices; amounts shown remain each invoice’s full document totals.</p> : null}

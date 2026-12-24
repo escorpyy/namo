@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { stockApi, type StockAgingResult } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
 import { adToBs } from "../../lib/nepaliDate";
 import { readStored, store } from "../../lib/purchaseRegisterSetups";
 import type { StatusInfo } from "../../types";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 // STOCK AGING: the stock on hand on a date, by product, in age slabs (days since it was received; the oldest stock is taken as sold first).
 // Quantity and value add up to Stock Valuation for the same date. Read-only.
@@ -62,6 +63,7 @@ export default function StockAgingScreen(p: {
 
   const th = "px-3 py-2 text-right text-[12px] font-semibold text-slate-600";
   const seg = (on: boolean) => `px-3 py-1 text-[12px] ${on ? "bg-blue-700 font-semibold text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`;
+  useScreenRefresh(() => { setSlabs(draft); if (draft === slabs) load(); });
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="Stock Aging" branchName={p.branchName} fyCode={p.fyCode} />
@@ -83,7 +85,6 @@ export default function StockAgingScreen(p: {
           <select value={group} onChange={(e) => setGroup(e.target.value)} className="input ml-2 h-8 text-[12px]"><option value="">All</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}</select>
         </label>
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product" aria-label="Search product" className="input h-8 w-44 text-[12px]" />
-        <button type="button" className="btn" onClick={() => { setSlabs(draft); if (draft === slabs) load(); }}><RefreshCw size={13} /> Refresh</button>
         {data && <button type="button" className="btn" onClick={exportCsv}><Download size={13} /> CSV</button>}
         <span className="text-[12px] text-slate-500">Age = days since receipt; the oldest stock is taken as sold first. Total value matches Stock Valuation.</span>
       </div>

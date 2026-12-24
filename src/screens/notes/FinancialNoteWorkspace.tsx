@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Plus, RefreshCw, RotateCcw, Save, X } from "lucide-react";
+import { Plus, RotateCcw, Save, X } from "lucide-react";
 import { financialNoteApi } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { useDialog } from "../../components/Dialog";
 import { ContextChips, money, Pill } from "../../components/purchase/Bits";
 import { defaultDate } from "../../lib/purchaseForm";
 import { useOpenRequest, type OpenRequest } from "../../lib/openRequest";
+import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 type NoteKind = "CREDIT" | "DEBIT";
 type NoteState = "POSTED" | "REVERSED" | string;
@@ -224,6 +225,7 @@ export default function FinancialNoteWorkspace(p: FinancialNoteWorkspaceProps) {
   };
 
   const stateTone = (state: string) => state === "POSTED" ? "green" as const : state === "REVERSED" ? "red" as const : "slate" as const;
+  useScreenRefresh(() => { if (!loadingList) void loadList(); });
   if (loadError) return <main className="ledger flex min-h-0 flex-1 items-center justify-center p-6"><p className="text-rose-700">{loadError}</p></main>;
   if (!lookups) return <main className="ledger flex min-h-0 flex-1 items-center justify-center p-6 text-slate-500">Loading financial note lookups…</main>;
 
@@ -300,7 +302,7 @@ export default function FinancialNoteWorkspace(p: FinancialNoteWorkspaceProps) {
           </section>
 
           <section className="lg-card min-w-0 overflow-hidden">
-            <div className="lg-card-head flex items-center justify-between gap-3"><div><h2 className="lg-card-title">Recent {noteLabel.toLowerCase()}s</h2><p className="lg-card-hint">{loadingList ? "Refreshing…" : message}</p></div><button type="button" className="btn h-8 px-2.5 text-[12px]" onClick={() => void loadList()} disabled={loadingList} title="Refresh list"><RefreshCw size={13} className={loadingList ? "animate-spin" : ""} /> Refresh</button></div>
+            <div className="lg-card-head flex items-center justify-between gap-3"><div><h2 className="lg-card-title">Recent {noteLabel.toLowerCase()}s</h2><p className="lg-card-hint">{loadingList ? "Refreshing…" : message}</p></div></div>
             <div className="max-h-[330px] overflow-auto">
               <table className="w-full min-w-[590px] text-[12px]">
                 <thead className="sticky top-0 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2">Note / date</th><th className="px-3 py-2">Party</th><th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2 text-right">Unapplied</th><th className="px-3 py-2">State</th></tr></thead>
