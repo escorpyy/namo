@@ -13,6 +13,9 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./index.css";
 import { installDragResize } from "./lib/dragResize";
 import { initReportRowSelection } from "./lib/reportRowSelection";
+import { perfMark } from "./lib/logger"; // TEMP-PERF
+
+perfMark("js-loaded"); // TEMP-PERF
 
 installDragResize();
 initReportRowSelection();

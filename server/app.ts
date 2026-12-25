@@ -53,7 +53,14 @@ app.use(express.json({ limit: "5mb" }));
 // Keep a small amount of production evidence before adding heavier caching or summary tables.
 app.use((req, res, next) => {
   const started = performance.now();
+  // TEMP-PERF: send server time to the browser, and log every API call. Remove this block and the log line below.
+  const writeHead = res.writeHead;
+  res.writeHead = function (this: Response, ...args: any[]) {
+    this.setHeader("Server-Timing", `app;dur=${(performance.now() - started).toFixed(1)}`);
+    return (writeHead as any).apply(this, args);
+  } as typeof res.writeHead;
   res.on("finish", () => {
+    if (req.originalUrl.startsWith("/api/")) console.log(`[perf-api] ${req.method} ${req.originalUrl} ${res.statusCode} ${Math.round(performance.now() - started)}ms`); // TEMP-PERF
     const elapsed = performance.now() - started;
     if (elapsed >= 750 && req.path.startsWith("/api/")) {
       console.warn(`[slow-api] ${req.method} ${req.originalUrl} ${res.statusCode} ${Math.round(elapsed)}ms`);

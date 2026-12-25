@@ -5,6 +5,7 @@ import type { ContextData } from "./types";
 import type { Row } from "./lib/form";
 import type { CodeMode, CodeRuleRow, CodeSuggestion } from "../shared/codeRules";
 import type { SeriesMode, SeriesRow } from "../shared/numberSeries";
+import { perfRequest } from "./lib/logger"; // TEMP-PERF
 import type { GlRoleKey } from "../shared/glSetup";
 import type { CopyKind, CopyPlan } from "../shared/copyMasters";
 
@@ -20,18 +21,21 @@ export class ApiError extends Error {
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const perfEnd = perfRequest(init?.method ?? "GET", url); // TEMP-PERF
   try {
     res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
   } catch {
+    perfEnd(); // TEMP-PERF
     throw new ApiError("Cannot reach the server. Is the API running?", 0);
   }
-  const text = await res.text();
+  const text = await res.text().catch((e) => { perfEnd(); throw e; }); // TEMP-PERF
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
     /* non-JSON error page */
   }
+  perfEnd(res, text.length); // TEMP-PERF
   // Entry Control "Warn": the server refuses until the user has seen the warning; ask, then repeat the same request as acknowledged.
   if (res.status === 409 && data?.code === "ENTRY_WARNING" && typeof init?.body === "string" && !init.body.includes('"acknowledgeWarnings"')) {
     if (window.confirm(`${data.message}\n\nContinue anyway?`)) {
