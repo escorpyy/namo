@@ -594,6 +594,34 @@ const list: MasterDef[] = [
     columns: [{ ...CODE_COL, width: "84px" }, { name: "narration", label: "Narration", width: "1fr", kind: "text" }, ON_COL],
     unique: [["code"], ["narration"]],
   },
+  // --- Cheque Management masters ---
+  ...([["bounce-reasons", "Bounce Reason"], ["follow-up-responses", "Follow-up Response"], ["message-templates", "Message Template"]] as const).map(([key, title]): MasterDef => ({
+    key, title, singular: title, labelFields: ["code", "name"],
+    fields: [code(), nameText("name", "Name", 100), ...(key === "message-templates" ? [{ ...text("message", "Message", 1000), span: 2 as const }] : []), active()],
+    columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, ON_COL],
+    unique: [["code"], ["name"]],
+  })),
+  {
+    key: "party-banks", title: "Party Bank", singular: "Party Bank", labelFields: ["code", "bankName"],
+    fields: [code(), lookup("partyId", "Party", "party"), nameText("bankName", "Bank Name", 50), text("accountNumber", "Account No", 30, false),
+      text("accountName", "Name on Cheque", 100, false), { name: "holderType", label: "I/F", type: "select", options: [{ value: "I", label: "I" }, { value: "F", label: "F" }] }, active()],
+    columns: [CODE_COL, { name: "partyId", label: "Party", width: "1fr", kind: "lookup" }, { name: "bankName", label: "Bank", width: "1fr", kind: "text" }, ON_COL],
+    unique: [["code"]],
+  },
+  {
+    key: "cheque-books", title: "Cheque Book", singular: "Cheque Book", labelFields: ["code", "startNo"],
+    fields: [code(), { ...lookup("bankLedgerId", "Bank Ledger", "general-ledger"), lookupWhere: { field: "isCashOrBank", value: true } },
+      text("startNo", "Start No", 15), text("endNo", "End No", 15), active()],
+    columns: [CODE_COL, { name: "bankLedgerId", label: "Bank", width: "1fr", kind: "lookup" }, { name: "startNo", label: "Start", width: "90px", kind: "mono" }, { name: "endNo", label: "End", width: "90px", kind: "mono" }, ON_COL],
+    unique: [["code"]],
+  },
+  {
+    key: "bank-settings", title: "Our Bank Settings", singular: "Bank Setting", labelFields: ["code", "code"],
+    fields: [code(), { ...lookup("bankLedgerId", "Bank Ledger", "general-ledger"), lookupWhere: { field: "isCashOrBank", value: true } },
+      num("minimumBalance", "Minimum Balance", 2), num("ipsCharge", "IPS Charge", 2), active()],
+    columns: [CODE_COL, { name: "bankLedgerId", label: "Bank", width: "1fr", kind: "lookup" }, { name: "minimumBalance", label: "Min Balance", width: "110px", kind: "number" }, ON_COL],
+    unique: [["code"]],
+  },
   {
     key: "locations", title: "Location", singular: "Location", labelFields: ["code", "name"],
     fields: [code(), nameText("name", "Name", 50), lookup("parentId", "Parent Location", "locations", false), active()],

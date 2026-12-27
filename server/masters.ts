@@ -75,6 +75,18 @@ const CFG: Record<string, ServerCfg> = {
   areas: { table: S.area, counts: { subAreaCount: { table: S.subArea, column: "areaId" } } },
   "sub-areas": { table: S.subArea, parent: { column: "areaId", table: S.area } },
   agents: { table: S.agent },
+  "bounce-reasons": { table: S.bounceReason },
+  "follow-up-responses": { table: S.followUpResponse },
+  "message-templates": { table: S.messageTemplate },
+  "party-banks": { table: S.partyBank },
+  "cheque-books": {
+    table: S.chequeBook,
+    validate: async (d) => {
+      if (!/^\d+$/.test(d.startNo) || !/^\d+$/.test(d.endNo)) throw new HttpError(400, "Start and end numbers must be digits only.", "startNo");
+      if (BigInt(d.endNo) < BigInt(d.startNo)) throw new HttpError(400, "End No cannot be before Start No.", "endNo");
+    },
+  },
+  "bank-settings": { table: S.bankSetting },
   "product-groups": { table: S.productGroup, counts: { subGroupCount: { table: S.productSubGroup, column: "productGroupId" } } },
   "product-sub-groups": {
     table: S.productSubGroup,

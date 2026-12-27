@@ -6,6 +6,7 @@ import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
 import { NEXT_STATUS, type ChequeDirection, type ChequeStatus } from "../../shared/cheque";
 import { assertBranch, parseDate } from "./purchase/common";
+import { leaves } from "../../shared/cheque";
 
 export type ChequeInput = {
   companyId: number; branchId: number; direction: ChequeDirection; partyId: number; bankLedgerId: number | null;
@@ -47,7 +48,21 @@ export async function listCheques(companyId: number, branchId: number, direction
   ]);
   const agents = await db.select({ id: S.agent.id, code: S.agent.code, name: S.agent.name }).from(S.agent)
     .where(eq(S.agent.companyId, companyId)).orderBy(asc(S.agent.name));
-  return { rows, parties, banks, agents };
+  const [partyBanks, settings, books, used, reasons, responses] = await Promise.all([
+    db.select().from(S.partyBank).where(and(eq(S.partyBank.companyId, companyId), eq(S.partyBank.isActive, true))).orderBy(asc(S.partyBank.code)),
+    db.select().from(S.bankSetting).where(and(eq(S.bankSetting.companyId, companyId), eq(S.bankSetting.isActive, true))),
+    db.select().from(S.chequeBook).where(and(eq(S.chequeBook.companyId, companyId), eq(S.chequeBook.isActive, true))).orderBy(asc(S.chequeBook.code)),
+    // A leaf is used in whichever branch it was written, so this is company-wide.
+    db.select({ bank: S.cheque.bankLedgerId, no: S.cheque.chequeNumber }).from(S.cheque)
+      .where(and(eq(S.cheque.companyId, companyId), eq(S.cheque.direction, "ISSUED"), eq(S.cheque.instrument, "CHEQUE"))),
+    db.select({ name: S.bounceReason.name }).from(S.bounceReason).where(and(eq(S.bounceReason.companyId, companyId), eq(S.bounceReason.isActive, true))),
+    db.select({ name: S.followUpResponse.name }).from(S.followUpResponse).where(and(eq(S.followUpResponse.companyId, companyId), eq(S.followUpResponse.isActive, true))),
+  ]);
+  return {
+    rows, parties, banks, agents, partyBanks, settings,
+    books: books.map((b) => ({ bankLedgerId: b.bankLedgerId, ...leaves(b.startNo, b.endNo, used.filter((u) => u.bank === b.bankLedgerId).map((u) => u.no)) })),
+    notes: [...reasons, ...responses].map((x) => x.name),
+  };
 }
 
 // One writer for add and edit. Only a pending cheque can be edited; its direction and branch never change.

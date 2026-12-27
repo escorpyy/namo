@@ -40,3 +40,12 @@ describe.skipIf(!DB_READY)("cheque register (API)", () => {
     expect((await call("PUT", `/api/cheques/${made.body.id}`, body)).status).toBe(409); // cleared cheques are not editable
   });
 });
+
+describe("cheque book leaves", () => {
+  it("suggests the next leaf, keeps leading zeros and lists skipped ones", async () => {
+    const { leaves } = await import("../shared/cheque");
+    expect(leaves("0001", "0005", [])).toEqual({ next: "0001", skipped: [] });
+    expect(leaves("0001", "0005", ["0001", "3", "IPS-9"])).toEqual({ next: "0004", skipped: ["0002"] });
+    expect(leaves("1", "2", ["2"])).toEqual({ next: null, skipped: ["1"] });
+  });
+});

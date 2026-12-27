@@ -806,7 +806,9 @@ export interface ChequeRow {
   chequeNumber: string; chequeDate: string; amount: string; status: ChequeStatus; statusDate: string; remarks: string;
   refNo: string; issuerName: string; issuerType: string; agentId: number | null; agent: string | null; instrument: string; fee: string; voucherNo: string | null;
 }
-export interface ChequeList { rows: ChequeRow[]; parties: { id: number; code: string; name: string }[]; banks: { id: number; code: string; name: string }[]; agents: { id: number; code: string; name: string }[] }
+export interface ChequeList { rows: ChequeRow[]; parties: { id: number; code: string; name: string }[]; banks: { id: number; code: string; name: string }[]; agents: { id: number; code: string; name: string }[];
+  partyBanks: { partyId: number; bankName: string; accountName: string | null; holderType: string | null }[];
+  settings: { bankLedgerId: number; ipsCharge: string | null }[]; books: { bankLedgerId: number; next: string | null; skipped: string[] }[]; notes: string[] }
 export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
 export const chequeApi = {
   list: (p: { companyId: number; branchId: number; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),

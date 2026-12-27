@@ -19,3 +19,15 @@ export const NEXT_STATUS: Record<ChequeDirection, Partial<Record<ChequeStatus, C
     CANCELLED: ["PENDING"],
   },
 };
+
+/** Next unused leaf of a book (null when finished) and the unused ones below the highest used. At most 50 skipped leaves are listed. */
+export function leaves(startNo: string, endNo: string, usedNumbers: string[]) {
+  const start = BigInt(startNo), end = BigInt(endNo);
+  const used = new Set(usedNumbers.filter((n) => /^\d+$/.test(n)).map((n) => BigInt(n)).filter((n) => n >= start && n <= end));
+  let last = start - 1n;
+  for (const n of used) if (n > last) last = n;
+  const pad = (n: bigint) => String(n).padStart(startNo.length, "0");
+  const skipped: string[] = [];
+  for (let n = start; n < last && skipped.length < 50; n++) if (!used.has(n)) skipped.push(pad(n));
+  return { next: last < end ? pad(last + 1n) : null, skipped };
+}

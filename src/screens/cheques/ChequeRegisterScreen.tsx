@@ -30,7 +30,7 @@ const isOpen = (r: ChequeRow) => r.status === "PENDING" || r.status === "DEPOSIT
 
 export default function ChequeRegisterScreen(p: Props) {
   const received = p.direction === "RECEIVED";
-  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [] });
+  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [], partyBanks: [], settings: [], books: [], notes: [] });
   const [editId, setEditId] = useState<number | null>(null), [depositTo, setDepositTo] = useState("");
   const [form, setForm] = useState(blank);
   const [filter, setFilter] = useState("OPEN"), [search, setSearch] = useState("");
@@ -61,6 +61,20 @@ export default function ChequeRegisterScreen(p: Props) {
     p.setStatus({ mode: "new", count: data.rows.length, shown: rows.length, message: received ? "Cheques received" : "Cheques issued", kind: "info" });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.rows.length, rows.length, received]);
+
+  // Masters fill what is still empty; anything already typed is kept.
+  const pickParty = (v: string) => {
+    const b = data.partyBanks.find((x) => String(x.partyId) === v);
+    set("partyId", v);
+    if (b) setForm((f) => ({ ...f, drawerBank: f.drawerBank || (received ? b.bankName : ""), issuerName: f.issuerName || (b.accountName ?? ""), issuerType: f.issuerType || (b.holderType ?? "") }));
+  };
+  const nextLeaf = (bank: string) => data.books.find((b) => String(b.bankLedgerId) === bank && b.next);
+  const ipsFee = (bank: string) => String(Number(data.settings.find((x) => String(x.bankLedgerId) === bank)?.ipsCharge ?? 0) || "");
+  const pickBank = (v: string) => {
+    set("bankLedgerId", v);
+    if (!received) setForm((f) => ({ ...f, chequeNumber: f.chequeNumber || (f.instrument === "CHEQUE" ? nextLeaf(v)?.next ?? "" : ""), fee: f.instrument === "IPS" ? f.fee || ipsFee(v) : f.fee }));
+  };
+  const skipped = data.books.filter((b) => String(b.bankLedgerId) === form.bankLedgerId).flatMap((b) => b.skipped);
 
   async function run(work: () => Promise<unknown>, after?: () => void) {
     setBusy(true); setError("");
@@ -108,7 +122,7 @@ export default function ChequeRegisterScreen(p: Props) {
       <form onSubmit={add} className="mb-3 flex flex-wrap items-end gap-2 rounded border border-slate-200 bg-slate-50 p-2">
         <div className="grid w-64 gap-1">Party
           <MasterReferencePicker fieldName="partyId" label="Party" scopeKey="cheque-parties" contextKey={String(p.companyId)} placeholder="Choose party…" required
-            value={form.partyId} options={options(data.parties)} onChange={(v) => set("partyId", v)} onCommit={(el, dir) => focusStep(el, dir)}
+            value={form.partyId} options={options(data.parties)} onChange={pickParty} onCommit={(el, dir) => focusStep(el, dir)}
             createMaster={{ key: "party", defaults: { glType: received ? "CUSTOMER" : "VENDOR" } }} />
         </div>
         {received && <label className="grid gap-1">Cheque’s bank
@@ -117,7 +131,7 @@ export default function ChequeRegisterScreen(p: Props) {
         <div className="grid w-56 gap-1">{received ? "Deposit to" : "Our bank"}
           <MasterReferencePicker fieldName="bankLedgerId" label="Bank ledger" scopeKey="cheque-banks" contextKey={String(p.companyId)} required={!received}
             placeholder={received ? "Not set" : "Choose bank…"} value={form.bankLedgerId} options={options(data.banks)}
-            onChange={(v) => set("bankLedgerId", v)} onCommit={(el, dir) => focusStep(el, dir)} />
+            onChange={pickBank} onCommit={(el, dir) => focusStep(el, dir)} />
         </div>
         <label className="grid gap-1">Cheque no.
           <input className={`${input} w-32`} maxLength={30} data-field="chequeNumber" value={form.chequeNumber} onChange={(e) => set("chequeNumber", e.target.value)} required />
@@ -141,7 +155,7 @@ export default function ChequeRegisterScreen(p: Props) {
         </label>
         {!received && <>
           <label className="grid gap-1">Type
-            <select className={input} data-field="instrument" value={form.instrument} onChange={(e) => set("instrument", e.target.value)}>
+            <select className={input} data-field="instrument" value={form.instrument} onChange={(e) => { const v = e.target.value; set("instrument", v); setForm((f) => ({ ...f, chequeNumber: f.chequeNumber === nextLeaf(f.bankLedgerId)?.next ? "" : f.chequeNumber, fee: v === "IPS" ? f.fee || ipsFee(f.bankLedgerId) : "" })); }}>
               <option value="CHEQUE">Cheque</option><option value="IPS">IPS</option>
             </select>
           </label>
@@ -159,6 +173,7 @@ export default function ChequeRegisterScreen(p: Props) {
         <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
         {editId && <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={reset}>Cancel edit</button>}
       </form>
+      {!received && skipped.length > 0 && <p className="mb-2 text-slate-600">Skipped cheque leaves of this bank: {skipped.join(", ")}</p>}
 
       {error && <p role="alert" className="mb-2 text-rose-700">{error}</p>}
       <p className="mb-2 flex flex-wrap gap-x-6">
@@ -179,7 +194,8 @@ export default function ChequeRegisterScreen(p: Props) {
           {received && <select aria-label="Deposit bank for the next change" className={input} value={depositTo} onChange={(e) => setDepositTo(e.target.value)}>
             <option value="">Deposit bank (if not set)</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>}
-          <input aria-label="Status note" className={input} maxLength={200} placeholder="Note for the next change" value={note} onChange={(e) => setNote(e.target.value)} />
+          <input aria-label="Status note" list="cheque-notes" className={input} maxLength={200} placeholder="Note or bounce reason" value={note} onChange={(e) => setNote(e.target.value)} />
+          <datalist id="cheque-notes">{data.notes.map((n) => <option key={n} value={n} />)}</datalist>
         </div>
       </div>
 

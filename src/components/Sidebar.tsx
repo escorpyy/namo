@@ -130,6 +130,12 @@ const sections: Section[] = [
     items: [
       { id: "cheque-received", label: "Received Cheques" },
       { id: "cheque-issued", label: "Issued Cheques" },
+      { id: "party-banks", label: "Party Bank Master" },
+      { id: "cheque-books", label: "Cheque Book Master" },
+      { id: "bank-settings", label: "Our Bank Settings" },
+      { id: "bounce-reasons", label: "Bounce Reason Master" },
+      { id: "follow-up-responses", label: "Follow-up Response Master" },
+      { id: "message-templates", label: "Message Template Master" },
     ],
   },
   {

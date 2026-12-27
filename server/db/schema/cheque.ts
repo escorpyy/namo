@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, pgTable, serial, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, serial, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { createdAt, money, updatedAt } from "./_helpers";
 import { branch, company, user } from "./core";
 import { generalLedger } from "./accounting";
@@ -62,3 +62,49 @@ export const chequeEvent = pgTable(
   },
   (t) => [index("ChequeEvent_cheque_idx").on(t.chequeId)],
 );
+
+// Cheque masters. All share code + isActive so the generic master screen can carry them.
+const base = () => ({
+  id: serial().primaryKey(),
+  companyId: integer().notNull().references(() => company.id, { onDelete: "restrict" }),
+  code: varchar({ length: 10 }).notNull(),
+  isActive: boolean().notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const partyBank = pgTable("PartyBank", {
+  ...base(),
+  partyId: integer().notNull().references(() => party.id, { onDelete: "restrict" }),
+  bankName: varchar({ length: 50 }).notNull(),
+  accountNumber: varchar({ length: 30 }),
+  accountName: varchar({ length: 100 }),
+  holderType: varchar({ length: 1 }),
+}, (t) => [uniqueIndex("PartyBank_companyId_code_key").on(t.companyId, t.code)]);
+
+export const chequeBook = pgTable("ChequeBook", {
+  ...base(),
+  bankLedgerId: integer().notNull().references(() => generalLedger.id, { onDelete: "restrict" }),
+  startNo: varchar({ length: 15 }).notNull(),
+  endNo: varchar({ length: 15 }).notNull(),
+}, (t) => [
+  uniqueIndex("ChequeBook_companyId_code_key").on(t.companyId, t.code),
+  check("ChequeBook_range_check", sql`case when ${t.startNo} ~ '^[0-9]+$' and ${t.endNo} ~ '^[0-9]+$' then ${t.endNo}::bigint >= ${t.startNo}::bigint else false end`),
+]);
+
+export const bankSetting = pgTable("BankSetting", {
+  ...base(),
+  bankLedgerId: integer().notNull().references(() => generalLedger.id, { onDelete: "restrict" }),
+  minimumBalance: money(),
+  ipsCharge: money(),
+}, (t) => [
+  uniqueIndex("BankSetting_companyId_code_key").on(t.companyId, t.code),
+  uniqueIndex("BankSetting_companyId_bankLedgerId_key").on(t.companyId, t.bankLedgerId),
+]);
+
+export const bounceReason = pgTable("BounceReason", { ...base(), name: varchar({ length: 100 }).notNull() },
+  (t) => [uniqueIndex("BounceReason_companyId_code_key").on(t.companyId, t.code), uniqueIndex("BounceReason_companyId_name_key").on(t.companyId, t.name)]);
+export const followUpResponse = pgTable("FollowUpResponse", { ...base(), name: varchar({ length: 100 }).notNull() },
+  (t) => [uniqueIndex("FollowUpResponse_companyId_code_key").on(t.companyId, t.code), uniqueIndex("FollowUpResponse_companyId_name_key").on(t.companyId, t.name)]);
+export const messageTemplate = pgTable("MessageTemplate", { ...base(), name: varchar({ length: 100 }).notNull(), message: varchar({ length: 1000 }).notNull() },
+  (t) => [uniqueIndex("MessageTemplate_companyId_code_key").on(t.companyId, t.code), uniqueIndex("MessageTemplate_companyId_name_key").on(t.companyId, t.name)]);
