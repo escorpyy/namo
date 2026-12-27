@@ -29,8 +29,8 @@ export function moveColumn(ids: string[], id: string, target: string): string[] 
 }
 
 /** Saving under a name that exists replaces that setup. */
-export function withSetup(list: Setup[], setup: Setup): Setup[] {
-  const same = (s: Setup) => s.name.toLowerCase() === setup.name.toLowerCase();
+export function withSetup<T extends { name: string } = Setup>(list: T[], setup: T): T[] {
+  const same = (s: T) => s.name.toLowerCase() === setup.name.toLowerCase();
   return [...list.filter((s) => !same(s)), setup].sort((a, b) => a.name.localeCompare(b.name));
 }
 

@@ -1,34 +1,40 @@
-import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Bookmark, Columns3, Download, Filter, GripVertical, Info, Layers, Plus, Trash2, X } from "lucide-react";
 import { chequeApi, type ChequeEventRow, type ChequeList, type ChequeRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { MasterReferencePicker } from "../../components/MasterReferencePicker";
-import { focusStep } from "../../components/purchase/Bits";
+import { DocHeader, focusStep } from "../../components/purchase/Bits";
+import { useDialog } from "../../components/Dialog";
+import { reportFilterError } from "../../components/reports/ReportFilters";
+import { Menu, monthRange, monthsOf } from "../reports/PurchaseRegisterScreen";
 import { useOnMasterChanged } from "../../lib/masterEvents";
 import { adToBs, isValidAd } from "../../lib/nepaliDate";
 import { fmtMinor, minor, todayLocal } from "../../lib/ledgerReportLayout";
-import { NEXT_STATUS, dueText, fillTemplate, waNumber, type ChequeDirection, type ChequeStatus } from "../../../shared/cheque";
+import { NEXT_STATUS, fillTemplate, waNumber, type ChequeDirection, type ChequeStatus } from "../../../shared/cheque";
 import { NEPAL_BANKS } from "../../../shared/nepalBanks";
 import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
+import {
+  FOLLOW_UP, chequeColumns, chequeDimensions, filterCheques, isOpen, layoutCheques, needsFollowUp, sortCheques, stackColumns, sumOf,
+  titleCase as label, type ChequeColumn,
+} from "../../lib/chequeRegister";
+import type { Filters, Sort } from "../../lib/purchaseRegister";
+import { moveColumn, orderColumns, readStored, store, withSetup } from "../../lib/purchaseRegisterSetups";
+import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 type Props = {
   direction: ChequeDirection; companyId: number; branchId: number; userId: number; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  branchName: string; fyCode: string; fyStart: string; fyEnd: string;
 };
+type Setup = {
+  name: string; period: { from: string; to: string }; filters: Filters; levels: string[]; totalsOnly: boolean; sort: Sort; search: string;
+  shown: Record<string, boolean>; columnOrder: string[]; stacked: string[];
+};
+const DEFAULT_FILTERS: Filters = { status: ["Pending", "Deposited"] };
 
 const blank = () => ({ partyId: "", bankLedgerId: "", drawerBank: "", chequeNumber: "", chequeDate: "", amount: "", remarks: "", refNo: "", issuerName: "", issuerType: "", agentId: "", instrument: "CHEQUE", fee: "" });
-// Nepali fiscal year of a date (starts in Shrawan, BS month 4), as 2083/84.
-const fyOf = (ad: string) => {
-  const [y, m] = (adToBs(ad) ?? "").split("-").map(Number);
-  if (!y) return "";
-  const start = m >= 4 ? y : y - 1;
-  return `${start}/${String(start + 1).slice(-2)}`;
-};
 const input = "h-8 rounded border border-slate-300 bg-white px-2 text-[13px]";
-const label = (s: string) => s[0] + s.slice(1).toLowerCase();
-const isOpen = (r: ChequeRow) => r.status === "PENDING" || r.status === "DEPOSITED";
-const holder: Record<string, string> = { I: "Individual", F: "Firm" };
-const needsFollowUp = (r: ChequeRow) => r.status === "BOUNCED" || (isOpen(r) && r.chequeDate < todayLocal());
 
 export default function ChequeRegisterScreen(p: Props) {
   const received = p.direction === "RECEIVED";
@@ -38,7 +44,19 @@ export default function ChequeRegisterScreen(p: Props) {
   const [panel, setPanel] = useState<{ id: number; kind: "bank" | "follow" | "message"; status?: ChequeStatus; bank: string; sub: string; response: string; next: string; text: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(blank);
-  const [filter, setFilter] = useState("OPEN"), [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false), [formError, setFormError] = useState("");
+  const [period, setPeriod] = useState({ from: "", to: "" }), [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS), [search, setSearch] = useState("");
+  const [levels, setLevels] = useState<string[]>([]), [totalsOnly, setTotalsOnly] = useState(false), [sort, setSort] = useState<Sort>(null);
+  const [placement, setPlacement] = useState<GroupTotalsPlacement>(() => readGroupTotalsPlacement(p.userId));
+  const storeKey = `namo.chequeRegister.${p.direction}`, setupKey = `${storeKey}.setups.${p.companyId}`;
+  const [shown, setShown] = useState<Record<string, boolean>>(() => readStored(`${storeKey}.columns`, {}));
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => readStored<string[]>(`${storeKey}.columnOrder`, []));
+  const [stacked, setStacked] = useState<string[]>(() => readStored<string[]>(`${storeKey}.stacked`, []));
+  const [setups, setSetups] = useState<Setup[]>(() => readStored<Setup[]>(setupKey, []));
+  const [setupName, setSetupName] = useState(""), [setupError, setSetupError] = useState("");
+  const [menu, setMenu] = useState(""), [dimension, setDimension] = useState("status"), [optionSearch, setOptionSearch] = useState(""), [dragged, setDragged] = useState("");
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const dialog = useDialog();
   const [actionDate, setActionDate] = useState(todayLocal), [note, setNote] = useState("");
   const [history, setHistory] = useState<{ id: number; rows: ChequeEventRow[] } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -56,12 +74,17 @@ export default function ChequeRegisterScreen(p: Props) {
   useOnMasterChanged(load); // a party created with Ctrl+M, or changed in another tab, shows up here
   const options = (list: ChequeList["banks"]) => list.map((x) => ({ value: String(x.id), label: `${x.code} ${x.name}`, code: x.code, name: x.name }));
 
-  const rows = data.rows.filter((r) =>
-    (filter === "ALL" || (filter === "OPEN" ? isOpen(r) : filter === "FOLLOW" ? needsFollowUp(r) : r.status === filter)) &&
-    `${r.party} ${r.chequeNumber} ${r.drawerBank} ${r.bank ?? ""} ${r.voucherNo ?? ""} ${r.refNo} ${r.issuerName} ${r.agent ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()));
-  if (filter === "FOLLOW") rows.sort((a, b) => (a.nextFollowUpDate ?? "").localeCompare(b.nextFollowUpDate ?? ""));
+  const today = todayLocal();
+  const dimensions = useMemo(() => chequeDimensions(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
+  const columns = useMemo(() => chequeColumns(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
+  const periodError = reportFilterError({ ...period, masters: {} });
+  const rows = useMemo(() => {
+    const found = filterCheques(data.rows, { ...(periodError ? { from: "", to: "" } : period), filters, search, dimensions });
+    if (sort) return sortCheques(found, sort, columns);
+    return filters.followUp?.includes(FOLLOW_UP) ? found.sort((a, b) => (a.nextFollowUpDate ?? "").localeCompare(b.nextFollowUpDate ?? "")) : found;
+  }, [data.rows, period, periodError, filters, search, sort, dimensions, columns]);
   const total = (list: ChequeRow[]) => fmtMinor(list.reduce((n, r) => n + minor(r.amount), 0n));
-  const open = data.rows.filter(isOpen), due = open.filter((r) => r.chequeDate <= todayLocal()), bounced = data.rows.filter((r) => r.status === "BOUNCED");
+  const open = data.rows.filter(isOpen), due = open.filter((r) => r.chequeDate <= today), bounced = data.rows.filter((r) => r.status === "BOUNCED");
 
   useEffect(() => {
     p.setStatus({ mode: "new", count: data.rows.length, shown: rows.length, message: received ? "Cheques received" : "Cheques issued", kind: "info" });
@@ -94,27 +117,33 @@ export default function ChequeRegisterScreen(p: Props) {
   const after = free === undefined ? undefined : free - (Number(form.amount) || 0) - (Number(form.fee) || 0);
   const rupees = (n: number) => `${n < 0 ? "-" : ""}${fmtMinor(minor(Math.abs(n).toFixed(2)))}`;
 
-  async function run(work: () => Promise<unknown>, after?: () => void) {
-    setBusy(true); setError("");
+  async function run(work: () => Promise<unknown>, after?: () => void, fail = setError) {
+    setBusy(true); setError(""); setFormError("");
     try { await work(); after?.(); await load(); }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { fail((e as Error).message); }
     finally { setBusy(false); }
   }
   function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.partyId) return setError("Select a party.");
-    if (!received && !form.bankLedgerId) return setError("Select the bank the cheque is drawn on.");
-    if (!isValidAd(form.chequeDate)) return setError("Enter a valid cheque date.");
+    if (!form.partyId) return setFormError("Select a party.");
+    if (!received && !form.bankLedgerId) return setFormError("Select the bank the cheque is drawn on.");
+    if (!isValidAd(form.chequeDate)) return setFormError("Enter a valid cheque date.");
     const body = {
       ...form, partyId: Number(form.partyId), bankLedgerId: form.bankLedgerId ? Number(form.bankLedgerId) : null,
       agentId: form.agentId ? Number(form.agentId) : null,
       companyId: p.companyId, branchId: p.branchId, direction: p.direction, userId: p.userId, entryDate: todayLocal(),
     };
-    void run(() => (editId ? chequeApi.update(editId, body) : chequeApi.create(body)), reset);
+    void run(() => (editId ? chequeApi.update(editId, body) : chequeApi.create(body)), reset, setFormError);
   }
-  const reset = () => { setForm(blank()); setEditId(null); p.dirtyRef.current = false; };
+  const reset = () => { setForm(blank()); setEditId(null); setAdding(false); setFormError(""); p.dirtyRef.current = false; };
+  const startAdd = () => { setForm(blank()); setEditId(null); setFormError(""); setNotice(""); setAdding(true); };
+  const close = async () => {
+    if (p.dirtyRef.current && !(await dialog.confirm("Discard what you have typed?", { variant: "danger", confirmLabel: "Discard" }))) return;
+    reset();
+  };
+  useEffect(() => { if (adding) dialogRef.current?.querySelector<HTMLElement>("input")?.focus(); }, [adding]);
   const edit = (r: ChequeRow) => {
-    setEditId(r.id); setError("");
+    setEditId(r.id); setError(""); setFormError(""); setAdding(true);
     setForm({
       partyId: String(r.partyId), bankLedgerId: r.bankLedgerId ? String(r.bankLedgerId) : "", drawerBank: r.drawerBank, chequeNumber: r.chequeNumber,
       chequeDate: r.chequeDate, amount: String(Number(r.amount)), remarks: r.remarks, refNo: r.refNo, issuerName: r.issuerName, issuerType: r.issuerType,
@@ -148,18 +177,284 @@ export default function ChequeRegisterScreen(p: Props) {
     try { setHistory({ id, rows: await chequeApi.history(id, p.companyId) }); } catch (e) { setError((e as Error).message); }
   };
 
-  const showAd = p.calendar === "BS";
-  const adHeads = showAd ? ["Chq date (AD)", "Status date (AD)"] : [];
-  const columns = (received ? 18 : 17) + adHeads.length + 1;
+  const isShown = (c: ChequeColumn) => shown[c.id] ?? true;
+  const ordered = orderColumns(columns, columnOrder);
+  const cells = stackColumns(ordered.filter(isShown), stacked);
+  const span = cells.length + 1;
+  const moneyColumns = columns.filter((c) => c.kind === "money");
+  const groupBy = levels.flatMap((id) => dimensions.find((d) => d.id === id) ?? []);
+  const summed = totalsOnly && groupBy.length > 0;
+  const entries = layoutCheques(rows, { levels: groupBy, totalsOnly: summed, below: placement === "below" && !summed });
+  const moneyAt = cells.findIndex((cell) => cell.some((c) => c.kind === "money"));
+  const lead = moneyAt > 0 ? moneyAt : Math.max(1, cells.length);
+  const totals = (list: ChequeRow[], cell: ChequeColumn[]) => cell.filter((c) => c.kind === "money").map((c) => <div key={c.id}>{sumOf(list, c)}</div>);
+
+  const saveShown = (next: Record<string, boolean>) => { setShown(next); store(`${storeKey}.columns`, next); };
+  const saveOrder = (next: string[]) => { setColumnOrder(next); store(`${storeKey}.columnOrder`, next); };
+  const saveStacked = (next: string[]) => { setStacked(next); store(`${storeKey}.stacked`, next); };
+  const shift = (id: string, target?: string) => { if (target) saveOrder(moveColumn(ordered.map((c) => c.id), id, target)); };
+  const saveSetups = (next: Setup[]) => { setSetups(next); setSetupError(store(setupKey, next) ? "" : "This browser would not store it; the setup lasts until you leave this screen."); };
+  const saveSetup = (name: string) => {
+    if (!name.trim()) return;
+    saveSetups(withSetup(setups, { name: name.trim(), period, filters, levels, totalsOnly, sort, search, shown, columnOrder, stacked }));
+    setSetupName("");
+  };
+  const openSetup = (x: Setup) => {
+    setPeriod(x.period); setFilters(x.filters); setLevels(x.levels); setTotalsOnly(x.totalsOnly); setSort(x.sort); setSearch(x.search);
+    saveShown(x.shown); saveOrder(x.columnOrder); saveStacked(x.stacked); setMenu("");
+  };
+  const toggleMenu = (name: string) => (on: boolean) => setMenu((current) => on ? name : current === name ? "" : current);
+
+  const current = dimensions.find((d) => d.id === dimension) ?? dimensions[0];
+  const ticked = filters[current.id] ?? [];
+  const choices = [...new Set([...data.rows.map(current.value), ...ticked])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const tick = (value: string, on: boolean) => setFilters((f) => ({ ...f, [current.id]: on ? [...ticked, value] : ticked.filter((v) => v !== value) }));
+  const setLevel = (at: number, id: string) => setLevels((l) => { const next = l.slice(0, at); if (id) next.push(id); if (at === 0 && l[1] && l[1] !== id && id) next.push(l[1]); return next; });
+  const followCount = data.rows.filter((r) => needsFollowUp(r, today)).length;
+  const following = filters.followUp?.includes(FOLLOW_UP) ?? false;
+  const clickSort = (id: string) => setSort((s) => s?.id !== id ? { id, dir: 1 } : s.dir === 1 ? { id, dir: -1 } : null);
+
+  const months = p.fyStart ? monthsOf(p.fyStart, p.fyEnd, p.calendar) : [];
+  const pick = (from: string, to: string) => { setPeriod({ from, to }); setMenu(""); };
+  const thisMonth = monthRange(today, p.calendar);
+  const lastMonth = monthRange(new Date(Date.parse(thisMonth[0]) - 86_400_000).toISOString().slice(0, 10), p.calendar);
+  const periodLabel = period.from || period.to ? `${period.from ? date(period.from) : "Start"} to ${period.to ? date(period.to) : "End"}` : "All dates";
+
+  const exportCsv = () => {
+    const quote = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const flat = cells.flat();
+    const lines = [flat.map((c) => quote(c.label)).join(","), ...rows.map((r, i) => flat.map((c) => quote(c.kind === "seq" ? i + 1 : c.value(r))).join(","))];
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${received ? "received" : "issued"}-cheques.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const th = "sticky top-0 z-10 px-2.5 py-2 text-[11.5px] align-bottom";
+  const td = "px-2.5 py-1.5 align-top";
+  const tag = "inline-flex max-w-xs items-center gap-1 rounded-full border border-blue-200 bg-blue-50 py-0.5 pl-2.5 pr-1 text-[11.5px] text-blue-900";
+  const link = "text-blue-700 underline";
+  let seq = 0;
+
+  const rowView = (r: ChequeRow) => {
+    const late = isOpen(r) && r.chequeDate <= today;
+    const at = ++seq;
+    const content = (c: ChequeColumn) => {
+      if (c.kind === "seq") return at;
+      if (c.id === "status") return <button className="underline" onClick={() => void toggleHistory(r.id)} title="Show history">{c.value(r)}</button>;
+      if (c.kind === "money") return fmtMinor(minor(c.value(r)));
+      return <span className={late && (c.id === "chequeDate" || c.id === "due") ? "font-semibold text-rose-700" : ""}>{c.value(r) || "—"}</span>;
+    };
+    return (
+      <Fragment key={r.id}>
+        <tr>
+          {cells.map((cell) => <td key={cell[0].id} className={`${td} ${cell[0].kind === "money" ? "text-right tabular-nums" : ""}`}>
+            {cell.map((c, i) => <div key={c.id} title={c.label} className={i ? "text-[11.5px] text-slate-500" : ""}>{content(c)}</div>)}
+          </td>)}
+          <td className={td}>
+            <div className="flex items-center gap-2">
+              <select aria-label={`Change status of cheque ${r.chequeNumber}`} className={input} value="" disabled={busy}
+                onChange={(e) => mark(r, e.target.value as ChequeStatus)}>
+                <option value="">Select</option>
+                {(NEXT_STATUS[p.direction][r.status] ?? []).map((s) => <option key={s} value={s}>{label(s)}</option>)}
+              </select>
+              {r.status === "PENDING" && <button className={link} onClick={() => edit(r)}>Edit</button>}
+              {needsFollowUp(r, today) && <button className={link} onClick={() => setPanel({ ...blankPanel(r), kind: "follow" })}>Follow up</button>}
+              <button className={link} onClick={() => setPanel({ ...blankPanel(r), kind: "message", text: data.templates[0] ? message(r, data.templates[0].message) : "" })}>Message</button>
+            </div>
+          </td>
+        </tr>
+                {panel?.id === r.id && (
+                  <tr><td colSpan={span} className="bg-amber-50 px-2 py-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {panel.kind === "bank" && <>
+                        <span>Cheque {r.chequeNumber}: {received ? "deposited to" : "paid from"}</span>
+                        <select aria-label="Deposit bank" autoFocus className={input} value={panel.bank} disabled={!received} onChange={(e) => setPanel({ ...panel, bank: e.target.value, sub: "" })}>
+                          <option value="">Choose bank…</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        </select>
+                        {panel.status === "CLEARED" && accountsOf(panel.bank).length > 1 && (
+                          <select aria-label="Bank account" className={input} value={panel.sub} onChange={(e) => setPanel({ ...panel, sub: e.target.value })}>
+                            <option value="">Choose account…</option>{accountsOf(panel.bank).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                          </select>
+                        )}
+                        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy || !panel.bank} onClick={() => send(r, panel.status!, panel.bank, panel.sub)}>Mark {label(panel.status!).toLowerCase()}</button>
+                      </>}
+                      {panel.kind === "follow" && <>
+                        <input aria-label="What the party said" autoFocus list="cheque-responses" className={`${input} w-72`} maxLength={100} placeholder="What the party said" value={panel.response} onChange={(e) => setPanel({ ...panel, response: e.target.value })} />
+                        <datalist id="cheque-responses">{data.responses.map((n) => <option key={n} value={n} />)}</datalist>
+                        <span>Next call</span>
+                        <div className="w-36"><DateInput fieldName="nextDate" value={panel.next} onChange={(v) => setPanel({ ...panel, next: v })} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
+                        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy} onClick={() => saveFollowUp(r)}>Save follow-up</button>
+                      </>}
+                      {panel.kind === "message" && <>
+                        {data.templates.length ? (
+                          <select aria-label="Message template" className={input} onChange={(e) => setPanel({ ...panel, text: message(r, data.templates[Number(e.target.value)].message) })}>
+                            {data.templates.map((t, i) => <option key={t.name} value={i}>{t.name}</option>)}
+                          </select>
+                        ) : <span>No templates yet. Add one in Message Template Master, or type here.</span>}
+                        <textarea aria-label="Message text" className="w-full rounded border border-slate-300 p-2" rows={3} value={panel.text} onChange={(e) => setPanel({ ...panel, text: e.target.value })} />
+                        <span>To: {r.phone || "no phone number on this party"}</span>
+                        {waNumber(r.phone) && <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(r.phone)}?text=${encodeURIComponent(panel.text)}`}>WhatsApp</a>}
+                        <a className="underline" href={`viber://forward?text=${encodeURIComponent(panel.text)}`}>Viber</a>
+                        {r.phone && <a className="underline" href={`sms:${r.phone.replace(/[^\d+]/g, "")}?body=${encodeURIComponent(panel.text)}`}>SMS</a>}
+                        <button className="underline" onClick={() => void navigator.clipboard.writeText(panel.text)}>Copy</button>
+                      </>}
+                      <button className="underline" onClick={() => setPanel(null)}>Close</button>
+                    </div>
+                  </td></tr>
+                )}
+                {history?.id === r.id && (
+                  <tr><td colSpan={span} className="bg-slate-50 text-slate-600">
+                    {history.rows.map((h, i) => <div key={i}>{date(h.eventDate)}: {label(h.status)}{h.note && `, ${h.note}`}</div>)}
+                  </td></tr>
+                )}
+      </Fragment>
+    );
+  };
 
   return (
-    <div className="h-full overflow-auto p-3 text-[13px]">
-      <h1 className="text-[16px] font-semibold">{received ? "Received cheques" : "Issued cheques"}</h1>
-      <p className="mb-3 text-slate-500">
-        Marking a cheque Cleared makes a draft Cash / Bank Voucher: check it and post it. Bouncing it afterwards deletes the draft or reverses the posted voucher.
-      </p>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]">
+      <DocHeader title={received ? "Received cheques" : "Issued cheques"} branchName={p.branchName} fyCode={p.fyCode}
+        pill={<span className="text-slate-400" title="Marking a cheque Cleared makes a draft Cash / Bank Voucher: check it and post it. Bouncing it afterwards deletes the draft or reverses the posted voucher."><Info size={15} aria-label="About clearing cheques" /></span>}
+        right={<button type="button" className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 font-semibold text-white" onClick={startAdd}><Plus size={15} /> Add entry</button>} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2">
+        <Menu label="Period" open={menu === "period"} onToggle={toggleMenu("period")}>
+          <label className="block font-medium text-slate-600">From ({p.calendar})<DateInput fieldName="report.from" value={period.from} onChange={(from) => setPeriod((v) => ({ ...v, from }))} calendar={p.calendar} hasError={!!periodError} onBlurField={() => {}} /></label>
+          <label className="mt-1 block font-medium text-slate-600">To ({p.calendar})<DateInput fieldName="report.to" value={period.to} onChange={(to) => setPeriod((v) => ({ ...v, to }))} calendar={p.calendar} hasError={!!periodError} onBlurField={() => {}} /></label>
+          {periodError ? <p role="alert" className="text-rose-700">{periodError}</p> : null}
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-200 pt-2">
+            <button type="button" className="text-blue-700" onClick={() => pick("", "")}>All dates</button>
+            {p.fyStart && <button type="button" className="text-blue-700" onClick={() => pick(p.fyStart, p.fyEnd)}>Full year</button>}
+            <button type="button" className="text-blue-700" onClick={() => pick(...thisMonth)}>This month</button>
+            <button type="button" className="text-blue-700" onClick={() => pick(...lastMonth)}>Last month</button>
+          </div>
+          <div className="mt-1 grid max-h-40 grid-cols-2 gap-x-2 overflow-auto border-t border-slate-200 pt-1">
+            {months.map((m) => <button key={m.from} type="button" className="py-0.5 text-left text-blue-700" onClick={() => pick(m.from, m.to)}>{m.label}</button>)}
+          </div>
+        </Menu>
+        <Menu label="Filter" icon={<Filter size={13} />} open={menu === "filter"} onToggle={toggleMenu("filter")} wide>
+          <div className="flex gap-2">
+            <div className="max-h-80 w-40 shrink-0 overflow-auto border-r border-slate-200 pr-1">
+              {dimensions.map((d) => <button key={d.id} type="button" aria-pressed={current.id === d.id} onClick={() => { setDimension(d.id); setOptionSearch(""); }} className={`block w-full rounded px-2 py-1 text-left ${current.id === d.id ? "bg-blue-100 font-semibold text-blue-900" : "hover:bg-slate-100"}`}>{d.label}{filters[d.id]?.length ? ` (${filters[d.id].length})` : ""}</button>)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <input aria-label={`Search ${current.label}`} value={optionSearch} onChange={(e) => setOptionSearch(e.target.value)} placeholder={`Search ${current.label.toLowerCase()}`} className="input mb-1 h-7 w-full text-[12px]" />
+              <div className="max-h-72 overflow-auto">
+                {choices.filter((v) => v.toLowerCase().includes(optionSearch.trim().toLowerCase())).map((v) => <label key={v} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={ticked.includes(v)} onChange={(e) => tick(v, e.target.checked)} />{v}</label>)}
+                {!choices.length ? <p className="text-slate-500">No cheques yet.</p> : null}
+              </div>
+              <p className="mt-1 border-t border-slate-200 pt-1 text-[11px] text-slate-500">Nothing ticked means all.</p>
+            </div>
+          </div>
+        </Menu>
+        <Menu label="Group by" icon={<Layers size={13} />} open={menu === "group"} onToggle={toggleMenu("group")}>
+          {[0, 1].map((at) => <label key={at} className="mb-1 block font-medium text-slate-600">{at === 0 ? "First" : "Then"}
+            <select aria-label={at === 0 ? "Group by" : "Then by"} disabled={at === 1 && !levels[0]} value={levels[at] ?? ""} onChange={(e) => setLevel(at, e.target.value)} className="input mt-0.5 h-8 w-full text-[12px]">
+              <option value="">None</option>
+              {dimensions.filter((d) => at === 0 || d.id !== levels[0]).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+            </select>
+          </label>)}
+          <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={totalsOnly} disabled={!levels.length} onChange={(e) => setTotalsOnly(e.target.checked)} />Totals only (one row per group)</label>
+          <fieldset className="mt-2 border-t border-slate-200 pt-2"><legend className="font-medium text-slate-600">Group totals</legend><div className="mt-1 flex gap-3">
+            {(["below", "above"] as const).map((v) => <label key={v} className="flex items-center gap-1.5"><input type="radio" name="cheque-group-totals" checked={placement === v} onChange={() => { setPlacement(v); writeGroupTotalsPlacement(p.userId, v); }} />{v === "below" ? "Below each group" : "Above each group"}</label>)}
+          </div></fieldset>
+        </Menu>
+        <Menu label="Columns" icon={<Columns3 size={13} />} open={menu === "columns"} onToggle={toggleMenu("columns")}>
+          <div className="mb-1 flex gap-2 border-b border-slate-200 pb-1">
+            <button type="button" className="text-blue-700" onClick={() => saveShown({})}>Show all</button>
+            <button type="button" className="text-blue-700" onClick={() => { saveShown({}); saveOrder([]); saveStacked([]); }}>Default</button>
+          </div>
+          <div className="max-h-72 overflow-auto">{ordered.map((c, i) => <div key={c.id} draggable
+            onDragStart={(e) => { setDragged(c.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.id); }}
+            onDragOver={(e) => { if (dragged) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); shift(dragged, c.id); setDragged(""); }} onDragEnd={() => setDragged("")}
+            className={`flex cursor-grab items-center gap-2 rounded py-0.5 ${dragged === c.id ? "bg-blue-100" : "hover:bg-slate-100"}`}>
+            <button type="button" aria-label={`Move ${c.label}: press up or down arrow`} className="cursor-grab text-slate-400"
+              onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); shift(c.id, ordered[i + (e.key === "ArrowUp" ? -1 : 1)]?.id); } }}><GripVertical size={13} /></button>
+            <label className="flex flex-1 items-center gap-2"><input type="checkbox" checked={isShown(c)} onChange={(e) => saveShown({ ...shown, [c.id]: e.target.checked })} />{c.label}</label>
+            <label className="flex items-center gap-1 text-[11px] text-slate-500" title="Show under the column above, in the same cell"><input type="checkbox" aria-label={`Stack ${c.label}`} checked={stacked.includes(c.id)} disabled={i === 0 || !isShown(c)} onChange={(e) => saveStacked(e.target.checked ? [...stacked, c.id] : stacked.filter((id) => id !== c.id))} />Stack</label>
+          </div>)}</div>
+          <p className="mt-1 border-t border-slate-200 pt-1 text-[11px] text-slate-500">Drag to reorder. Stack puts a column under the one above it.</p>
+        </Menu>
+        <Menu label="Setups" icon={<Bookmark size={13} />} open={menu === "setups"} onToggle={toggleMenu("setups")}>
+          <div className="max-h-60 overflow-auto">
+            {setups.map((x) => <div key={x.name} className="flex items-center gap-1">
+              <button type="button" className="min-w-0 flex-1 truncate rounded px-1 py-1 text-left text-blue-700 hover:bg-slate-100" title={`Open ${x.name}`} onClick={() => openSetup(x)}>{x.name}</button>
+              <button type="button" className="text-[11px] text-slate-500 hover:text-blue-700" title="Replace with what is on screen now" onClick={() => saveSetup(x.name)}>Update</button>
+              <button type="button" aria-label={`Delete setup ${x.name}`} className="p-1 text-slate-400 hover:text-rose-700" onClick={() => saveSetups(setups.filter((y) => y.name !== x.name))}><Trash2 size={12} /></button>
+            </div>)}
+            {!setups.length ? <p className="text-slate-500">No saved setups yet.</p> : null}
+          </div>
+          <form className="mt-1 flex gap-1 border-t border-slate-200 pt-2" onSubmit={(e) => { e.preventDefault(); saveSetup(setupName); }}>
+            <input aria-label="Setup name" value={setupName} maxLength={40} onChange={(e) => setSetupName(e.target.value)} placeholder="Setup name" className="input h-7 min-w-0 flex-1 text-[12px]" />
+            <button type="submit" className="btn" disabled={!setupName.trim()}>Save</button>
+          </form>
+          {setupError ? <p role="alert" className="mt-1 text-rose-700">{setupError}</p> : null}
+        </Menu>
+        <button type="button" className={`btn ${following ? "!border-blue-400 !bg-blue-100" : ""}`} aria-pressed={following} onClick={() => setFilters(following ? DEFAULT_FILTERS : { followUp: [FOLLOW_UP] })}>Follow-up ({followCount})</button>
+        <input aria-label="Search register" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search party, number, bank, amount" className="input h-8 w-60 text-[12px]" />
+        <span className="ml-auto flex items-center gap-2">
+          <span className="text-slate-500">Status date</span>
+          <div className="w-32"><DateInput fieldName="actionDate" value={actionDate} onChange={setActionDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
+          <input aria-label="Status note" list="cheque-notes" className={input} maxLength={200} placeholder="Note or bounce reason" value={note} onChange={(e) => setNote(e.target.value)} />
+          <datalist id="cheque-notes">{data.notes.map((n) => <option key={n} value={n} />)}</datalist>
+          <button type="button" className="btn" disabled={!rows.length || !cells.length} onClick={exportCsv}><Download size={13} /> Export</button>
+        </span>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 px-5 py-1.5 text-[12px] text-slate-600">
+        <span className={tag}>{periodLabel}<span className="pr-1.5" /></span>
+        {dimensions.filter((d) => filters[d.id]?.length).map((d) => <span key={d.id} className={tag}>
+          <span className="truncate" title={filters[d.id].join(", ")}>{d.label}: {filters[d.id].length > 2 ? `${filters[d.id].length} ticked` : filters[d.id].join(", ")}</span>
+          <button type="button" aria-label={`Remove ${d.label} filter`} onClick={() => setFilters((f) => ({ ...f, [d.id]: [] }))}><X size={12} /></button>
+        </span>)}
+        {groupBy.length ? <span className={tag}><span>Grouped: {groupBy.map((d) => d.label).join(" → ")}{summed ? " · totals only" : ""}</span><button type="button" aria-label="Remove grouping" onClick={() => { setLevels([]); setTotalsOnly(false); }}><X size={12} /></button></span> : null}
+        {search.trim() ? <span className={tag}><span>Search: {search.trim()}</span><button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={12} /></button></span> : null}
+        {sort ? <button type="button" className="text-blue-700" onClick={() => setSort(null)}>Reset order</button> : null}
+        <span className="ml-auto flex flex-wrap gap-4">
+          <span>Shown <b className="tabular-nums text-slate-800">{rows.length}</b>, <b className="tabular-nums text-slate-800">{total(rows)}</b></span>
+          <span>Open <b className="tabular-nums text-slate-800">{open.length}</b>, {total(open)}</span>
+          <span>Due <b className="tabular-nums text-slate-800">{due.length}</b>, {total(due)}</span>
+          <span className={bounced.length ? "text-rose-700" : ""}>Bounced <b className="tabular-nums">{bounced.length}</b>, {total(bounced)}</span>
+        </span>
+      </div>
+      {notice && <p role="status" className="mx-5 mt-2 text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="mx-5 mt-2 text-rose-700">{error}</p>}
 
-      <form onSubmit={add} className="mb-3 flex flex-wrap items-end gap-2 rounded border border-slate-200 bg-slate-50 p-2">
+      <div className="lg-scroll min-h-0 flex-1 overflow-auto px-5 py-3">
+        <table className="rpt w-full whitespace-nowrap text-[12.5px]">
+          <thead><tr>
+            {cells.map((cell) => <th key={cell[0].id} className={th}>
+              {cell.map((c) => <div key={c.id}>{c.kind === "seq" ? c.label : <button type="button" className="font-semibold" onClick={() => clickSort(c.id)}>{c.label}{sort?.id === c.id ? sort.dir === 1 ? " ▲" : " ▼" : ""}</button>}</div>)}
+            </th>)}
+            <th className={th}>Change to</th>
+          </tr></thead>
+          <tbody>
+            {entries.map((e) => {
+              if (e.kind === "row") return rowView(e.row);
+              const sub = e.kind === "subtotal", withTotals = sub || summed || placement === "above";
+              return <tr key={`${e.kind}:${e.key}`} data-tone={sub ? "sub" : `g${Math.min(e.level + 1, 4)}`}>
+                <td colSpan={lead} className={td} style={{ paddingLeft: 10 + e.level * 16 }}>{sub ? "Subtotal · " : ""}{e.label} ({e.rows.length})</td>
+                {cells.slice(lead).map((cell) => <td key={cell[0].id} className={`${td} text-right tabular-nums`}>{withTotals ? totals(e.rows, cell) : null}</td>)}
+                <td className={td} />
+              </tr>;
+            })}
+            {!rows.length && <tr><td colSpan={span} className="py-6 text-center text-slate-500">{data.rows.length ? "Nothing matches. Remove a tag above to see more." : "No cheques yet. Use Add entry."}</td></tr>}
+          </tbody>
+          {rows.length > 0 && moneyColumns.length > 0 && <tfoot><tr>
+            {cells.map((cell, i) => <td key={cell[0].id} className={`sticky bottom-0 ${td} ${cell.some((c) => c.kind === "money") ? "text-right tabular-nums" : ""}`}>{i === 0 ? "Total" : totals(rows, cell)}</td>)}
+            <td className="sticky bottom-0" />
+          </tr></tfoot>}
+        </table>
+      </div>
+
+      {adding && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-3"
+          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); void close(); } }}>
+          <div role="dialog" aria-modal="true" aria-label={editId ? "Edit cheque" : "Add cheque"} className="flex max-h-full w-full max-w-4xl flex-col rounded-lg bg-white shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2.5">
+              <h2 className="text-[15px] font-semibold">{editId ? "Edit" : "Add"} {received ? "received" : "issued"} cheque</h2>
+              <button type="button" aria-label="Close" onClick={() => void close()}><X size={16} /></button>
+            </div>
+            <div className="min-h-0 overflow-auto">
+      <form ref={dialogRef} onSubmit={add} data-purchase-document className="flex flex-wrap items-end gap-3 p-4">
         <div className="grid w-64 gap-1">Party
           <MasterReferencePicker fieldName="partyId" label="Party" scopeKey="cheque-parties" contextKey={String(p.companyId)} placeholder="Choose party…" required
             value={form.partyId} options={options(data.parties)} onChange={pickParty} onCommit={(el, dir) => focusStep(el, dir)}
@@ -213,132 +508,25 @@ export default function ChequeRegisterScreen(p: Props) {
         <label className="grid gap-1">Other details
           <input className={`${input} w-52`} maxLength={200} data-field="remarks" value={form.remarks} onChange={(e) => set("remarks", e.target.value)} />
         </label>
-        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
-        {editId && <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={reset}>Cancel edit</button>}
-      </form>
-      {!received && skipped.length > 0 && <p className="mb-2 text-slate-600">Skipped cheque leaves of this bank: {skipped.join(", ")}</p>}
-
-      {!received && position && after !== undefined && (
-        <p className={`mb-2 ${after < minimum ? "font-semibold text-rose-700" : "text-slate-600"}`}>
-          Ledger balance {rupees(Number(position.balance))}, unposted cheques {rupees(Number(position.pending))}. Free after this cheque: {rupees(after)}
-          {after < minimum && `, below the minimum of ${rupees(minimum)}`}.
-        </p>
-      )}
-      {!received && form.bankLedgerId && !position && minimum > 0 && <p className="mb-2 text-slate-600">Minimum balance not checked: no open fiscal year covers today.</p>}
-      {notice && <p role="status" className="mb-2 text-emerald-800">{notice}</p>}
-      {error && <p role="alert" className="mb-2 text-rose-700">{error}</p>}
-      <p className="mb-2 flex flex-wrap gap-x-6">
-        <span>Open: <b>{open.length}</b>, {total(open)}</span>
-        <span>Due today or earlier: <b>{due.length}</b>, {total(due)}</span>
-        <span className={bounced.length ? "text-rose-700" : ""}>Bounced: <b>{bounced.length}</b>, {total(bounced)}</span>
-      </p>
-      <div className="mb-2 flex flex-wrap items-end gap-2">
-        <select aria-label="Show status" className={input} value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="OPEN">Open</option><option value="FOLLOW">Needs follow-up</option><option value="ALL">All</option>
-          {Object.keys(NEXT_STATUS[p.direction]).map((s) => <option key={s} value={s}>{label(s)}</option>)}
-        </select>
-        <input aria-label="Search" className={input} placeholder="Search party, number or bank" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="ml-auto flex items-end gap-2">
-          <div className="grid w-36 gap-1">Status date
-            <DateInput fieldName="actionDate" value={actionDate} onChange={setActionDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} />
+                <div className="flex w-full flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+                  {!received && skipped.length > 0 && <p className="w-full text-slate-600">Skipped cheque leaves of this bank: {skipped.join(", ")}</p>}
+                  {!received && position && after !== undefined && (
+                    <p className={`w-full ${after < minimum ? "font-semibold text-rose-700" : "text-slate-600"}`}>
+                      Ledger balance {rupees(Number(position.balance))}, unposted cheques {rupees(Number(position.pending))}. Free after this cheque: {rupees(after)}
+                      {after < minimum && `, below the minimum of ${rupees(minimum)}`}.
+                    </p>
+                  )}
+                  {!received && form.bankLedgerId && !position && minimum > 0 && <p className="w-full text-slate-600">Minimum balance not checked: no open fiscal year covers today.</p>}
+                  {formError && <p role="alert" className="w-full text-rose-700">{formError}</p>}
+                  <span className="flex-1" />
+                  <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={() => void close()}>Cancel</button>
+                  <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
+                </div>
+              </form>
+            </div>
           </div>
-          <input aria-label="Status note" list="cheque-notes" className={input} maxLength={200} placeholder="Note or bounce reason" value={note} onChange={(e) => setNote(e.target.value)} />
-          <datalist id="cheque-notes">{data.notes.map((n) => <option key={n} value={n} />)}</datalist>
         </div>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="rpt w-full">
-          <thead><tr className="whitespace-nowrap text-left text-slate-500">
-            {(received
-              ? ["FY", "R.No", "Reference no.", "Cheque issuer name", "I/F", "Bank name", "Cheque no.", "Cheque date", "Party name", "Cheque amount", "Status", "Status date", "Agent", "Other details", ...adHeads, "Due", "Deposit bank", "Voucher"]
-              : ["FY", "Voucher no.", "Reference no.", "Date", "Bank", "Type", "Cheque / ref", "Party name", "Payee name", "I/F", "Amount", "Fee", "Status", "Status date", "Agent", "Other details", ...adHeads, "Due"]
-            ).map((h) => <th key={h} className="px-2">{h}</th>)}
-            <th className="px-2">Change to</th>
-          </tr></thead>
-          <tbody>
-            {rows.map((r) => {
-              const late = isOpen(r) && r.chequeDate <= todayLocal();
-              const chq = <td className={late ? "px-2 font-semibold text-rose-700" : "px-2"}>{date(r.chequeDate)}</td>;
-              const money = <td className="px-2 text-right tabular-nums">{fmtMinor(minor(r.amount))}</td>;
-              const state = <td className="px-2"><button className="underline" onClick={() => void toggleHistory(r.id)} title="Show history">{label(r.status)}</button></td>;
-              const tail = <><td className="px-2">{date(r.statusDate)}</td><td className="px-2">{r.agent}</td><td className="px-2">{r.remarks}</td>
-                {showAd && <><td className="px-2">{r.chequeDate}</td><td className="px-2">{r.statusDate}</td></>}
-                <td className={late ? "px-2 text-rose-700" : "px-2"}>{isOpen(r) ? dueText(r.chequeDate, todayLocal()) : ""}</td></>;
-              return (
-              <Fragment key={r.id}>
-                <tr className="whitespace-nowrap border-t border-slate-200">
-                  <td className="px-2">{fyOf(r.chequeDate)}</td><td className="px-2">{received ? "" : r.voucherNo}</td><td className="px-2">{r.refNo}</td>
-                  {received ? <>
-                    <td className="px-2">{r.issuerName}</td><td className="px-2">{holder[r.issuerType]}</td><td className="px-2">{r.drawerBank}</td>
-                    <td className="px-2">{r.chequeNumber}</td>{chq}<td className="px-2">{r.party}</td>{money}{state}{tail}<td className="px-2">{r.bank}</td><td className="px-2">{r.voucherNo}</td>
-                  </> : <>
-                    {chq}<td className="px-2">{r.bank}</td><td className="px-2">{r.instrument === "IPS" ? "IPS" : "Cheque"}</td><td className="px-2">{r.chequeNumber}</td>
-                    <td className="px-2">{r.party}</td><td className="px-2">{r.issuerName}</td><td className="px-2">{holder[r.issuerType]}</td>{money}
-                    <td className="px-2 text-right tabular-nums">{fmtMinor(minor(r.fee))}</td>{state}{tail}
-                  </>}
-                  <td className="px-2">
-                    <select aria-label={`Change status of cheque ${r.chequeNumber}`} className={input} value="" disabled={busy}
-                      onChange={(e) => mark(r, e.target.value as ChequeStatus)}>
-                      <option value="">Select</option>
-                      {(NEXT_STATUS[p.direction][r.status] ?? []).map((s) => <option key={s} value={s}>{label(s)}</option>)}
-                    </select>
-                    {r.status === "PENDING" && <button className="ml-2 underline" onClick={() => edit(r)}>Edit</button>}
-                    {needsFollowUp(r) && <button className="ml-2 underline" onClick={() => setPanel({ ...blankPanel(r), kind: "follow" })}>Follow up</button>}
-                    <button className="ml-2 underline" onClick={() => setPanel({ ...blankPanel(r), kind: "message", text: data.templates[0] ? message(r, data.templates[0].message) : "" })}>Message</button>
-                  </td>
-                </tr>
-                {panel?.id === r.id && (
-                  <tr><td colSpan={columns} className="bg-amber-50 px-2 py-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {panel.kind === "bank" && <>
-                        <span>Cheque {r.chequeNumber}: {received ? "deposited to" : "paid from"}</span>
-                        <select aria-label="Deposit bank" autoFocus className={input} value={panel.bank} disabled={!received} onChange={(e) => setPanel({ ...panel, bank: e.target.value, sub: "" })}>
-                          <option value="">Choose bank…</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                        </select>
-                        {panel.status === "CLEARED" && accountsOf(panel.bank).length > 1 && (
-                          <select aria-label="Bank account" className={input} value={panel.sub} onChange={(e) => setPanel({ ...panel, sub: e.target.value })}>
-                            <option value="">Choose account…</option>{accountsOf(panel.bank).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                          </select>
-                        )}
-                        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy || !panel.bank} onClick={() => send(r, panel.status!, panel.bank, panel.sub)}>Mark {label(panel.status!).toLowerCase()}</button>
-                      </>}
-                      {panel.kind === "follow" && <>
-                        <input aria-label="What the party said" autoFocus list="cheque-responses" className={`${input} w-72`} maxLength={100} placeholder="What the party said" value={panel.response} onChange={(e) => setPanel({ ...panel, response: e.target.value })} />
-                        <datalist id="cheque-responses">{data.responses.map((n) => <option key={n} value={n} />)}</datalist>
-                        <span>Next call</span>
-                        <div className="w-36"><DateInput fieldName="nextDate" value={panel.next} onChange={(v) => setPanel({ ...panel, next: v })} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
-                        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy} onClick={() => saveFollowUp(r)}>Save follow-up</button>
-                      </>}
-                      {panel.kind === "message" && <>
-                        {data.templates.length ? (
-                          <select aria-label="Message template" className={input} onChange={(e) => setPanel({ ...panel, text: message(r, data.templates[Number(e.target.value)].message) })}>
-                            {data.templates.map((t, i) => <option key={t.name} value={i}>{t.name}</option>)}
-                          </select>
-                        ) : <span>No templates yet. Add one in Message Template Master, or type here.</span>}
-                        <textarea aria-label="Message text" className="w-full rounded border border-slate-300 p-2" rows={3} value={panel.text} onChange={(e) => setPanel({ ...panel, text: e.target.value })} />
-                        <span>To: {r.phone || "no phone number on this party"}</span>
-                        {waNumber(r.phone) && <a className="underline" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(r.phone)}?text=${encodeURIComponent(panel.text)}`}>WhatsApp</a>}
-                        <a className="underline" href={`viber://forward?text=${encodeURIComponent(panel.text)}`}>Viber</a>
-                        {r.phone && <a className="underline" href={`sms:${r.phone.replace(/[^\d+]/g, "")}?body=${encodeURIComponent(panel.text)}`}>SMS</a>}
-                        <button className="underline" onClick={() => void navigator.clipboard.writeText(panel.text)}>Copy</button>
-                      </>}
-                      <button className="underline" onClick={() => setPanel(null)}>Close</button>
-                    </div>
-                  </td></tr>
-                )}
-                {history?.id === r.id && (
-                  <tr><td colSpan={columns} className="bg-slate-50 text-slate-600">
-                    {history.rows.map((h, i) => <div key={i}>{date(h.eventDate)}: {label(h.status)}{h.note && `, ${h.note}`}</div>)}
-                  </td></tr>
-                )}
-              </Fragment>
-              );
-            })}
-            {!rows.length && <tr><td colSpan={columns} className="py-4 text-slate-500">No cheques match. Add one above or change the filter.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

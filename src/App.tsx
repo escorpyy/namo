@@ -364,6 +364,7 @@ export default function App() {
           <ChequeRegisterScreen
             key={`${screen}:${companyId}:${branchId}`} direction={screen === "cheque-received" ? "RECEIVED" : "ISSUED"}
             companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
           />
         ) : screen === "rpt-bank" ? (
           <BankReconciliationScreen
