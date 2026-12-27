@@ -30,10 +30,10 @@ export async function listCheques(companyId: number, branchId: number, direction
       .leftJoin(S.generalLedger, eq(S.generalLedger.id, S.cheque.bankLedgerId))
       .where(and(eq(S.cheque.companyId, companyId), eq(S.cheque.branchId, branchId), eq(S.cheque.direction, direction)))
       .orderBy(asc(S.cheque.chequeDate), asc(S.cheque.id)),
-    db.select({ id: S.party.id, name: S.generalLedger.name }).from(S.party)
+    db.select({ id: S.party.id, code: S.generalLedger.code, name: S.generalLedger.name }).from(S.party)
       .innerJoin(S.generalLedger, eq(S.generalLedger.id, S.party.generalLedgerId))
       .where(and(eq(S.party.companyId, companyId), eq(S.generalLedger.isActive, true))).orderBy(asc(S.generalLedger.name)),
-    db.select({ id: S.generalLedger.id, name: S.generalLedger.name }).from(S.generalLedger).where(banksOf(companyId)).orderBy(asc(S.generalLedger.name)),
+    db.select({ id: S.generalLedger.id, code: S.generalLedger.code, name: S.generalLedger.name }).from(S.generalLedger).where(banksOf(companyId)).orderBy(asc(S.generalLedger.name)),
   ]);
   return { rows, parties, banks };
 }

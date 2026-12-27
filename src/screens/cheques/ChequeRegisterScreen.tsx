@@ -1,6 +1,9 @@
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
 import { chequeApi, type ChequeEventRow, type ChequeList, type ChequeRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
+import { MasterReferencePicker } from "../../components/MasterReferencePicker";
+import { focusStep } from "../../components/purchase/Bits";
+import { useOnMasterChanged } from "../../lib/masterEvents";
 import { adToBs, isValidAd } from "../../lib/nepaliDate";
 import { fmtMinor, minor, todayLocal } from "../../lib/ledgerReportLayout";
 import { NEXT_STATUS, type ChequeDirection, type ChequeStatus } from "../../../shared/cheque";
@@ -36,6 +39,8 @@ export default function ChequeRegisterScreen(p: Props) {
   }, [p.companyId, p.branchId, p.direction]);
   useEffect(() => { p.dirtyRef.current = false; void load(); }, [load, p.dirtyRef]);
   useScreenRefresh(load);
+  useOnMasterChanged(load); // a party created with Ctrl+M, or changed in another tab, shows up here
+  const options = (list: ChequeList["banks"]) => list.map((x) => ({ value: String(x.id), label: `${x.code} ${x.name}`, code: x.code, name: x.name }));
 
   const rows = data.rows.filter((r) =>
     (filter === "ALL" || (filter === "OPEN" ? isOpen(r) : r.status === filter)) &&
@@ -57,6 +62,7 @@ export default function ChequeRegisterScreen(p: Props) {
   function add(e: React.FormEvent) {
     e.preventDefault();
     if (!form.partyId) return setError("Select a party.");
+    if (!received && !form.bankLedgerId) return setError("Select the bank the cheque is drawn on.");
     if (!isValidAd(form.chequeDate)) return setError("Enter a valid cheque date.");
     void run(() => chequeApi.create({
       ...form, partyId: Number(form.partyId), bankLedgerId: form.bankLedgerId ? Number(form.bankLedgerId) : null,
@@ -80,30 +86,30 @@ export default function ChequeRegisterScreen(p: Props) {
       </p>
 
       <form onSubmit={add} className="mb-3 flex flex-wrap items-end gap-2 rounded border border-slate-200 bg-slate-50 p-2">
-        <label className="grid gap-1">Party
-          <select className={`${input} w-56`} value={form.partyId} onChange={(e) => set("partyId", e.target.value)} required>
-            <option value="">Select</option>{data.parties.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-        </label>
+        <div className="grid w-64 gap-1">Party
+          <MasterReferencePicker fieldName="partyId" label="Party" scopeKey="cheque-parties" contextKey={String(p.companyId)} placeholder="Choose party…" required
+            value={form.partyId} options={options(data.parties)} onChange={(v) => set("partyId", v)} onCommit={(el, dir) => focusStep(el, dir)}
+            createMaster={{ key: "party", defaults: { glType: received ? "CUSTOMER" : "VENDOR" } }} />
+        </div>
         {received && <label className="grid gap-1">Cheque’s bank
-          <input className={`${input} w-40`} maxLength={50} value={form.drawerBank} onChange={(e) => set("drawerBank", e.target.value)} />
+          <input className={`${input} w-40`} maxLength={50} data-field="drawerBank" value={form.drawerBank} onChange={(e) => set("drawerBank", e.target.value)} />
         </label>}
-        <label className="grid gap-1">{received ? "Deposit to" : "Our bank"}
-          <select className={`${input} w-48`} value={form.bankLedgerId} onChange={(e) => set("bankLedgerId", e.target.value)} required={!received}>
-            <option value="">{received ? "Not set" : "Select"}</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-        </label>
+        <div className="grid w-56 gap-1">{received ? "Deposit to" : "Our bank"}
+          <MasterReferencePicker fieldName="bankLedgerId" label="Bank ledger" scopeKey="cheque-banks" contextKey={String(p.companyId)} required={!received}
+            placeholder={received ? "Not set" : "Choose bank…"} value={form.bankLedgerId} options={options(data.banks)}
+            onChange={(v) => set("bankLedgerId", v)} onCommit={(el, dir) => focusStep(el, dir)} />
+        </div>
         <label className="grid gap-1">Cheque no.
-          <input className={`${input} w-32`} maxLength={30} value={form.chequeNumber} onChange={(e) => set("chequeNumber", e.target.value)} required />
+          <input className={`${input} w-32`} maxLength={30} data-field="chequeNumber" value={form.chequeNumber} onChange={(e) => set("chequeNumber", e.target.value)} required />
         </label>
         <div className="grid w-36 gap-1">Cheque date
           <DateInput fieldName="chequeDate" value={form.chequeDate} onChange={(v) => set("chequeDate", v)} calendar={p.calendar} hasError={false} onBlurField={() => {}} />
         </div>
         <label className="grid gap-1">Amount
-          <input className={`${input} w-32 text-right`} inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
+          <input className={`${input} w-32 text-right`} inputMode="decimal" data-field="amount" value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
         </label>
         <label className="grid gap-1">Remarks
-          <input className={`${input} w-52`} maxLength={200} value={form.remarks} onChange={(e) => set("remarks", e.target.value)} />
+          <input className={`${input} w-52`} maxLength={200} data-field="remarks" value={form.remarks} onChange={(e) => set("remarks", e.target.value)} />
         </label>
         <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>Add cheque</button>
       </form>
