@@ -575,6 +575,13 @@
       "when": 1798081723051,
       "tag": "0081_product_gl_autofill",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798348381079,
+      "tag": "0082_perpetual_marauders",
+      "breakpoints": true
     }
   ]
 }

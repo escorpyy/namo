@@ -28,3 +28,4 @@ export * from "./statementTemplates";
 export * from "./returnNote";
 export * from "./financialNote";
 export * from "./bankReconciliation";
+export * from "./cheque";

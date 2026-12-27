@@ -27,6 +27,7 @@ import FinancialStatementScreen from "./screens/reports/FinancialStatementScreen
 import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
 import CashFlowScreen from "./screens/reports/CashFlowScreen";
 import CashReportsScreen from "./screens/reports/CashReportsScreen";
+import ChequeRegisterScreen from "./screens/cheques/ChequeRegisterScreen";
 import BankReconciliationScreen from "./screens/reports/BankReconciliationScreen";
 import PurchaseRegisterScreen from "./screens/reports/PurchaseRegisterScreen";
 import SalesRegisterScreen from "./screens/reports/SalesRegisterScreen";
@@ -358,6 +359,11 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
+          />
+        ) : screen === "cheque-received" || screen === "cheque-issued" ? (
+          <ChequeRegisterScreen
+            key={`${screen}:${companyId}:${branchId}`} direction={screen === "cheque-received" ? "RECEIVED" : "ISSUED"}
+            companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-bank" ? (
           <BankReconciliationScreen

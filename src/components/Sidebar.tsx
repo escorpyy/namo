@@ -125,6 +125,13 @@ const sections: Section[] = [
     ],
   },
   {
+    id: "cheques", label: "Cheque Management", icon: Receipt,
+    items: [
+      { id: "cheque-received", label: "Received Cheques" },
+      { id: "cheque-issued", label: "Issued Cheques" },
+    ],
+  },
+  {
     id: "inventory", label: "Inventory", icon: Package,
     items: [
       { id: "stock-receipt", label: "Stock Receipt" },

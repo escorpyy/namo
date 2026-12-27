@@ -1,3 +1,4 @@
+import type { ChequeDirection, ChequeStatus } from "../shared/cheque";
 import type { CashFlowClass } from "../shared/cash-flow-class";
 import type { VatRegisterReport } from "../shared/vatRegister";
 import type { DayBookResult } from "../shared/dayBook";
@@ -797,4 +798,18 @@ export const yearEndCloseApi = {
   close: (companyId: number, fiscalYear: string, userId: number) => req<YearEndClosePreview & { closeId: number; closed: true }>("/api/year-end-close/close", { method: "POST", body: JSON.stringify({ companyId, fiscalYear, userId }) }),
   reopen: (companyId: number, fiscalYear: string, userId: number, reason: string) => req<{ fiscalYear: string; reopened: true; reversedVouchers: number }>(`/api/year-end-close/reopen/${encodeURIComponent(fiscalYear)}`, { method: "POST", body: JSON.stringify({ companyId, userId, reason }) }),
   status: (companyId: number, fiscalYear: string) => req<{ fiscalYear: string; isClosed: boolean; close: { id: number; status: string; netResult: string } | null; vouchers: { branchId: number; journalVoucherId: number; netResult: string }[] }>(`/api/year-end-close/status/${encodeURIComponent(fiscalYear)}?${qstr({ companyId })}`),
+};
+
+// ---- Cheque Management (register only; does not post to the ledger) ----
+export interface ChequeRow {
+  id: number; partyId: number; party: string; bankLedgerId: number | null; bank: string | null; drawerBank: string;
+  chequeNumber: string; chequeDate: string; amount: string; status: ChequeStatus; statusDate: string; remarks: string;
+}
+export interface ChequeList { rows: ChequeRow[]; parties: { id: number; name: string }[]; banks: { id: number; name: string }[] }
+export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
+export const chequeApi = {
+  list: (p: { companyId: number; branchId: number; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
+  history: (id: number, companyId: number) => req<ChequeEventRow[]>(`/api/cheques/${id}/history?companyId=${companyId}`),
+  create: (body: Record<string, unknown>) => req<{ id: number }>("/api/cheques", { method: "POST", body: JSON.stringify(body) }),
+  setStatus: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/status`, { method: "POST", body: JSON.stringify(body) }),
 };

@@ -3,6 +3,7 @@
 const COLORS: Record<string, [string, string]> = {
   "Master": ["bg-green-100 border-green-200", "bg-green-200 border-green-600"],
   "Transactions": ["bg-violet-100 border-violet-200", "bg-violet-200 border-violet-600"],
+  "Cheque Management": ["bg-rose-100 border-rose-200", "bg-rose-200 border-rose-600"],
   "Inventory": ["bg-teal-100 border-teal-200", "bg-teal-200 border-teal-600"],
   "Reports": ["bg-pink-100 border-pink-200", "bg-pink-200 border-pink-600"],
   "Inventory Reports": ["bg-orange-100 border-orange-200", "bg-orange-200 border-orange-600"],

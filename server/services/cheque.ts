@@ -1,0 +1,89 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { db } from "../db";
+import { setAuditContext } from "../db/audit";
+import * as S from "../db/schema";
+import { HttpError } from "../routes/_util";
+import { NEXT_STATUS, type ChequeDirection, type ChequeStatus } from "../../shared/cheque";
+import { assertBranch, parseDate } from "./purchase/common";
+
+export type ChequeInput = {
+  companyId: number; branchId: number; direction: ChequeDirection; partyId: number; bankLedgerId: number | null;
+  drawerBank: string; chequeNumber: string; chequeDate: string; amount: string; entryDate: string; remarks: string; userId: number | null;
+};
+
+const day = (v: string, field: string) => parseDate(v, field).toISOString().slice(0, 10);
+const banksOf = (companyId: number) => and(eq(S.generalLedger.companyId, companyId), eq(S.generalLedger.isCashOrBank, true),
+  eq(S.generalLedger.postsToCashBook, false), eq(S.generalLedger.isActive, true));
+
+export async function listCheques(companyId: number, branchId: number, direction: ChequeDirection) {
+  await assertBranch(db as any, companyId, branchId);
+  const partyLedger = alias(S.generalLedger, "partyLedger"); // a party's name is its ledger's name
+  const [rows, parties, banks] = await Promise.all([
+    db.select({
+      id: S.cheque.id, partyId: S.cheque.partyId, party: partyLedger.name, bankLedgerId: S.cheque.bankLedgerId, bank: S.generalLedger.name,
+      drawerBank: S.cheque.drawerBank, chequeNumber: S.cheque.chequeNumber, chequeDate: S.cheque.chequeDate,
+      amount: S.cheque.amount, status: S.cheque.status, statusDate: S.cheque.statusDate, remarks: S.cheque.remarks,
+    }).from(S.cheque)
+      .innerJoin(S.party, eq(S.party.id, S.cheque.partyId))
+      .innerJoin(partyLedger, eq(partyLedger.id, S.party.generalLedgerId))
+      .leftJoin(S.generalLedger, eq(S.generalLedger.id, S.cheque.bankLedgerId))
+      .where(and(eq(S.cheque.companyId, companyId), eq(S.cheque.branchId, branchId), eq(S.cheque.direction, direction)))
+      .orderBy(asc(S.cheque.chequeDate), asc(S.cheque.id)),
+    db.select({ id: S.party.id, name: S.generalLedger.name }).from(S.party)
+      .innerJoin(S.generalLedger, eq(S.generalLedger.id, S.party.generalLedgerId))
+      .where(and(eq(S.party.companyId, companyId), eq(S.generalLedger.isActive, true))).orderBy(asc(S.generalLedger.name)),
+    db.select({ id: S.generalLedger.id, name: S.generalLedger.name }).from(S.generalLedger).where(banksOf(companyId)).orderBy(asc(S.generalLedger.name)),
+  ]);
+  return { rows, parties, banks };
+}
+
+export async function createCheque(i: ChequeInput) {
+  await assertBranch(db as any, i.companyId, i.branchId);
+  const chequeDate = day(i.chequeDate, "chequeDate"), entryDate = day(i.entryDate, "entryDate");
+  return db.transaction(async (tx) => {
+    await setAuditContext(tx, { userId: i.userId });
+    const [p] = await tx.select({ id: S.party.id }).from(S.party).where(and(eq(S.party.id, i.partyId), eq(S.party.companyId, i.companyId)));
+    if (!p) throw new HttpError(404, "Party not found in this company.", "partyId");
+    if (i.direction === "ISSUED" && !i.bankLedgerId) throw new HttpError(400, "Select the bank the cheque is drawn on.", "bankLedgerId");
+    if (i.bankLedgerId) {
+      const [b] = await tx.select({ id: S.generalLedger.id }).from(S.generalLedger).where(and(banksOf(i.companyId), eq(S.generalLedger.id, i.bankLedgerId)));
+      if (!b) throw new HttpError(404, "Active bank ledger not found in this company.", "bankLedgerId");
+    }
+    const number = i.chequeNumber.trim(), drawerBank = i.direction === "RECEIVED" ? i.drawerBank.trim().toUpperCase() : "";
+    const [dup] = await tx.select({ id: S.cheque.id }).from(S.cheque).where(and(
+      eq(S.cheque.companyId, i.companyId), eq(S.cheque.direction, i.direction), eq(S.cheque.chequeNumber, number),
+      i.direction === "ISSUED" ? eq(S.cheque.bankLedgerId, i.bankLedgerId!)
+        : and(eq(S.cheque.partyId, i.partyId), eq(S.cheque.drawerBank, drawerBank), sql`${S.cheque.status} <> 'CANCELLED'`),
+    ));
+    if (dup) throw new HttpError(409, `Cheque ${number} is already in the register.`, "chequeNumber");
+    const [row] = await tx.insert(S.cheque).values({
+      companyId: i.companyId, branchId: i.branchId, direction: i.direction, partyId: i.partyId, bankLedgerId: i.bankLedgerId,
+      drawerBank, chequeNumber: number, chequeDate, amount: i.amount, statusDate: entryDate, remarks: i.remarks.trim(), createdBy: i.userId,
+    }).returning({ id: S.cheque.id });
+    await tx.insert(S.chequeEvent).values({ chequeId: row.id, status: "PENDING", eventDate: entryDate, createdBy: i.userId });
+    return row;
+  });
+}
+
+export async function setChequeStatus(i: { companyId: number; id: number; status: ChequeStatus; date: string; note: string; userId: number | null }) {
+  const date = day(i.date, "date");
+  return db.transaction(async (tx) => {
+    await setAuditContext(tx, { userId: i.userId });
+    const [c] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, i.id), eq(S.cheque.companyId, i.companyId))).for("update");
+    if (!c) throw new HttpError(404, "Cheque not found.");
+    if (!NEXT_STATUS[c.direction as ChequeDirection][c.status as ChequeStatus]?.includes(i.status))
+      throw new HttpError(409, `A ${c.status.toLowerCase()} cheque cannot be marked ${i.status.toLowerCase()}.`, "status");
+    if (date < c.statusDate) throw new HttpError(400, `The date cannot be before the last status date (${c.statusDate}).`, "date");
+    if (i.status === "CLEARED" && date < c.chequeDate) throw new HttpError(400, "A cheque cannot clear before its cheque date.", "date");
+    await tx.update(S.cheque).set({ status: i.status, statusDate: date }).where(eq(S.cheque.id, c.id));
+    await tx.insert(S.chequeEvent).values({ chequeId: c.id, status: i.status, eventDate: date, note: i.note.trim(), createdBy: i.userId });
+    return { id: c.id };
+  });
+}
+
+export async function chequeHistory(companyId: number, id: number) {
+  return db.select({ status: S.chequeEvent.status, eventDate: S.chequeEvent.eventDate, note: S.chequeEvent.note })
+    .from(S.chequeEvent).innerJoin(S.cheque, eq(S.cheque.id, S.chequeEvent.chequeId))
+    .where(and(eq(S.cheque.id, id), eq(S.cheque.companyId, companyId))).orderBy(asc(S.chequeEvent.id));
+}
