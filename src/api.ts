@@ -667,7 +667,7 @@ export interface StockEntryRow {
   lineCount: number; totalQty: string; status: "DRAFT" | "CONFIRMED" | "REVERSED";
 }
 export interface CostBill { id: number; invoiceNumber: string; vendorInvoiceNo: string | null; invoiceDate: string | null; amount: string; vendor: string; ledgerId: number | null }
-export interface ReceiptIssue { id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; materials: string; unknownCost: boolean; lines: { productId: number; batchNo: string | null; qty: string; rate: string | null }[] }
+export interface ReceiptIssue { madeProductId: number | null; madeQty: string | null; id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; materials: string; unknownCost: boolean; lines: { productId: number; batchNo: string | null; qty: string; rate: string | null }[] }
 export interface OpenIssue { id: number; entryNumber: string; entryDate: string | null; locationId: number | null; issuedTo: string | null; lines: { productId: number; batchNo: string | null; expiryDate: string | null; unitId: number | null; issued: string; returned: string; remaining: string }[] }
 export interface CountSheetRow { productId: number; batchNo: string | null; expiryDate: string | null; qty: string }
 export const stockEntryApi = {
@@ -823,4 +823,19 @@ export const chequeApi = {
   update: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   setStatus: (id: number, body: Record<string, unknown>) => req<{ id: number; notice: string }>(`/api/cheques/${id}/status`, { method: "POST", body: JSON.stringify(body) }),
   followUp: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/follow-up`, { method: "POST", body: JSON.stringify(body) }),
+};
+
+// Bill of materials master
+export type BomVarianceRow = { issueId: number; issueNumber: string; date: string; bomName: string; productCode: string; productName: string; toMake: number; made: number | null; materialId: number; materialCode: string; materialName: string; unit: string; planned: number; actual: number; difference: number; value: number | null };
+export type BomProduct = { id: number; code: string; name: string; isActive: boolean; unitId: number; unitCode: string; decimals: number };
+export type BomRow = { id: number; name: string; productId: number; productCode: string; productName: string; outputQty: string; unitCode: string; isDefault: boolean; isActive: boolean; lineCount: number };
+export type BomDoc = { id: number; productId: number; name: string; outputQty: string; isDefault: boolean; isActive: boolean; remarks: string | null; lines: { productId: number; qty: string }[] };
+export const bomApi = {
+  variance: (companyId: number, branchId: number, from: string, to: string) => req<BomVarianceRow[]>(`/api/boms/variance?companyId=${companyId}&branchId=${branchId}&from=${from}&to=${to}`),
+  products: (companyId: number) => req<BomProduct[]>(`/api/boms/products?companyId=${companyId}`),
+  list: (companyId: number) => req<BomRow[]>(`/api/boms?companyId=${companyId}`),
+  get: (id: number, companyId: number) => req<BomDoc>(`/api/boms/${id}?companyId=${companyId}`),
+  save: (id: number | null, companyId: number, body: Record<string, unknown>) =>
+    req<BomDoc>(id === null ? "/api/boms" : `/api/boms/${id}?companyId=${companyId}`, { method: id === null ? "POST" : "PUT", body: JSON.stringify({ ...body, companyId }) }),
+  remove: (id: number, companyId: number, userId: number) => req<{ ok: true }>(`/api/boms/${id}?companyId=${companyId}&userId=${userId}`, { method: "DELETE" }),
 };

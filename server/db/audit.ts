@@ -15,7 +15,7 @@ export const AUDITED_TABLES = [
   "BillSettlement", "AdvanceApplication", "FiscalYearClose", "FiscalYearCloseVoucher", "SalesDocumentTerm", "SalesInvoice", "SalesInvoiceLine",
   "ReturnNote", "ReturnNoteLine", "ReturnNoteTerm", "FinancialNote", "BankReconciliation", "BankReconciliationMatch", "OpeningBill", "Cheque", "ChequeEvent", "ChequePayment",
   // masters that decide where an amount posts (migration 0033)
-  "PurchaseTerm", "SalesTerm", "GeneralLedger", "AccountSubGroup", "GeneralLedgerSetup", "Product", "StockDetail", "NonStockDetail", "ServiceDetail", "FixedAssetDetail", "BundleDetail",
+  "PurchaseTerm", "SalesTerm", "GeneralLedger", "AccountSubGroup", "GeneralLedgerSetup", "Product", "StockDetail", "NonStockDetail", "ServiceDetail", "FixedAssetDetail", "BundleDetail", "Bom", "BomLine",
 ] as const;
 
 export type AuditContext = { userId?: number | null; reason?: string | null };

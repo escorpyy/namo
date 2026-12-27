@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, ClipboardList, RotateCcw } from "lucide-react";
 import { FooterIconButton } from "../../components/FooterIconButton";
-import { stockEntryApi, type OpenIssue, type ReceiptIssue, type CostBill, type CountSheetRow, type PDoc, type PLookups, type StockEntryType } from "../../api";
+import { bomApi, stockEntryApi, type BomRow, type OpenIssue, type ReceiptIssue, type CostBill, type CountSheetRow, type PDoc, type PLookups, type StockEntryType } from "../../api";
 import type { EntryTabProps } from "../../components/purchase/DocWorkspace";
 import { COMMON_HELP, HINTS } from "../../components/purchase/Bits";
 import { DateCell, RemarksTable, SelectInput, TextInput } from "../../components/purchase/BillTables";
@@ -22,7 +22,7 @@ import { toPLookups, type SalesScreenProps } from "../sales/SalesInvoiceScreen";
 // Stock Transfer, Stock Adjustment, Physical Stock and the rest: one screen on the shared entry layout, switched by `type`. Nothing is posted to the ledger;
 // confirming moves the stock, reversing writes the opposite movements.
 export interface StockForm {
-  numberSeriesId: string; docNumber: string; entryDate: string; locationId: string; toLocationId: string; direction: string; reason: string; issuedTo: string; issueEntryId: string; remarks: string; lines: LineRow[]; costs: CostRow[];
+  numberSeriesId: string; docNumber: string; entryDate: string; locationId: string; toLocationId: string; direction: string; reason: string; issuedTo: string; issueEntryId: string; remarks: string; bomId: string; bomQty: string; lines: LineRow[]; costs: CostRow[];
 }
 export const STOCK_ENTRY_OPTIONS = [{ value: "DRAFT", label: "Draft" }, { value: "CONFIRMED", label: "Confirmed" }, { value: "REVERSED", label: "Reversed" }];
 export const REASONS: [string, string][] = [
@@ -62,13 +62,14 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
     kind: "stock-entry", api, title: T.title, singular: T.singular, statusOptions: STOCK_ENTRY_OPTIONS,
     emptyForm: (lk) => ({
       numberSeriesId: "", docNumber: "", entryDate: defaultDate(lk.fiscalYears.find((y) => y.code === fyCode)), locationId: "", toLocationId: "",
-      direction: isAdjust ? "DECREASE" : "", reason: isAdjust ? "PHYSICAL_COUNT" : "", issuedTo: "", issueEntryId: "", remarks: "", lines: [blankLine()], costs: [],
+      direction: isAdjust ? "DECREASE" : "", reason: isAdjust ? "PHYSICAL_COUNT" : "", issuedTo: "", issueEntryId: "", remarks: "", bomId: "", bomQty: "", lines: [blankLine()], costs: [],
     }),
     toForm: (d: PDoc, lk) => {
       const prods = new Map(lk.products.map((x) => [String(x.id), x]));
       return {
         numberSeriesId: str(d.numberSeriesId), docNumber: str(d.entryNumber), entryDate: str(d.entryDate), locationId: str(d.locationId), toLocationId: str(d.toLocationId),
         direction: str(d.direction), reason: str(d.reason), issuedTo: str(d.issuedTo), issueEntryId: str(d.issueEntryId), remarks: str(d.remarks),
+        bomId: str((d as any).bomId), bomQty: (d as any).bomQty ? String(Number((d as any).bomQty)) : "",
         lines: d.lines.length ? d.lines.map((l) => lineFromDoc(l, prods.get(str(l.productId)))) : [blankLine()],
         costs: ((d as any).costs ?? []).map((c: any) => ({ generalLedgerId: str(c.generalLedgerId), amount: str(Number(c.amount)), remarks: str(c.remarks), purchaseBillId: c.purchaseBillId ? str(c.purchaseBillId) : "", billLabel: c.billNo ? `Bill ${c.billNo}` : "" })),
       };
@@ -79,6 +80,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
         entryDate: f.entryDate, fiscalYear: fyCode, remarks: f.remarks.trim() || null,
         locationId: f.locationId ? Number(f.locationId) : null,
         ...(isTransfer ? { toLocationId: Number(f.toLocationId) } : isAdjust ? { direction: f.direction, reason: f.reason } : isReturn ? { issuedTo: f.issuedTo.trim() || null, issueEntryId: Number(f.issueEntryId) } : isMade ? { issueEntryId: Number(f.issueEntryId), costs: f.costs.filter((c) => !isBlankCost(c)).map((c) => ({ generalLedgerId: Number(c.generalLedgerId), purchaseBillId: c.purchaseBillId ? Number(c.purchaseBillId) : null, amount: Number(c.amount), remarks: c.remarks.trim() || null })) } : isCount ? {} : { issuedTo: f.issuedTo.trim() || null }),
+        ...(type === "ISSUE" ? { bomId: f.bomId ? Number(f.bomId) : null, bomQty: f.bomId ? f.bomQty : null } : {}),
         ...(doc ? { entryNumber: doc.entryNumber, numberSeriesId: doc.numberSeriesId ?? null } : { entryNumber: f.docNumber.trim() || null, numberSeriesId: f.numberSeriesId ? Number(f.numberSeriesId) : null }),
         // quantity, unit and tracking only: a finished goods receipt is costed on the server from its issue and its factory costs
         lines: f.lines.filter((l) => !isBlankLine(l)).map((l) => {
@@ -104,6 +106,7 @@ export function stockEntryConfig(type: StockEntryType, fyCode: string, api: DocA
         if (!f.direction) e.direction = "Choose increase or decrease.";
         if (!f.reason) e.reason = "Choose the reason.";
       }
+      if (f.bomId && !(Number(f.bomQty) > 0)) e.bomQty = "Enter the quantity to make.";
       const prods = new Map(lk.products.map((x) => [String(x.id), x]));
       Object.assign(e, validateLines(f.lines, prods, { rate: "optional", tracking: true, counted: isCount, units: new Map(lk.units.map((unit) => [unit.id, unit])) }));
       if (!e.lines && f.lines.some((l) => l.productId && prods.get(l.productId)?.type !== "STOCK")) e.lines = "Only stock items can be moved, adjusted, issued, returned or received.";
@@ -155,8 +158,18 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
   }, [isMade, p.companyId, p.branchId, doc?.id, doc?.state]);
   const pickReceiptIssue = (id: string) => {
     const iss = receiptIssues.find((o) => String(o.id) === id);
-    s.patch(iss?.locationId && !f?.locationId ? { issueEntryId: id, locationId: String(iss.locationId) } : { issueEntryId: id });
-    s.clearError("issueEntryId");
+    const patch: Partial<StockForm> = { issueEntryId: id };
+    if (iss?.locationId && !f?.locationId) patch.locationId = String(iss.locationId);
+    // an issue loaded from a BOM says what is being made: fill that line, but never over something typed by hand
+    const prev = receiptIssues.find((o) => String(o.id) === f?.issueEntryId);
+    const filled = (f?.lines ?? []).filter((l) => !isBlankLine(l));
+    const untouched = !filled.length || (filled.length === 1 && filled[0].productId === String(prev?.madeProductId) && Number(filled[0].qty) === Number(prev?.madeQty));
+    if (untouched) {
+      const prod = lk?.products.find((x) => x.id === iss?.madeProductId);
+      patch.lines = [prod ? { ...blankLine(), productId: String(prod.id), qty: String(Number(iss!.madeQty)), unitId: String(prod.baseUnitId ?? "") } : blankLine()];
+    }
+    s.patch(patch);
+    s.clearError("issueEntryId", "lines");
   };
   const pickIssue = (id: string) => {
     const iss = openIssues.find((o) => String(o.id) === id);
@@ -170,6 +183,34 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
   };
 
   const state: string = doc?.state ?? "DRAFT";
+
+  // a stock issue can take its material lines from a BOM: quantity per BOM x (to make / BOM output)
+  const isIssue = p.type === "ISSUE";
+  const [boms, setBoms] = useState<BomRow[]>([]);
+  useEffect(() => {
+    if (!isIssue) return;
+    let live = true;
+    bomApi.list(p.companyId).then((r) => { if (live) setBoms(r); }, () => {});
+    return () => { live = false; };
+  }, [isIssue, p.companyId]);
+  const loadBom = async () => {
+    if (!f || !lk || !f.bomId) return;
+    const bom = boms.find((b) => String(b.id) === f.bomId), make = Number(f.bomQty);
+    if (!bom || !(make > 0)) { void dlg.warning("Enter the quantity to make, then load.", { title: "Load from BOM" }); return; }
+    if (f.lines.some((l) => !isBlankLine(l)) && !(await dlg.confirm("Replace the lines on this issue with the BOM's materials?", { confirmLabel: "Replace" }))) return;
+    try {
+      const d = await bomApi.get(bom.id, p.companyId);
+      const lines = d.lines.map((l) => {
+        const prod = lk.products.find((x) => String(x.id) === String(l.productId));
+        const scale = 10 ** (lk.units.find((u) => u.id === prod?.baseUnitId)?.decimalPlaces ?? 3);
+        // rounded up to the unit's decimals, so the issue is never short of the recipe
+        const qty = Math.ceil((Number(l.qty) * make / Number(d.outputQty)) * scale - 1e-6) / scale;
+        return { ...blankLine(), productId: String(l.productId), qty: String(qty), unitId: String(prod?.baseUnitId ?? "") };
+      });
+      s.patch({ lines });
+      s.clearError("lines", "bomQty");
+    } catch (e) { void dlg.error((e as Error).message, { title: "Load from BOM" }); }
+  };
 
   // physical count: what the books hold in the chosen location on the count date
   const [sheet, setSheet] = useState<{ key: string; rows: CountSheetRow[] } | null>(null);
@@ -280,6 +321,16 @@ export default function StockEntryEntry(p: SalesScreenProps & EntryTabProps<Stoc
           </> : !isAdjust ? <>
             <HField label="From location" span={3}>{locSelect("locationId", "From location", f.locationId, "locationId", "No location (stock without one)")}</HField>
             <HField label={T.takenBy} span={3} required={p.type === "ISSUE"} error={s.err("issuedTo")}><TextInput name="issuedTo" label={T.takenBy} value={f.issuedTo} onChange={(v) => { s.patch({ issuedTo: v }); s.clearError("issuedTo"); }} readOnly={ro} error={s.err("issuedTo")} max={100} /></HField>
+            {isIssue && <>
+              <HField label="BOM" span={4}>
+                <SelectInput name="bomId" label="BOM" value={f.bomId} disabled={ro} onChange={(v) => { s.patch({ bomId: v, bomQty: v ? f.bomQty : "" }); s.clearError("bomQty"); }}>
+                  <option value="">No BOM</option>
+                  {boms.filter((b) => b.isActive || String(b.id) === f.bomId).map((b) => <option key={b.id} value={String(b.id)}>{b.productCode} · {b.productName} · {b.name}</option>)}
+                </SelectInput>
+              </HField>
+              {f.bomId && <HField label={`Quantity to make ${boms.find((b) => String(b.id) === f.bomId)?.unitCode ?? ""}`} span={2} required error={s.err("bomQty")}><TextInput name="bomQty" label="Quantity to make" value={f.bomQty} onChange={(v) => { s.patch({ bomQty: v }); s.clearError("bomQty"); }} readOnly={ro} error={s.err("bomQty")} max={18} /></HField>}
+              {f.bomId && !ro && <HField label="Materials" span={2}><button type="button" data-nav className="btn w-full justify-center" onClick={() => void loadBom()}><ClipboardList size={14} /> Load from BOM</button></HField>}
+            </>}
           </> : <>
             <HField label="Location" span={3}>{locSelect("locationId", "Location", f.locationId, "locationId", "No location (stock without one)")}</HField>
             <HField label="Adjustment" span={2} required error={s.err("direction")}>

@@ -7,7 +7,7 @@ import { adjustmentRows, movementAnalysis, periodDays, type Movement } from "../
 import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
-type Props = {
+export type Props = {
   companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string;
   calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 };
@@ -35,8 +35,8 @@ function useLedger(p: Props) {
   return { from, to, setFrom, setTo, data, err, load, day };
 }
 
-function Report({ p, l, title, file, filters, note, head, rows, total, left }: {
-  p: Props; l: ReturnType<typeof useLedger>; title: string; file: string; filters: ReactNode; note: string;
+export function Report({ p, l, title, file, filters, note, head, rows, total, left }: {
+  p: Props; l: Pick<ReturnType<typeof useLedger>, "from" | "to" | "setFrom" | "setTo" | "err" | "load"> & { data: unknown }; title: string; file: string; filters: ReactNode; note: string;
   head: string[]; rows: { key: string; cells: Cell[]; open?: () => void }[]; total: Cell[]; left: number;
 }) {
   useEffect(() => p.setStatus({ mode: "view", count: rows.length, shown: rows.length, message: l.err || (l.data ? "Ready" : "Loading…"), kind: l.err ? "err" : "info", hints: [note] }), [rows.length, l.err, l.data]); // eslint-disable-line react-hooks/exhaustive-deps

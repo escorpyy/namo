@@ -12,6 +12,8 @@ import NumberSeriesScreen from "./screens/NumberSeriesScreen";
 import OpeningBalanceScreen from "./screens/OpeningBalanceScreen";
 import OpeningBillScreen from "./screens/OpeningBillScreen";
 import StockOpeningScreen from "./screens/StockOpeningScreen";
+import BomScreen from "./screens/inventory/BomScreen";
+import BomVarianceScreen from "./screens/reports/BomVarianceScreen";
 import CashBankVoucherWorkspace from "./screens/cashBank/CashBankVoucherWorkspace";
 import JournalVoucherWorkspace from "./screens/accounting/JournalVoucherWorkspace";
 import DayBookScreen from "./screens/reports/DayBookScreen";
@@ -281,12 +283,13 @@ export default function App() {
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
-        ) : screen === "inv-slow-fast-moving" || screen === "inv-stock-adjustment-report" ? (() => {
+        ) : screen === "inv-slow-fast-moving" || screen === "inv-stock-adjustment-report" || screen === "inv-bom-actual" ? (() => {
           const rp = {
             companyId, branchId, branchName: co.branches.find((b) => b.id === branchId)?.name ?? "-", fyCode: currentFy?.code ?? "-",
             fyStart: currentFy?.startDate ?? "", fyEnd: currentFy?.endDate ?? "", calendar, setStatus, dirtyRef,
           };
           const k = `${screen}:${companyId}:${branchId}:${fyId}`;
+          if (screen === "inv-bom-actual") return <BomVarianceScreen key={k} {...rp} onOpenSource={openSource} />;
           return screen === "inv-slow-fast-moving" ? <SlowFastScreen key={k} {...rp} /> : <StockAdjustmentScreen key={k} {...rp} onOpenSource={openSource} />;
         })() : screen === "inv-stock-aging" ? (
           <StockAgingScreen
@@ -453,6 +456,8 @@ export default function App() {
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note}
           />
+        ) : screen === "bom" ? (
+          <BomScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} dirtyRef={dirtyRef} />
         ) : screen === "code-numbering" ? (
           <CodeNumberingScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} externalMessage={note} />
         ) : screen === "company-new" ? (

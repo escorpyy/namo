@@ -5,6 +5,7 @@ import { numberForSave } from "./numberSeries";
 import { type Actor, type Opts, type Tx, assertBranch, inActorTx, inTx, optDate, parseDate, resolveFiscalYear } from "./purchase/common";
 import { resolveLines, type LineInput } from "./purchase/lines";
 import { div, fmt, mul, toMicro, ZERO, type Micro } from "./purchase/money";
+import { bomPlan } from "./bomPlan";
 import { stockValuation } from "./stockValuation";
 import { assertStockCovers, recordMovements } from "./stockLedger";
 import { entryControlsOf, ruleOutcome } from "./entryControl";
@@ -28,6 +29,7 @@ export type StockEntryInput = {
   entryDate: string | Date; fiscalYear?: string; locationId?: number | null; toLocationId?: number | null;
   direction?: "INCREASE" | "DECREASE" | null; reason?: AdjustmentReason | null; issuedTo?: string | null; issueEntryId?: number | null; remarks?: string | null;
   lines: StockEntryLineInput[]; costs?: StockEntryCostInput[];
+  bomId?: number | null; bomQty?: string | number | null;
 };
 export type StockEntryOpts = Opts & { lockOverride?: LockOverride };
 
@@ -246,6 +248,18 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       });
       book = await bookStock(tx, { companyId: input.companyId, branchId: input.branchId, locationId, asOf: entryDate }, lines.map((l) => l.productId));
     }
+    const bomId = input.bomId || null;
+    if (bomId) {
+      if (type !== "ISSUE") throw new HttpError(400, "Only a stock issue can be loaded from a BOM.", "bomId");
+      const [b] = await tx.select({ isActive: S.bom.isActive }).from(S.bom).where(and(eq(S.bom.id, bomId), eq(S.bom.companyId, input.companyId)));
+      if (!b) throw new HttpError(404, "BOM not found in this company.", "bomId");
+      if (!b.isActive && existing?.bomId !== bomId) throw new HttpError(409, "This BOM is inactive.", "bomId");
+      if (!(Number(input.bomQty) > 0 && Number(input.bomQty) < 1e12)) throw new HttpError(400, "Enter the quantity to make.", "bomQty");
+    }
+    // an unchanged BOM and quantity keep the plan already on the draft
+    const plan = !bomId ? null
+      : existing?.bomId === bomId && existing.bomPlan && toMicro(existing.bomQty!) === toMicro(input.bomQty!) ? existing.bomPlan
+      : await bomPlan(tx, bomId, input.bomQty!);
     const numbered = await numberForSave(tx, {
       companyId: input.companyId, userId: actor.userId, documentType: entryDocType(type), seriesId: input.numberSeriesId, typed: input.entryNumber,
       branchId: input.branchId, fiscalYear: fy.code, existing: existing ? { number: existing.entryNumber, numberSeriesId: existing.numberSeriesId } : null,
@@ -256,6 +270,7 @@ export function saveStockEntry(input: StockEntryInput, actor: Actor, opts: Stock
       issuedTo: type === "ISSUE" || type === "CONSUMPTION" || type === "ISSUE_RETURN" ? input.issuedTo?.trim() || null : null,
       issueEntryId: type === "ISSUE_RETURN" || type === "FINISHED_GOODS" ? input.issueEntryId! : null,
       remarks: input.remarks?.trim() || null, updatedAt: new Date(),
+      bomId, bomQty: bomId ? fmt(toMicro(input.bomQty!), 6) : null, bomPlan: plan,
     };
     let id: number;
     if (existing) {
@@ -482,8 +497,9 @@ export function listOpenIssues(companyId: number, branchId: number, opts: Opts =
 export function listIssuesForReceipt(companyId: number, branchId: number, exceptReceiptId: number | null, opts: Opts = {}) {
   return inTx(opts.tx, async (tx) => {
     const E = S.stockEntry;
-    const issues = await tx.select({ id: E.id, entryNumber: E.entryNumber, entryDate: E.entryDate, locationId: E.locationId, issuedTo: E.issuedTo })
-      .from(E).where(and(eq(E.companyId, companyId), eq(E.branchId, branchId), eq(E.entryType, "ISSUE"), eq(E.isConfirmed, true), sql`${E.reversedAt} is null`)).orderBy(desc(E.entryDate), desc(E.id)).limit(200);
+    const issues = await tx.select({ id: E.id, entryNumber: E.entryNumber, entryDate: E.entryDate, locationId: E.locationId, issuedTo: E.issuedTo, madeProductId: S.bom.productId, madeQty: E.bomQty })
+      .from(E).leftJoin(S.bom, eq(S.bom.id, E.bomId))
+      .where(and(eq(E.companyId, companyId), eq(E.branchId, branchId), eq(E.entryType, "ISSUE"), eq(E.isConfirmed, true), sql`${E.reversedAt} is null`)).orderBy(desc(E.entryDate), desc(E.id)).limit(200);
     const out = [];
     for (const i of issues) {
       if (await receiptOfIssue(tx, i.id, exceptReceiptId, false)) continue;

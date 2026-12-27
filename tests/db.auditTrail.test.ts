@@ -20,7 +20,7 @@ describe.skipIf(!DB_READY)("audit trail (database level)", () => {
     "PurchaseImportAssessment", "PurchaseImportAssessmentAllocation", "PurchaseImportAssessmentLine", "PurchaseImportAssessmentTerm",
     "BillSettlement", "AdvanceApplication", "FiscalYearClose", "FiscalYearCloseVoucher", "SalesDocumentTerm", "SalesInvoice", "SalesInvoiceLine",
     "ReturnNote", "ReturnNoteLine", "ReturnNoteTerm", "FinancialNote", "BankReconciliation", "BankReconciliationMatch", "OpeningBill", "Cheque", "ChequeEvent", "ChequePayment",
-    "PurchaseTerm", "SalesTerm", "GeneralLedger", "AccountSubGroup", "GeneralLedgerSetup", "Product", "StockDetail", "NonStockDetail", "ServiceDetail", "FixedAssetDetail", "BundleDetail", // masters that decide where an amount posts (migration 0033)
+    "PurchaseTerm", "SalesTerm", "GeneralLedger", "AccountSubGroup", "GeneralLedgerSetup", "Product", "StockDetail", "NonStockDetail", "ServiceDetail", "FixedAssetDetail", "BundleDetail", "Bom", "BomLine", // masters that decide where an amount posts (migration 0033)
   ];
 
   beforeAll(async () => {

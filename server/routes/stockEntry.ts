@@ -18,7 +18,7 @@ const LINE = { productId: "int", altQty: "num", altUnitId: "int", qty: "num", un
 const COST = { generalLedgerId: "int", purchaseBillId: "int", amount: "num", remarks: "str" } as const satisfies Record<string, Kind>;
 const HEAD = {
   entryType: [...TYPES], entryNumber: "str", numberSeriesId: "int", entryDate: "date", fiscalYear: "str", locationId: "int", toLocationId: "int",
-  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", issueEntryId: "int", remarks: "str",
+  direction: ["INCREASE", "DECREASE"], reason: [...SE.ADJUSTMENT_REASONS], issuedTo: "str", issueEntryId: "int", remarks: "str", bomId: "int", bomQty: "num",
 } as const satisfies Record<string, Kind>;
 
 const typeOf = (v: string | undefined): SE.StockEntryType | undefined => {

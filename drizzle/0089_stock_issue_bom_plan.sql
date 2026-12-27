@@ -1,0 +1,1 @@
+ALTER TABLE "StockEntry" ADD COLUMN "bomPlan" jsonb;

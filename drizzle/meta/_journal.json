@@ -610,6 +610,27 @@
       "when": 1798363053245,
       "tag": "0086_cheque_partial_voucher_number",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798402089184,
+      "tag": "0087_bom",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798402679675,
+      "tag": "0088_stock_issue_bom",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798403936560,
+      "tag": "0089_stock_issue_bom_plan",
+      "breakpoints": true
     }
   ]
 }

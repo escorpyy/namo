@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, boolean, check, date, index, integer, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { createdAt, money, updatedAt } from "./_helpers";
 import { stockAdjustmentDirectionEnum, stockAdjustmentReasonEnum, stockEntryTypeEnum } from "./enums";
 import { branch, company, user } from "./core";
@@ -7,6 +7,7 @@ import { numberSeries } from "./numberSeries";
 import { location, product, productUnit } from "./products";
 import { generalLedger } from "./accounting";
 import { purchaseBill } from "./purchaseBill";
+import { bom } from "./bom";
 
 // ============================================================
 // STOCK ENTRY
@@ -53,6 +54,11 @@ export const stockEntry = pgTable(
     issuedTo: varchar({ length: 100 }),
     issueEntryId: integer().references((): AnyPgColumn => stockEntry.id, { onDelete: "restrict" }),
     remarks: varchar({ length: 1024 }),
+    // Issue only, optional: the BOM the materials were loaded from and how much of its product is to be made.
+    bomId: integer().references(() => bom.id, { onDelete: "restrict" }),
+    bomQty: money(),
+    // What the BOM asked for when the issue was saved (material -> quantity for bomQty). Later edits of the BOM leave it alone.
+    bomPlan: jsonb().$type<{ productId: number; qty: string }[]>(),
 
     isConfirmed: boolean().notNull().default(false),
     confirmedAt: timestamp({ precision: 3 }),
@@ -81,6 +87,7 @@ export const stockEntry = pgTable(
       OR (${t.entryType} IN ('ISSUE', 'CONSUMPTION') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)
       OR (${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS') AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL AND ${t.issueEntryId} IS NOT NULL)
       OR (${t.entryType} = 'PHYSICAL' AND ${t.toLocationId} IS NULL AND ${t.direction} IS NULL AND ${t.reason} IS NULL)`),
+    check("StockEntry_bom_check", sql`(${t.bomId} IS NULL AND ${t.bomQty} IS NULL) OR (${t.entryType} = 'ISSUE' AND ${t.bomId} IS NOT NULL AND ${t.bomQty} IS NOT NULL AND ${t.bomQty} > 0)`),
     check("StockEntry_issue_link_check", sql`${t.issueEntryId} IS NULL OR ${t.entryType} IN ('ISSUE_RETURN', 'FINISHED_GOODS')`),
     uniqueIndex("StockEntry_one_receipt_per_issue_key").on(t.issueEntryId).where(sql`${t.entryType} = 'FINISHED_GOODS' AND ${t.reversedAt} IS NULL`),
   ],
