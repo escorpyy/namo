@@ -4,6 +4,7 @@ import { createdAt, money, updatedAt } from "./_helpers";
 import { branch, company, user } from "./core";
 import { generalLedger } from "./accounting";
 import { agent, party } from "./parties";
+import { cashBankVoucher } from "./vouchers";
 
 // Not tied to a fiscal year: a post-dated cheque often crosses the year end.
 export const cheque = pgTable(
@@ -29,6 +30,10 @@ export const cheque = pgTable(
     agentId: integer().references(() => agent.id, { onDelete: "set null" }),
     instrument: varchar({ length: 6 }).notNull().default("CHEQUE"),
     fee: money().notNull().default("0"),
+    // The Cash / Bank Voucher this register made when the cheque cleared.
+    voucherId: integer().references(() => cashBankVoucher.id, { onDelete: "set null" }),
+    followUp: varchar({ length: 100 }).notNull().default(""), // the party's last reply
+    nextFollowUpDate: date({ mode: "string" }),
     createdBy: integer().references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -97,6 +102,7 @@ export const bankSetting = pgTable("BankSetting", {
   bankLedgerId: integer().notNull().references(() => generalLedger.id, { onDelete: "restrict" }),
   minimumBalance: money(),
   ipsCharge: money(),
+  feeLedgerId: integer().references(() => generalLedger.id, { onDelete: "restrict" }), // where a cheque / IPS fee is booked
 }, (t) => [
   uniqueIndex("BankSetting_companyId_code_key").on(t.companyId, t.code),
   uniqueIndex("BankSetting_companyId_bankLedgerId_key").on(t.companyId, t.bankLedgerId),

@@ -1,4 +1,5 @@
 // Ek hi jagah har master ki definition: server (validation, duplicate check) aur UI (form, list) dono yahin se padhte hain.
+import { NEPAL_BANKS } from "./nepalBanks";
 export type FieldType = "text" | "number" | "select" | "lookup" | "checkbox" | "date" | "lines";
 
 export interface Opt {
@@ -21,6 +22,7 @@ export interface LineCol {
 }
 
 export interface FieldDef {
+  suggestions?: readonly string[]; // text: offered while typing, anything else may still be typed
   name: string;
   label: string;
   type: FieldType;
@@ -597,14 +599,14 @@ const list: MasterDef[] = [
   // --- Cheque Management masters ---
   ...([["bounce-reasons", "Bounce Reason"], ["follow-up-responses", "Follow-up Response"], ["message-templates", "Message Template"]] as const).map(([key, title]): MasterDef => ({
     key, title, singular: title, labelFields: ["code", "name"],
-    fields: [code(), nameText("name", "Name", 100), ...(key === "message-templates" ? [{ ...text("message", "Message", 1000), span: 2 as const }] : []), active()],
+    fields: [code(), nameText("name", "Name", 100), ...(key === "message-templates" ? [{ ...text("message", "Message", 1000), span: 2 as const, placeholder: "Words to fill in: {party} {amount} {chequeNo} {chequeDate} {bank} {status}" }] : []), active()],
     columns: [CODE_COL, { name: "name", label: "Name", width: "1fr", kind: "text" }, ON_COL],
     unique: [["code"], ["name"]],
   })),
   {
     key: "party-banks", title: "Party Bank", singular: "Party Bank", labelFields: ["code", "bankName"],
-    fields: [code(), lookup("partyId", "Party", "party"), nameText("bankName", "Bank Name", 50), text("accountNumber", "Account No", 30, false),
-      text("accountName", "Name on Cheque", 100, false), { name: "holderType", label: "I/F", type: "select", options: [{ value: "I", label: "I" }, { value: "F", label: "F" }] }, active()],
+    fields: [code(), lookup("partyId", "Party", "party"), { ...nameText("bankName", "Bank Name", 50), suggestions: NEPAL_BANKS }, text("accountNumber", "Account No", 30, false),
+      text("accountName", "Name on Cheque", 100, false), { name: "holderType", label: "I/F", type: "select", options: [{ value: "I", label: "I - Individual name" }, { value: "F", label: "F - Firm name" }] }, active()],
     columns: [CODE_COL, { name: "partyId", label: "Party", width: "1fr", kind: "lookup" }, { name: "bankName", label: "Bank", width: "1fr", kind: "text" }, ON_COL],
     unique: [["code"]],
   },
@@ -618,7 +620,7 @@ const list: MasterDef[] = [
   {
     key: "bank-settings", title: "Our Bank Settings", singular: "Bank Setting", labelFields: ["code", "code"],
     fields: [code(), { ...lookup("bankLedgerId", "Bank Ledger", "general-ledger"), lookupWhere: { field: "isCashOrBank", value: true } },
-      num("minimumBalance", "Minimum Balance", 2), num("ipsCharge", "IPS Charge", 2), active()],
+      num("minimumBalance", "Minimum Balance", 2), num("ipsCharge", "IPS Charge", 2), { ...lookup("feeLedgerId", "Bank Charges Ledger", "general-ledger", false) }, active()],
     columns: [CODE_COL, { name: "bankLedgerId", label: "Bank", width: "1fr", kind: "lookup" }, { name: "minimumBalance", label: "Min Balance", width: "110px", kind: "number" }, ON_COL],
     unique: [["code"]],
   },

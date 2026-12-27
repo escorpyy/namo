@@ -1,4 +1,4 @@
-// Cheque Management: a register only. Nothing here posts to the ledger; post a Cash / Bank Voucher when a cheque clears.
+// Cheque Management. A cleared cheque makes a draft Cash / Bank Voucher; nothing is posted to the ledger until the user posts it.
 export type ChequeDirection = "RECEIVED" | "ISSUED";
 export type ChequeStatus = "PENDING" | "DEPOSITED" | "CLEARED" | "BOUNCED" | "RETURNED" | "CANCELLED";
 
@@ -30,4 +30,20 @@ export function leaves(startNo: string, endNo: string, usedNumbers: string[]) {
   const skipped: string[] = [];
   for (let n = start; n < last && skipped.length < 50; n++) if (!used.has(n)) skipped.push(pad(n));
   return { next: last < end ? pad(last + 1n) : null, skipped };
+}
+
+/** Where a cheque stands against today, in days: only an open one is due or overdue. */
+export function dueText(chequeDate: string, today: string) {
+  const n = Math.round((Date.parse(chequeDate) - Date.parse(today)) / 86_400_000);
+  return n > 0 ? `Due in ${n}` : n < 0 ? `Overdue ${-n}` : "Due today";
+}
+
+/** Puts values into a message template: {party}, {amount}, {chequeNo}... An unknown word is left as typed. */
+export const fillTemplate = (template: string, values: Record<string, string>) =>
+  template.replace(/\{(\w+)\}/g, (all, key) => (Object.hasOwn(values, key) ? values[key] : all));
+
+/** A Nepali mobile number as WhatsApp wants it (977 first, digits only); "" when there is nothing usable. */
+export function waNumber(phone: string) {
+  const d = phone.replace(/\D/g, "");
+  return /^9\d{9}$/.test(d) ? `977${d}` : d.length >= 11 ? d : "";
 }

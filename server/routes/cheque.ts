@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { actorOf, companyOf, idOf, optWhole, pick, q, whole } from "./_input";
 import { HttpError, wrap } from "./_util";
-import { chequeHistory, listCheques, saveCheque, setChequeStatus } from "../services/cheque";
+import { chequeHistory, followUpCheque, listCheques, saveCheque, setChequeStatus } from "../services/cheque";
 
 export const chequeRouter = Router();
 
@@ -50,6 +50,12 @@ chequeRouter.post("/:id/status", wrap(async (req, res) => {
   const status = text(req.body?.status, "status", 10, true) as Parameters<typeof setChequeStatus>[0]["status"];
   res.json(await setChequeStatus({
     companyId: whole(req.body.companyId, "companyId"), id: idOf(req), status,
-    date: text(req.body.date, "date", 10, true), note: text(req.body.note, "note", 200), bankLedgerId: optWhole(req.body.bankLedgerId, "bankLedgerId") ?? null, userId: (await actorOf(req)).userId,
+    date: text(req.body.date, "date", 10, true), note: text(req.body.note, "note", 200), bankLedgerId: optWhole(req.body.bankLedgerId, "bankLedgerId") ?? null, bankSubLedgerId: optWhole(req.body.bankSubLedgerId, "bankSubLedgerId") ?? null, userId: (await actorOf(req)).userId,
+  }));
+}));
+chequeRouter.post("/:id/follow-up", wrap(async (req, res) => {
+  res.json(await followUpCheque({
+    companyId: whole(req.body?.companyId, "companyId"), id: idOf(req), response: text(req.body.response, "response", 100, true),
+    nextDate: text(req.body.nextDate, "nextDate", 10), userId: (await actorOf(req)).userId,
   }));
 }));

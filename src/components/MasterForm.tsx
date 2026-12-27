@@ -114,7 +114,7 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
           data-nav data-field={f.name} autoComplete="off" aria-invalid={!!err} placeholder={f.placeholder}
           className={`fld ${f.max ? "pr-12" : ""} ${f.name === "code" ? "font-mono" : ""} ${f.type === "number" ? "text-right tabular-nums" : ""} ${err ? "fld-err" : ""}`}
           inputMode={f.type === "number" ? "decimal" : undefined}
-          maxLength={f.max} value={v}
+          maxLength={f.max} value={v} list={f.suggestions ? `suggest-${f.name}` : undefined}
           onChange={(e) => {
             let x = e.target.value;
             if (f.type === "number") x = x.replace(/[^0-9.]/g, "");
@@ -124,6 +124,7 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
           onFocus={(e) => e.currentTarget.select()}
           onBlur={() => onBlurField(f.name)}
         />
+        {f.suggestions && <datalist id={`suggest-${f.name}`}>{f.suggestions.map((x) => <option key={x} value={x} />)}</datalist>}
         {f.max && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 tabular-nums">{v.length}/{f.max}</span>}
       </div>
     );
