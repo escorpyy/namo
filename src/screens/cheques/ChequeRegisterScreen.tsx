@@ -1,25 +1,26 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Bookmark, Columns3, Download, Filter, GripVertical, Info, Layers, Plus, Trash2, X } from "lucide-react";
+import { Bookmark, Columns3, Download, Filter, GripVertical, Info, Layers, Lock, MessageSquare, Pencil, PhoneCall, Plus, RefreshCw, Trash2, X, type LucideIcon } from "lucide-react";
 import { chequeApi, type ChequeEventRow, type ChequeList, type ChequeRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { MasterReferencePicker } from "../../components/MasterReferencePicker";
-import { DocHeader, focusStep } from "../../components/purchase/Bits";
+import { DocHeader, focusStep, formEnterKey } from "../../components/purchase/Bits";
 import { useDialog } from "../../components/Dialog";
 import { reportFilterError } from "../../components/reports/ReportFilters";
 import { Menu, monthRange, monthsOf } from "../reports/PurchaseRegisterScreen";
 import { useOnMasterChanged } from "../../lib/masterEvents";
 import { adToBs, isValidAd } from "../../lib/nepaliDate";
 import { fmtMinor, minor, todayLocal } from "../../lib/ledgerReportLayout";
-import { NEXT_STATUS, fillTemplate, waNumber, type ChequeDirection, type ChequeStatus } from "../../../shared/cheque";
+import { NEXT_STATUS, allowedNext, fillTemplate, waNumber, type ChequeDirection, type ChequeStatus } from "../../../shared/cheque";
 import { NEPAL_BANKS } from "../../../shared/nepalBanks";
 import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
 import {
-  FOLLOW_UP, chequeColumns, chequeDimensions, filterCheques, isOpen, layoutCheques, needsFollowUp, sortCheques, stackColumns, sumOf,
+  FOLLOW_UP, balanceOf, chequeColumns, chequeDimensions, filterCheques, isOpen, layoutCheques, needsFollowUp, sortCheques, stackColumns, sumOf,
   titleCase as label, type ChequeColumn,
 } from "../../lib/chequeRegister";
 import type { Filters, Sort } from "../../lib/purchaseRegister";
 import { moveColumn, orderColumns, readStored, store, withSetup } from "../../lib/purchaseRegisterSetups";
+import { ChequeStatusDialog } from "./ChequeStatusDialog";
 import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 type Props = {
@@ -31,17 +32,26 @@ type Setup = {
   name: string; period: { from: string; to: string }; filters: Filters; levels: string[]; totalsOnly: boolean; sort: Sort; search: string;
   shown: Record<string, boolean>; columnOrder: string[]; stacked: string[];
 };
-const DEFAULT_FILTERS: Filters = { status: ["Pending", "Deposited"] };
+const DEFAULT_FILTERS: Filters = { status: ["Pending", "Deposited", "Partial"] };
+const HINTS = ["F3: Add entry", "↑ ↓: Move", "Enter / F2: Edit", "Ctrl+F: Search", "Ctrl+S: Save", "Esc: Close"];
 
-const blank = () => ({ partyId: "", bankLedgerId: "", drawerBank: "", chequeNumber: "", chequeDate: "", amount: "", remarks: "", refNo: "", issuerName: "", issuerType: "", agentId: "", instrument: "CHEQUE", fee: "" });
+function IconButton({ icon: Icon, label: name, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return <button type="button" aria-label={name} title={name} onClick={onClick} className="grid h-7 w-7 place-items-center rounded border border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700"><Icon size={14} aria-hidden /></button>;
+}
+
+const blank = () => ({ partyId: "", bankLedgerId: "", drawerBank: "", chequeNumber: "", chequeDate: "", amount: "", remarks: "", refNo: "", issuerName: "", issuerType: "", agentId: "", instrument: "CHEQUE", fee: "", voucherNumber: "" });
 const input = "h-8 rounded border border-slate-300 bg-white px-2 text-[13px]";
 
 export default function ChequeRegisterScreen(p: Props) {
   const received = p.direction === "RECEIVED";
-  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [], partyBanks: [], settings: [], books: [], notes: [], positions: [], templates: [], responses: [], subAccounts: [] });
+  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [], partyBanks: [], settings: [], books: [], notes: [], positions: [], templates: [], responses: [], subAccounts: [], payLedgers: [] });
   const [editId, setEditId] = useState<number | null>(null);
   // The one row whose panel is open: choosing the bank for a status change, a follow-up, or a message.
-  const [panel, setPanel] = useState<{ id: number; kind: "bank" | "follow" | "message"; status?: ChequeStatus; bank: string; sub: string; response: string; next: string; text: string } | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "follow" | "message"; response: string; next: string; text: string } | null>(null);
+  const [changing, setChanging] = useState<{ row: ChequeRow; status: ChequeStatus } | null>(null);
+  const [dating, setDating] = useState<{ id: number; value: string } | null>(null);
+  const [suggested, setSuggested] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(blank);
   const [adding, setAdding] = useState(false), [formError, setFormError] = useState("");
@@ -57,7 +67,6 @@ export default function ChequeRegisterScreen(p: Props) {
   const [menu, setMenu] = useState(""), [dimension, setDimension] = useState("status"), [optionSearch, setOptionSearch] = useState(""), [dragged, setDragged] = useState("");
   const dialogRef = useRef<HTMLFormElement>(null);
   const dialog = useDialog();
-  const [actionDate, setActionDate] = useState(todayLocal), [note, setNote] = useState("");
   const [history, setHistory] = useState<{ id: number; rows: ChequeEventRow[] } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const date = (v: string) => (p.calendar === "BS" ? (adToBs(v) ?? v).replace(/-/g, ".") : v);
@@ -78,16 +87,35 @@ export default function ChequeRegisterScreen(p: Props) {
   const dimensions = useMemo(() => chequeDimensions(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
   const columns = useMemo(() => chequeColumns(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
   const periodError = reportFilterError({ ...period, masters: {} });
+  // the number a new cheque will get, shown until the person types their own
+  useEffect(() => {
+    if (!adding || editId) return;
+    chequeApi.voucherNumber({ companyId: p.companyId, branchId: p.branchId, date: todayLocal() }).then((x) => setSuggested(x.number)).catch(() => setSuggested(""));
+  }, [adding, editId, p.companyId, p.branchId]);
+  // screen keys, as on the voucher screens
+  const keys = useRef({ add: () => {} });
+  keys.current.add = () => { if (!adding && !changing) startAdd(); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "F3" || (mod && e.key.toLowerCase() === "n")) { e.preventDefault(); keys.current.add(); }
+      else if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const rows = useMemo(() => {
     const found = filterCheques(data.rows, { ...(periodError ? { from: "", to: "" } : period), filters, search, dimensions });
     if (sort) return sortCheques(found, sort, columns);
     return filters.followUp?.includes(FOLLOW_UP) ? found.sort((a, b) => (a.nextFollowUpDate ?? "").localeCompare(b.nextFollowUpDate ?? "")) : found;
   }, [data.rows, period, periodError, filters, search, sort, dimensions, columns]);
   const total = (list: ChequeRow[]) => fmtMinor(list.reduce((n, r) => n + minor(r.amount), 0n));
+  const owed = (list: ChequeRow[]) => fmtMinor(list.reduce((n, r) => n + minor(balanceOf(r)), 0n));
   const open = data.rows.filter(isOpen), due = open.filter((r) => r.chequeDate <= today), bounced = data.rows.filter((r) => r.status === "BOUNCED");
 
   useEffect(() => {
-    p.setStatus({ mode: "new", count: data.rows.length, shown: rows.length, message: received ? "Cheques received" : "Cheques issued", kind: "info" });
+    p.setStatus({ mode: "new", count: data.rows.length, shown: rows.length, message: received ? "Cheques received" : "Cheques issued", kind: "info", hints: HINTS });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.rows.length, rows.length, received]);
 
@@ -141,29 +169,25 @@ export default function ChequeRegisterScreen(p: Props) {
     if (p.dirtyRef.current && !(await dialog.confirm("Discard what you have typed?", { variant: "danger", confirmLabel: "Discard" }))) return;
     reset();
   };
-  useEffect(() => { if (adding) dialogRef.current?.querySelector<HTMLElement>("input")?.focus(); }, [adding]);
+  useEffect(() => { if (adding) dialogRef.current?.querySelector<HTMLElement>('[data-field="partyId"]')?.focus(); }, [adding]);
   const edit = (r: ChequeRow) => {
     setEditId(r.id); setError(""); setFormError(""); setAdding(true);
     setForm({
       partyId: String(r.partyId), bankLedgerId: r.bankLedgerId ? String(r.bankLedgerId) : "", drawerBank: r.drawerBank, chequeNumber: r.chequeNumber,
-      chequeDate: r.chequeDate, amount: String(Number(r.amount)), remarks: r.remarks, refNo: r.refNo, issuerName: r.issuerName, issuerType: r.issuerType,
+      chequeDate: r.chequeDate, voucherNumber: r.reserved, amount: String(Number(r.amount)), remarks: r.remarks, refNo: r.refNo, issuerName: r.issuerName, issuerType: r.issuerType,
       agentId: r.agentId ? String(r.agentId) : "", instrument: r.instrument, fee: Number(r.fee) ? String(Number(r.fee)) : "",
     });
   };
-  const accountsOf = (bank: string) => data.subAccounts.filter((x) => String(x.ledgerId) === bank);
-  const send = (r: ChequeRow, status: ChequeStatus, bank: string, sub = "") => {
-    if (!isValidAd(actionDate)) return setError("Enter a valid status date.");
+  const blankPanel = (r: ChequeRow) => ({ id: r.id, response: r.followUp, next: r.nextFollowUpDate ?? "", text: "" });
+  const change = (r: ChequeRow, status: ChequeStatus) => { setNotice(""); setError(""); setChanging({ row: r, status }); };
+  const saveDate = () => {
+    const d = dating; setDating(null);
+    if (!d || d.value === data.rows.find((r) => r.id === d.id)?.statusDate) return;
+    if (!isValidAd(d.value)) return setError("Enter a valid status date.");
     setNotice("");
-    void run(async () => setNotice((await chequeApi.setStatus(r.id, { companyId: p.companyId, userId: p.userId, status, date: actionDate, note, bankLedgerId: bank ? Number(bank) : null, bankSubLedgerId: sub ? Number(sub) : null })).notice),
-      () => { setNote(""); setPanel(null); if (editId === r.id) reset(); });
+    void run(() => chequeApi.setStatusDate(d.id, { companyId: p.companyId, userId: p.userId, date: d.value }));
   };
-  const blankPanel = (r: ChequeRow) => ({ id: r.id, bank: r.bankLedgerId ? String(r.bankLedgerId) : "", sub: "", response: r.followUp, next: r.nextFollowUpDate ?? "", text: "" });
-  // A received cheque asks which bank it went to, and a bank with several accounts asks which one, on the cheque's own row.
-  const mark = (r: ChequeRow, status: ChequeStatus) => {
-    const severalAccounts = status === "CLEARED" && accountsOf(String(r.bankLedgerId)).length > 1;
-    if (severalAccounts || (received && (status === "DEPOSITED" || (status === "CLEARED" && !r.bankLedgerId)))) return setPanel({ ...blankPanel(r), kind: "bank", status });
-    send(r, status, "");
-  };
+  const nextOf = (r: ChequeRow) => allowedNext(p.direction, r.status, minor(r.paid), minor(r.amount));
   const message = (r: ChequeRow, template: string) => fillTemplate(template, {
     party: r.party, amount: fmtMinor(minor(r.amount)), chequeNo: r.chequeNumber, chequeDate: date(r.chequeDate),
     bank: (received ? r.drawerBank : r.bank) ?? "", status: label(r.status),
@@ -235,49 +259,57 @@ export default function ChequeRegisterScreen(p: Props) {
   const link = "text-blue-700 underline";
   let seq = 0;
 
+  const rowKey = (e: React.KeyboardEvent<HTMLTableRowElement>, r: ChequeRow) => {
+    if (e.target !== e.currentTarget) return; // a control inside the row keeps its own keys
+    const all = Array.from(e.currentTarget.closest("tbody")!.querySelectorAll<HTMLElement>("tr[data-row]"));
+    const at = all.indexOf(e.currentTarget);
+    const to = e.key === "ArrowDown" ? at + 1 : e.key === "ArrowUp" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : null;
+    if (to !== null) { e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, to))]?.focus(); }
+    else if ((e.key === "Enter" || e.key === "F2") && r.status === "PENDING") { e.preventDefault(); edit(r); }
+  };
   const rowView = (r: ChequeRow) => {
     const late = isOpen(r) && r.chequeDate <= today;
     const at = ++seq;
     const content = (c: ChequeColumn) => {
       if (c.kind === "seq") return at;
-      if (c.id === "status") return <button className="underline" onClick={() => void toggleHistory(r.id)} title="Show history">{c.value(r)}</button>;
+      if (c.id === "status") {
+        const next = nextOf(r);
+        if (!next.length) return <span className="inline-flex items-center gap-1 font-semibold text-emerald-800" title="Locked. Reverse its voucher in Cash / Bank Voucher to unlock."><Lock size={12} aria-hidden />{c.value(r)}</span>;
+        return <select aria-label={`Status of cheque ${r.chequeNumber}`} className="h-7 rounded border border-slate-300 bg-white px-1 text-[12px]" value="" disabled={busy} onChange={(e) => change(r, e.target.value as ChequeStatus)}>
+          <option value="">{c.value(r)}</option>
+          {next.map((s) => <option key={s} value={s}>{s === "PARTIAL" ? "Part payment" : label(s)}</option>)}
+        </select>;
+      }
+      if (c.id === "statusDate") {
+        if (dating?.id === r.id) return <div className="w-32" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveDate(); } else if (e.key === "Escape") setDating(null); }}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) saveDate(); }} ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector("input")?.focus(); }}>
+          <DateInput fieldName="inlineStatusDate" value={dating.value} onChange={(value) => setDating({ id: r.id, value })} calendar={p.calendar} hasError={false} onBlurField={() => {}} />
+        </div>;
+        // the date of a paid cheque is its voucher's date
+        if ((r.status === "CLEARED" || r.status === "PARTIAL") && minor(r.paid) > 0n) return c.value(r);
+        return <button type="button" className="underline decoration-dotted" title="Change the status date" onClick={() => setDating({ id: r.id, value: r.statusDate })}>{c.value(r)}</button>;
+      }
       if (c.kind === "money") return fmtMinor(minor(c.value(r)));
       return <span className={late && (c.id === "chequeDate" || c.id === "due") ? "font-semibold text-rose-700" : ""}>{c.value(r) || "—"}</span>;
     };
     return (
       <Fragment key={r.id}>
-        <tr>
+        <tr data-row={r.id} tabIndex={0} onKeyDown={(e) => rowKey(e, r)}>
           {cells.map((cell) => <td key={cell[0].id} className={`${td} ${cell[0].kind === "money" ? "text-right tabular-nums" : ""}`}>
             {cell.map((c, i) => <div key={c.id} title={c.label} className={i ? "text-[11.5px] text-slate-500" : ""}>{content(c)}</div>)}
           </td>)}
           <td className={td}>
-            <div className="flex items-center gap-2">
-              <select aria-label={`Change status of cheque ${r.chequeNumber}`} className={input} value="" disabled={busy}
-                onChange={(e) => mark(r, e.target.value as ChequeStatus)}>
-                <option value="">Select</option>
-                {(NEXT_STATUS[p.direction][r.status] ?? []).map((s) => <option key={s} value={s}>{label(s)}</option>)}
-              </select>
-              {r.status === "PENDING" && <button className={link} onClick={() => edit(r)}>Edit</button>}
-              {needsFollowUp(r, today) && <button className={link} onClick={() => setPanel({ ...blankPanel(r), kind: "follow" })}>Follow up</button>}
-              <button className={link} onClick={() => setPanel({ ...blankPanel(r), kind: "message", text: data.templates[0] ? message(r, data.templates[0].message) : "" })}>Message</button>
+            <div className="flex items-center gap-1">
+              {r.status === "PENDING" && <IconButton icon={Pencil} label="Edit (F2)" onClick={() => edit(r)} />}
+              {needsFollowUp(r, today) && <IconButton icon={PhoneCall} label="Follow up" onClick={() => setPanel({ ...blankPanel(r), kind: "follow" })} />}
+              <IconButton icon={MessageSquare} label="Message" onClick={() => setPanel({ ...blankPanel(r), kind: "message", text: data.templates[0] ? message(r, data.templates[0].message) : "" })} />
+              <button type="button" className="text-[11px] text-slate-500 underline" onClick={() => void toggleHistory(r.id)}>History</button>
             </div>
           </td>
         </tr>
                 {panel?.id === r.id && (
                   <tr><td colSpan={span} className="bg-amber-50 px-2 py-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      {panel.kind === "bank" && <>
-                        <span>Cheque {r.chequeNumber}: {received ? "deposited to" : "paid from"}</span>
-                        <select aria-label="Deposit bank" autoFocus className={input} value={panel.bank} disabled={!received} onChange={(e) => setPanel({ ...panel, bank: e.target.value, sub: "" })}>
-                          <option value="">Choose bank…</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                        </select>
-                        {panel.status === "CLEARED" && accountsOf(panel.bank).length > 1 && (
-                          <select aria-label="Bank account" className={input} value={panel.sub} onChange={(e) => setPanel({ ...panel, sub: e.target.value })}>
-                            <option value="">Choose account…</option>{accountsOf(panel.bank).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                          </select>
-                        )}
-                        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy || !panel.bank} onClick={() => send(r, panel.status!, panel.bank, panel.sub)}>Mark {label(panel.status!).toLowerCase()}</button>
-                      </>}
                       {panel.kind === "follow" && <>
                         <input aria-label="What the party said" autoFocus list="cheque-responses" className={`${input} w-72`} maxLength={100} placeholder="What the party said" value={panel.response} onChange={(e) => setPanel({ ...panel, response: e.target.value })} />
                         <datalist id="cheque-responses">{data.responses.map((n) => <option key={n} value={n} />)}</datalist>
@@ -378,7 +410,7 @@ export default function ChequeRegisterScreen(p: Props) {
           <div className="max-h-60 overflow-auto">
             {setups.map((x) => <div key={x.name} className="flex items-center gap-1">
               <button type="button" className="min-w-0 flex-1 truncate rounded px-1 py-1 text-left text-blue-700 hover:bg-slate-100" title={`Open ${x.name}`} onClick={() => openSetup(x)}>{x.name}</button>
-              <button type="button" className="text-[11px] text-slate-500 hover:text-blue-700" title="Replace with what is on screen now" onClick={() => saveSetup(x.name)}>Update</button>
+              <button type="button" aria-label={`Update setup ${x.name}`} className="p-1 text-slate-400 hover:text-blue-700" title="Replace with what is on screen now" onClick={() => saveSetup(x.name)}><RefreshCw size={12} /></button>
               <button type="button" aria-label={`Delete setup ${x.name}`} className="p-1 text-slate-400 hover:text-rose-700" onClick={() => saveSetups(setups.filter((y) => y.name !== x.name))}><Trash2 size={12} /></button>
             </div>)}
             {!setups.length ? <p className="text-slate-500">No saved setups yet.</p> : null}
@@ -390,12 +422,8 @@ export default function ChequeRegisterScreen(p: Props) {
           {setupError ? <p role="alert" className="mt-1 text-rose-700">{setupError}</p> : null}
         </Menu>
         <button type="button" className={`btn ${following ? "!border-blue-400 !bg-blue-100" : ""}`} aria-pressed={following} onClick={() => setFilters(following ? DEFAULT_FILTERS : { followUp: [FOLLOW_UP] })}>Follow-up ({followCount})</button>
-        <input aria-label="Search register" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search party, number, bank, amount" className="input h-8 w-60 text-[12px]" />
+        <input ref={searchRef} aria-label="Search register" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search party, number, bank, amount" className={`${input} w-64`} />
         <span className="ml-auto flex items-center gap-2">
-          <span className="text-slate-500">Status date</span>
-          <div className="w-32"><DateInput fieldName="actionDate" value={actionDate} onChange={setActionDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
-          <input aria-label="Status note" list="cheque-notes" className={input} maxLength={200} placeholder="Note or bounce reason" value={note} onChange={(e) => setNote(e.target.value)} />
-          <datalist id="cheque-notes">{data.notes.map((n) => <option key={n} value={n} />)}</datalist>
           <button type="button" className="btn" disabled={!rows.length || !cells.length} onClick={exportCsv}><Download size={13} /> Export</button>
         </span>
       </div>
@@ -410,8 +438,8 @@ export default function ChequeRegisterScreen(p: Props) {
         {sort ? <button type="button" className="text-blue-700" onClick={() => setSort(null)}>Reset order</button> : null}
         <span className="ml-auto flex flex-wrap gap-4">
           <span>Shown <b className="tabular-nums text-slate-800">{rows.length}</b>, <b className="tabular-nums text-slate-800">{total(rows)}</b></span>
-          <span>Open <b className="tabular-nums text-slate-800">{open.length}</b>, {total(open)}</span>
-          <span>Due <b className="tabular-nums text-slate-800">{due.length}</b>, {total(due)}</span>
+          <span>Open <b className="tabular-nums text-slate-800">{open.length}</b>, {owed(open)}</span>
+          <span>Due <b className="tabular-nums text-slate-800">{due.length}</b>, {owed(due)}</span>
           <span className={bounced.length ? "text-rose-700" : ""}>Bounced <b className="tabular-nums">{bounced.length}</b>, {total(bounced)}</span>
         </span>
       </div>
@@ -424,7 +452,7 @@ export default function ChequeRegisterScreen(p: Props) {
             {cells.map((cell) => <th key={cell[0].id} className={th}>
               {cell.map((c) => <div key={c.id}>{c.kind === "seq" ? c.label : <button type="button" className="font-semibold" onClick={() => clickSort(c.id)}>{c.label}{sort?.id === c.id ? sort.dir === 1 ? " ▲" : " ▼" : ""}</button>}</div>)}
             </th>)}
-            <th className={th}>Change to</th>
+            <th className={th}>Actions</th>
           </tr></thead>
           <tbody>
             {entries.map((e) => {
@@ -445,16 +473,26 @@ export default function ChequeRegisterScreen(p: Props) {
         </table>
       </div>
 
+      {changing && (
+        <ChequeStatusDialog row={changing.row} status={changing.status} direction={p.direction} data={data} companyId={p.companyId} branchId={p.branchId} userId={p.userId} calendar={p.calendar}
+          onClose={() => setChanging(null)} onDone={(text) => { setChanging(null); setNotice(text); void load(); }} />
+      )}
       {adding && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-3"
-          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); void close(); } }}>
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); void close(); }
+            else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); dialogRef.current?.requestSubmit(); }
+          }}>
           <div role="dialog" aria-modal="true" aria-label={editId ? "Edit cheque" : "Add cheque"} className="flex max-h-full w-full max-w-4xl flex-col rounded-lg bg-white shadow-2xl">
             <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2.5">
               <h2 className="text-[15px] font-semibold">{editId ? "Edit" : "Add"} {received ? "received" : "issued"} cheque</h2>
               <button type="button" aria-label="Close" onClick={() => void close()}><X size={16} /></button>
             </div>
             <div className="min-h-0 overflow-auto">
-      <form ref={dialogRef} onSubmit={add} data-purchase-document className="flex flex-wrap items-end gap-3 p-4">
+      <form ref={dialogRef} onSubmit={add} onKeyDown={formEnterKey} data-purchase-document className="flex flex-wrap items-end gap-3 p-4">
+        <label className="grid gap-1">Voucher no.
+          <input className={`${input} w-44 font-mono`} maxLength={30} data-field="voucherNumber" value={form.voucherNumber || (editId ? "" : suggested)} placeholder="Auto" onChange={(e) => set("voucherNumber", e.target.value)} />
+        </label>
         <div className="grid w-64 gap-1">Party
           <MasterReferencePicker fieldName="partyId" label="Party" scopeKey="cheque-parties" contextKey={String(p.companyId)} placeholder="Choose party…" required
             value={form.partyId} options={options(data.parties)} onChange={pickParty} onCommit={(el, dir) => focusStep(el, dir)}
@@ -520,7 +558,7 @@ export default function ChequeRegisterScreen(p: Props) {
                   {formError && <p role="alert" className="w-full text-rose-700">{formError}</p>}
                   <span className="flex-1" />
                   <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={() => void close()}>Cancel</button>
-                  <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
+                  <button data-nav className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
                 </div>
               </form>
             </div>

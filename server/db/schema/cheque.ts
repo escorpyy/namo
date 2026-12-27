@@ -30,6 +30,8 @@ export const cheque = pgTable(
     agentId: integer().references(() => agent.id, { onDelete: "set null" }),
     instrument: varchar({ length: 6 }).notNull().default("CHEQUE"),
     fee: money().notNull().default("0"),
+    // The voucher number kept for this cheque: its first Cash / Bank Voucher takes it.
+    voucherNumber: varchar({ length: 30 }).notNull().default(""),
     // The Cash / Bank Voucher this register made when the cheque cleared.
     voucherId: integer().references(() => cashBankVoucher.id, { onDelete: "set null" }),
     followUp: varchar({ length: 100 }).notNull().default(""), // the party's last reply
@@ -43,15 +45,29 @@ export const cheque = pgTable(
     uniqueIndex("Cheque_issued_number_key").on(t.companyId, t.bankLedgerId, t.chequeNumber).where(sql`${t.direction} = 'ISSUED'`),
     uniqueIndex("Cheque_received_number_key").on(t.companyId, t.partyId, t.drawerBank, t.chequeNumber)
       .where(sql`${t.direction} = 'RECEIVED' and ${t.status} <> 'CANCELLED'`),
+    uniqueIndex("Cheque_voucher_number_key").on(t.branchId, t.voucherNumber).where(sql`${t.voucherNumber} <> ''`),
     index("Cheque_register_idx").on(t.companyId, t.branchId, t.direction, t.status, t.chequeDate),
     check("Cheque_direction_check", sql`${t.direction} in ('RECEIVED','ISSUED')`),
-    check("Cheque_status_check", sql`${t.status} in ('PENDING','DEPOSITED','CLEARED','BOUNCED','RETURNED','CANCELLED')`),
+    check("Cheque_status_check", sql`${t.status} in ('PENDING','DEPOSITED','PARTIAL','CLEARED','BOUNCED','RETURNED','CANCELLED')`),
     check("Cheque_issuer_type_check", sql`${t.issuerType} in ('','I','F')`),
     check("Cheque_instrument_check", sql`${t.instrument} in ('CHEQUE','IPS')`),
     check("Cheque_fee_check", sql`${t.fee} >= 0`),
     check("Cheque_amount_check", sql`${t.amount} > 0`),
     check("Cheque_issued_bank_check", sql`${t.direction} <> 'ISSUED' or ${t.bankLedgerId} is not null`),
   ],
+);
+
+// One row per voucher posted against a cheque: a part payment or the final clearing.
+export const chequePayment = pgTable(
+  "ChequePayment",
+  {
+    id: serial().primaryKey(),
+    chequeId: integer().notNull().references(() => cheque.id, { onDelete: "cascade" }),
+    voucherId: integer().notNull().references(() => cashBankVoucher.id, { onDelete: "cascade" }),
+    amount: money().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ChequePayment_cheque_idx").on(t.chequeId), check("ChequePayment_amount_check", sql`${t.amount} > 0`)],
 );
 
 export const chequeEvent = pgTable(

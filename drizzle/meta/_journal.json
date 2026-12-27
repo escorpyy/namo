@@ -603,6 +603,13 @@
       "when": 1798353049105,
       "tag": "0085_cheque_voucher_followup",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1798363053245,
+      "tag": "0086_cheque_partial_voucher_number",
+      "breakpoints": true
     }
   ]
 }

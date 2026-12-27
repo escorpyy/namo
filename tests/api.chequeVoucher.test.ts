@@ -47,40 +47,65 @@ describe.skipIf(!DB_READY)("cheque register and vouchers (API)", () => {
   const voucherOf = async (id: number) => (await db.select().from(S.cheque).where(orm.eq(S.cheque.id, id)))[0].voucherId as number | null;
   const linesOf = async (voucherId: number) => db.select().from(S.cashBankVoucherLine).where(orm.eq(S.cashBankVoucherLine.cashBankVoucherId, voucherId));
 
-  it("makes a draft voucher with the fee when an issued cheque clears, and deletes the draft when it bounces", async () => {
-    // the free-money figure needs a fiscal year that covers today
-    const now = Date.now(), [year] = await db.insert(S.fiscalYear).values({ companyId, code: `T${uniq()}`.slice(0, 15), startDate: new Date(now - 5 * 86_400_000), endDate: new Date(now + 5 * 86_400_000) }).returning();
+  const chequeOf = async (id: number) => (await list("RECEIVED")).rows.concat((await list("ISSUED")).rows).find((x: any) => x.id === id);
+  const voucher = async (id: number) => (await db.select().from(S.cashBankVoucher).where(orm.eq(S.cashBankVoucher.id, id)))[0];
+  const reverse = (id: number) => call("POST", `/api/cash-bank-vouchers/${id}/reverse?companyId=${companyId}`, { reason: "test", date: day });
+  const suggest = async (chequeId = 0) => (await call("GET", `/api/cheques/voucher-number?companyId=${companyId}&branchId=${branchId}&date=${day}${chequeId ? `&chequeId=${chequeId}` : ""}`)).body.number as string;
+
+  it("posts a voucher with the fee when an issued cheque clears, then locks it until the voucher is reversed", async () => {
     const id = await add("ISSUED", { fee: "10", instrument: "IPS" });
-    // with several accounts under the bank ledger, the voucher waits until one is named
-    if ((await db.select().from(S.subLedger).where(orm.eq(S.subLedger.generalLedgerId, bankId))).length > 1) {
-      const other = await add("ISSUED");
-      expect((await mark(other, "CLEARED", { bankSubLedgerId: null })).body.notice).toMatch(/needs a sub-ledger/);
-    }
     const cleared = await mark(id, "CLEARED");
-    expect(cleared.body.notice).toMatch(/Draft voucher CBV-/);
+    expect(cleared.status, cleared.body.message).toBe(200);
+    expect(cleared.body.notice).toMatch(/Voucher CBV-.* was posted/);
     const voucherId = (await voucherOf(id))!;
+    expect((await voucher(voucherId)).isPosted).toBe(true);
     const lines = await linesOf(voucherId);
     expect(lines.filter((l: any) => !l.isCashBankLine).map((l: any) => Number(l.debit)).sort((a: number, b: number) => a - b)).toEqual([10, 1000]);
     expect(Number(lines.find((l: any) => l.isCashBankLine).credit)).toBe(1010);
-    // a draft has not reached the ledger, so its money is still counted as owed
-    const before = (await list("ISSUED")).positions.find((p: any) => p.bankLedgerId === bankId);
-    expect(Number(before.pending)).toBeGreaterThanOrEqual(1010);
-    await db.delete(S.fiscalYear).where(orm.eq(S.fiscalYear.id, year.id));
-    expect((await mark(id, "BOUNCED")).body.notice).toMatch(/deleted/);
-    expect(await voucherOf(id)).toBeNull();
-    expect(await db.select().from(S.cashBankVoucher).where(orm.eq(S.cashBankVoucher.id, voucherId))).toEqual([]);
+    for (const next of ["BOUNCED", "PENDING"]) expect((await mark(id, next)).body.message).toMatch(/locked/);
+    expect((await reverse(voucherId)).status).toBeLessThan(300);
+    expect((await mark(id, "BOUNCED")).status).toBe(200);
   });
 
-  it("reverses a posted voucher when a received cheque bounces", async () => {
-    const id = await add("RECEIVED", { drawerBank: "nabil bank", issuerType: "F" });
-    expect((await mark(id, "CLEARED")).body.notice).toMatch(/choose the bank/);
-    await mark(id, "PENDING");
-    expect((await mark(id, "CLEARED", { bankLedgerId: bankId })).body.notice).toMatch(/Draft voucher/);
-    const voucherId = (await voucherOf(id))!;
-    const posted = await call("POST", `/api/cash-bank-vouchers/${voucherId}/post?companyId=${companyId}`, {});
-    expect(posted.status, posted.body.message).toBe(200);
-    expect((await mark(id, "BOUNCED")).body.notice).toMatch(/reversed/);
-    expect(await db.select().from(S.cashBankVoucher).where(orm.eq(S.cashBankVoucher.reversalOfId, voucherId))).toHaveLength(1);
+  it("keeps a voucher number for each cheque and posts with it", async () => {
+    const first = await suggest();
+    const id = await add("RECEIVED", { drawerBank: "nabil bank" });
+    expect((await chequeOf(id)).voucherNo).toBe(first);
+    expect(await suggest()).not.toBe(first); // taken
+    const own = `R-${uniq()}`;
+    const typed = await add("RECEIVED", { voucherNumber: own });
+    const clash = await call("POST", "/api/cheques", { companyId, branchId, direction: "RECEIVED", partyId, chequeNumber: `V${uniq()}`, chequeDate: day, entryDate: day, amount: "5", voucherNumber: own });
+    expect(clash.status).toBe(409);
+    expect((await mark(typed, "CLEARED", { bankLedgerId: bankId })).body.notice).toContain(own);
+    await mark(id, "CLEARED", { bankLedgerId: bankId });
+    expect((await voucher((await voucherOf(id))!)).voucherNumber).toBe(first);
+  });
+
+  it("takes part payments until the cheque is cleared", async () => {
+    const id = await add("RECEIVED", { drawerBank: "nabil bank" });
+    const part = (amount: string) => mark(id, "PARTIAL", { amount, bankLedgerId: bankId, instrumentType: "ONLINE_TRANSFER" });
+    expect((await part("")).status).toBe(400);
+    expect((await part("1000.01")).status).toBe(400);
+    const one = await part("400");
+    expect(one.status, one.body.message).toBe(200);
+    expect(await chequeOf(id)).toMatchObject({ status: "PARTIAL", paid: "400.00" });
+    expect((await mark(id, "PENDING")).status).toBe(409);
+    const two = await part("600"); // the rest
+    expect(two.status, two.body.message).toBe(200);
+    const row = await chequeOf(id);
+    expect(row).toMatchObject({ status: "CLEARED", paid: "1000.00" });
+    expect(row.voucherNo.split(", ")).toHaveLength(2);
+    // reversing the last part frees what it paid
+    expect((await reverse((await voucherOf(id))!)).status).toBeLessThan(300);
+    expect((await chequeOf(id)).paid).toBe("400.00");
+    expect((await mark(id, "PARTIAL", { amount: "600", bankLedgerId: bankId })).status).toBe(200);
+  });
+
+  it("leaves the status alone when the voucher cannot be posted", async () => {
+    const id = await add("RECEIVED");
+    const r = await mark(id, "CLEARED");
+    expect(r.status).toBe(400);
+    expect(await chequeOf(id)).toMatchObject({ status: "PENDING", paid: "0.00" });
   });
 
   it("saves the party's bank once, and records a follow-up", async () => {

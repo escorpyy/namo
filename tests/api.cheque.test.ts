@@ -22,21 +22,34 @@ describe.skipIf(!DB_READY)("cheque register (API)", () => {
   });
   afterAll(async () => { await close?.(); });
 
+  it("corrects the status date of an unpaid cheque", async () => {
+    const made = await call("POST", "/api/cheques", { ...body, chequeNumber: `D${uniq()}` });
+    const set = (date: string) => call("POST", `/api/cheques/${made.body.id}/status-date`, { companyId, date });
+    expect((await set("2026-01-03")).status).toBe(200);
+    const history = await call("GET", `/api/cheques/${made.body.id}/history?companyId=${companyId}`);
+    expect(history.body.map((h: any) => h.eventDate)).toEqual(["2026-01-03"]);
+  });
+
   it("adds, refuses a duplicate, follows the status rules and keeps history", async () => {
     const made = await call("POST", "/api/cheques", body);
     expect(made.status, made.body.message).toBe(201);
     expect((await call("POST", "/api/cheques", body)).status).toBe(409);
     const edited = await call("PUT", `/api/cheques/${made.body.id}`, { ...body, amount: "1600", instrument: "IPS", fee: "10" });
     expect(edited.status, edited.body.message).toBe(200);
-    const mark = (status: string, date: string) => call("POST", `/api/cheques/${made.body.id}/status`, { companyId, status, date });
+    const { db } = await import("../server/db");
+    const S = await import("../server/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [account] = await db.select().from(S.subLedger).where(eq(S.subLedger.generalLedgerId, body.bankLedgerId as number));
+    const mark = (status: string, date: string) => call("POST", `/api/cheques/${made.body.id}/status`, { companyId, status, date, bankSubLedgerId: account?.id ?? null });
     expect((await mark("CLEARED", "2026-01-05")).status).toBe(400); // before the cheque date
     expect((await mark("DEPOSITED", "2026-01-11")).status).toBe(409); // not a status of an issued cheque
-    expect((await mark("CLEARED", "2026-01-12")).status).toBe(200);
+    const cleared = await mark("CLEARED", "2026-01-12");
+    expect(cleared.status, cleared.body.message).toBe(200);
     const history = await call("GET", `/api/cheques/${made.body.id}/history?companyId=${companyId}`);
     expect(history.body.map((h: any) => h.status)).toEqual(["PENDING", "CLEARED"]);
     const list = await call("GET", `/api/cheques?companyId=${companyId}&branchId=${body.branchId}&direction=ISSUED`);
     const row = list.body.rows.find((r: any) => r.id === made.body.id);
-    expect(row).toMatchObject({ status: "CLEARED", instrument: "IPS", voucherNo: null });
+    expect(row).toMatchObject({ status: "CLEARED", instrument: "IPS", paid: "1600.00" });
     expect((await call("PUT", `/api/cheques/${made.body.id}`, body)).status).toBe(409); // cleared cheques are not editable
   });
 });

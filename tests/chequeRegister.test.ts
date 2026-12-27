@@ -5,7 +5,7 @@ import { chequeColumns, chequeDimensions, filterCheques, layoutCheques, stackCol
 const row = (over: Partial<ChequeRow>): ChequeRow => ({
   id: 1, partyId: 1, party: "Ram", bankLedgerId: null, bank: null, drawerBank: "NABIL", chequeNumber: "1", chequeDate: "2026-12-01", amount: "100.10",
   status: "PENDING", statusDate: "2026-12-01", remarks: "", refNo: "", issuerName: "", issuerType: "", agentId: null, agent: null, instrument: "CHEQUE",
-  fee: "0", voucherNo: null, voucherId: null, followUp: "", nextFollowUpDate: null, phone: "", ...over,
+  fee: "0", voucherNo: null, paid: "0.00", reserved: "", voucherId: null, followUp: "", nextFollowUpDate: null, phone: "", ...over,
 });
 const rows = [row({}), row({ id: 2, party: "Sita", amount: "200.20" }), row({ id: 3, status: "CLEARED", chequeDate: "2026-11-01", voucherNo: "R-7" })];
 const dimensions = chequeDimensions("RECEIVED", "AD", "2026-12-27");
@@ -13,7 +13,7 @@ const dimensions = chequeDimensions("RECEIVED", "AD", "2026-12-27");
 describe("cheque register", () => {
   it("has one voucher column and no AD columns", () => {
     const labels = chequeColumns("RECEIVED", "BS", "2026-12-27").map((c) => c.label);
-    expect(labels).toContain("R.No");
+    expect(labels).toContain("Voucher no.");
     expect(labels).not.toContain("Voucher");
     expect(labels.filter((l) => l.includes("(AD)"))).toEqual([]);
   });

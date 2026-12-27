@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { actorOf, companyOf, idOf, optWhole, pick, q, whole } from "./_input";
 import { HttpError, wrap } from "./_util";
-import { chequeHistory, followUpCheque, listCheques, saveCheque, setChequeStatus } from "../services/cheque";
+import { chequeHistory, followUpCheque, listCheques, saveCheque, setChequeStatus, setStatusDate, suggestVoucherNumber } from "../services/cheque";
 
 export const chequeRouter = Router();
 
@@ -18,6 +18,10 @@ const text = (v: unknown, name: string, max: number, required = false) => {
 
 chequeRouter.get("/", wrap(async (req, res) => {
   res.json(await listCheques(companyOf(req), whole(q(req, "branchId"), "branchId"), directionOf(q(req, "direction"))));
+}));
+chequeRouter.get("/voucher-number", wrap(async (req, res) => {
+  const chequeId = optWhole(q(req, "chequeId"), "chequeId") ?? null;
+  res.json({ number: await suggestVoucherNumber(companyOf(req), whole(q(req, "branchId"), "branchId"), text(q(req, "date"), "date", 10, true), chequeId) });
 }));
 chequeRouter.get("/:id/history", wrap(async (req, res) => {
   res.json(await chequeHistory(companyOf(req), idOf(req)));
@@ -36,6 +40,7 @@ async function chequeBody(req: Request) {
     companyId: whole(req.body.companyId, "companyId"), branchId: whole(req.body.branchId, "branchId"), direction: directionOf(req.body.direction),
     partyId: whole(req.body.partyId, "partyId"), bankLedgerId: optWhole(req.body.bankLedgerId, "bankLedgerId") ?? null,
     drawerBank: text(b.drawerBank, "drawerBank", 50), chequeNumber: text(b.chequeNumber, "chequeNumber", 30, true),
+    voucherNumber: text(req.body.voucherNumber, "voucherNumber", 30),
     chequeDate: text(b.chequeDate, "chequeDate", 10, true), entryDate: text(b.entryDate, "entryDate", 10, true),
     amount, remarks: text(b.remarks, "remarks", 200), userId: (await actorOf(req)).userId,
   };
@@ -51,7 +56,11 @@ chequeRouter.post("/:id/status", wrap(async (req, res) => {
   res.json(await setChequeStatus({
     companyId: whole(req.body.companyId, "companyId"), id: idOf(req), status,
     date: text(req.body.date, "date", 10, true), note: text(req.body.note, "note", 200), bankLedgerId: optWhole(req.body.bankLedgerId, "bankLedgerId") ?? null, bankSubLedgerId: optWhole(req.body.bankSubLedgerId, "bankSubLedgerId") ?? null, userId: (await actorOf(req)).userId,
+    voucherNumber: text(req.body.voucherNumber, "voucherNumber", 30), amount: text(req.body.amount, "amount", 15), instrumentType: text(req.body.instrumentType, "instrumentType", 20),
   }));
+}));
+chequeRouter.post("/:id/status-date", wrap(async (req, res) => {
+  res.json(await setStatusDate({ companyId: whole(req.body?.companyId, "companyId"), id: idOf(req), date: text(req.body.date, "date", 10, true), userId: (await actorOf(req)).userId }));
 }));
 chequeRouter.post("/:id/follow-up", wrap(async (req, res) => {
   res.json(await followUpCheque({

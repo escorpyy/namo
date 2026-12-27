@@ -1,12 +1,12 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db";
 import { setAuditContext } from "../db/audit";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
-import { NEXT_STATUS, type ChequeDirection, type ChequeStatus } from "../../shared/cheque";
+import { allowedNext, type ChequeDirection, type ChequeStatus } from "../../shared/cheque";
 import { type Tx, assertBranch, parseDate, resolveFiscalYear, today } from "./purchase/common";
-import { createVoucher, deleteVoucher, ledgerBalance, reverseVoucher } from "./cashBankVoucher";
+import { createVoucher, deleteVoucher, ledgerBalance, nextVoucherNumber } from "./cashBankVoucher";
 import { formatPaise } from "../../shared/cashBankVoucher";
 import { toCents } from "../../shared/decimal";
 import { leaves } from "../../shared/cheque";
@@ -15,10 +15,13 @@ import { lockCompanyMasters } from "./masterWriteLock";
 
 export type ChequeInput = {
   companyId: number; branchId: number; direction: ChequeDirection; partyId: number; bankLedgerId: number | null;
-  drawerBank: string; refNo: string; issuerName: string; issuerType: string; agentId: number | null; instrument: string; fee: string; chequeNumber: string; chequeDate: string; amount: string; entryDate: string; remarks: string; userId: number | null;
+  drawerBank: string; refNo: string; issuerName: string; issuerType: string; agentId: number | null; instrument: string; fee: string; voucherNumber?: string; chequeNumber: string; chequeDate: string; amount: string; entryDate: string; remarks: string; userId: number | null;
 };
 
 const day = (v: string, field: string) => parseDate(v, field).toISOString().slice(0, 10);
+// a voucher counts while it is posted and not reversed
+const live = (v: string) => sql.raw(`${v}."isPosted" and not exists (select 1 from "CashBankVoucher" r where r."reversalOfId" = ${v}.id and r."isPosted")`);
+const cashOrBankOf = (companyId: number) => and(eq(S.generalLedger.companyId, companyId), eq(S.generalLedger.isCashOrBank, true), eq(S.generalLedger.isActive, true));
 const banksOf = (companyId: number) => and(eq(S.generalLedger.companyId, companyId), eq(S.generalLedger.isCashOrBank, true),
   eq(S.generalLedger.postsToCashBook, false), eq(S.generalLedger.isActive, true));
 
@@ -32,6 +35,9 @@ export async function listCheques(companyId: number, branchId: number, direction
       amount: S.cheque.amount, refNo: S.cheque.refNo, issuerName: S.cheque.issuerName, issuerType: S.cheque.issuerType,
       agentId: S.cheque.agentId, agent: S.agent.name, instrument: S.cheque.instrument, fee: S.cheque.fee,
       followUp: S.cheque.followUp, nextFollowUpDate: S.cheque.nextFollowUpDate, voucherId: S.cheque.voucherId,
+      reserved: S.cheque.voucherNumber,
+      paid: sql<string>`coalesce((select sum(p.amount) from "ChequePayment" p join "CashBankVoucher" v on v.id = p."voucherId" where p."chequeId" = "Cheque".id and ${live("v")}), 0)::numeric(14,2)::text`,
+      paidVouchers: sql<string | null>`(select string_agg(v."voucherNumber", ', ' order by p.id) from "ChequePayment" p join "CashBankVoucher" v on v.id = p."voucherId" where p."chequeId" = "Cheque".id and ${live("v")})`,
       linkedVoucher: sql<string | null>`(select v."voucherNumber" || case when v."isPosted" then '' else ' (draft)' end from "CashBankVoucher" v where v.id = "Cheque"."voucherId")`,
       phone: sql<string>`coalesce(nullif("Party"."mobile", ''), "Party"."phone", '')`,
       // Rasid / voucher number: posted, unreversed Cash / Bank Vouchers carrying this cheque number for this party, in the same direction.
@@ -71,10 +77,12 @@ export async function listCheques(companyId: number, branchId: number, direction
   // Banks kept as one ledger with a sub-ledger per account: the voucher has to say which account.
   const subAccounts = await db.select({ id: S.subLedger.id, ledgerId: S.subLedger.generalLedgerId, name: S.subLedger.name }).from(S.subLedger)
     .innerJoin(S.generalLedger, eq(S.generalLedger.id, S.subLedger.generalLedgerId))
-    .where(and(banksOf(companyId), eq(S.generalLedger.requiresSubLedger, true), eq(S.subLedger.isActive, true))).orderBy(asc(S.subLedger.name));
+    .where(and(cashOrBankOf(companyId), eq(S.generalLedger.requiresSubLedger, true), eq(S.subLedger.isActive, true))).orderBy(asc(S.subLedger.name));
   return {
     subAccounts,
-    rows: rows.map(({ linkedVoucher, ...r }) => ({ ...r, voucherNo: linkedVoucher ?? r.voucherNo })),
+    rows: rows.map(({ linkedVoucher, paidVouchers, ...r }) => ({ ...r, voucherNo: paidVouchers ?? linkedVoucher ?? r.voucherNo ?? (r.reserved || null) })),
+    payLedgers: await db.select({ id: S.generalLedger.id, code: S.generalLedger.code, name: S.generalLedger.name, cash: S.generalLedger.postsToCashBook, requiresSubLedger: S.generalLedger.requiresSubLedger })
+      .from(S.generalLedger).where(cashOrBankOf(companyId)).orderBy(asc(S.generalLedger.name)),
     positions: direction === "ISSUED" ? await bankPositions(companyId, branchId, banks.map((b) => b.id)) : [],
     templates, parties, banks, agents, partyBanks, settings,
     books: books.map((b) => ({ bankLedgerId: b.bankLedgerId, ...leaves(b.startNo, b.endNo, used.filter((u) => u.bank === b.bankLedgerId).map((u) => u.no)) })),
@@ -91,10 +99,11 @@ async function bankPositions(companyId: number, branchId: number, bankIds: numbe
   try { fy = await resolveFiscalYear(db as any, companyId, asOf); }
   catch (e) { if (e instanceof HttpError) return []; throw e; }
   const owed = (await db.execute(sql`
-    select c."bankLedgerId" as bank, sum(c.amount + c.fee)::text as total from "Cheque" c
+    select c."bankLedgerId" as bank, sum(c.amount + c.fee - coalesce((select sum(p.amount) from "ChequePayment" p join "CashBankVoucher" pv on pv.id = p."voucherId"
+      where p."chequeId" = c.id and ${live("pv")}), 0))::text as total from "Cheque" c
     left join "CashBankVoucher" v on v.id = c."voucherId"
     where c."companyId" = ${companyId} and c."branchId" = ${branchId} and c.direction = 'ISSUED'
-      and (c.status = 'PENDING' or (c.status = 'CLEARED' and v.id is not null and not v."isPosted"))
+      and (c.status in ('PENDING','PARTIAL') or (c.status = 'CLEARED' and v.id is not null and not v."isPosted"))
     group by c."bankLedgerId"`)) as unknown as { bank: number; total: string }[];
   return Promise.all(bankIds.map(async (bankLedgerId) => {
     const balance = await ledgerBalance(db, { companyId, branchId, fiscalYear: fy.code, generalLedgerId: bankLedgerId, asOf });
@@ -110,12 +119,13 @@ export async function saveCheque(i: ChequeInput, id?: number) {
   const chequeDate = day(i.chequeDate, "chequeDate"), entryDate = day(i.entryDate, "entryDate");
   return db.transaction(async (tx) => {
     await setAuditContext(tx, { userId: i.userId });
-    let direction = i.direction;
+    let direction = i.direction, kept = "";
     if (id) {
       const [old] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, id), eq(S.cheque.companyId, i.companyId))).for("update");
       if (!old) throw new HttpError(404, "Cheque not found.");
       if (old.status !== "PENDING") throw new HttpError(409, "Only a pending cheque can be edited. Change its status to Pending first.");
       direction = old.direction as ChequeDirection;
+      kept = old.voucherNumber;
     }
     const received = direction === "RECEIVED";
     const [p] = await tx.select({ id: S.party.id }).from(S.party).where(and(eq(S.party.id, i.partyId), eq(S.party.companyId, i.companyId)));
@@ -134,7 +144,11 @@ export async function saveCheque(i: ChequeInput, id?: number) {
         : eq(S.cheque.bankLedgerId, i.bankLedgerId!),
     ));
     if (dup) throw new HttpError(409, `Cheque ${number} is already in the register.`, "chequeNumber");
+    let voucherNumber = i.voucherNumber?.trim() || kept;
+    if (voucherNumber && voucherNumber !== kept) await assertNumberFree(tx, i.branchId, voucherNumber, id ?? 0);
+    if (!voucherNumber) voucherNumber = await numberFor(tx, i.companyId, i.branchId, entryDate);
     const values = {
+      voucherNumber,
       partyId: i.partyId, bankLedgerId: i.bankLedgerId, drawerBank, chequeNumber: number, chequeDate, amount: i.amount,
       refNo: i.refNo, issuerName: i.issuerName, issuerType: i.issuerType, agentId: i.agentId, remarks: i.remarks,
       instrument: received ? "CHEQUE" : i.instrument, fee: received ? "0" : i.fee,
@@ -172,7 +186,52 @@ async function assertBank(tx: any, companyId: number, id: number) {
 }
 
 type Cheque = typeof S.cheque.$inferSelect;
-type StatusInput = { companyId: number; id: number; status: ChequeStatus; date: string; note: string; bankLedgerId: number | null; bankSubLedgerId: number | null; userId: number | null };
+type StatusInput = {
+  companyId: number; id: number; status: ChequeStatus; date: string; note: string; bankLedgerId: number | null; bankSubLedgerId: number | null; userId: number | null;
+  voucherNumber?: string; amount?: string; instrumentType?: string;
+};
+
+// The next voucher number of the date's fiscal year; "" when no fiscal year covers the date (the voucher is then numbered when made).
+async function numberFor(tx: Tx, companyId: number, branchId: number, date: string) {
+  let fy: { code: string };
+  try { fy = await resolveFiscalYear(tx, companyId, parseDate(date, "date")); }
+  catch (e) { if (e instanceof HttpError) return ""; throw e; }
+  return nextVoucherNumber(tx, branchId, fy.code);
+}
+
+// A kept number is used again only in its own fiscal year.
+async function numberOfCheque(tx: Tx, c: Cheque, date: string) {
+  const next = await numberFor(tx, c.companyId, c.branchId, date);
+  if (!c.voucherNumber) return next;
+  const [used] = await tx.select({ id: S.cashBankVoucher.id }).from(S.cashBankVoucher)
+    .where(and(eq(S.cashBankVoucher.branchId, c.branchId), eq(S.cashBankVoucher.voucherNumber, c.voucherNumber)));
+  const otherYear = c.voucherNumber.startsWith("CBV-") && !!next && c.voucherNumber.replace(/\d+$/, "") !== next.replace(/\d+$/, "");
+  return used || otherYear ? next : c.voucherNumber;
+}
+
+async function assertNumberFree(tx: Tx, branchId: number, number: string, chequeId: number) {
+  const [taken] = (await tx.execute(sql`
+    select 1 from "CashBankVoucher" where "branchId" = ${branchId} and "voucherNumber" = ${number}
+    union all select 1 from "Cheque" where "branchId" = ${branchId} and "voucherNumber" = ${number} and id <> ${chequeId}`)) as unknown as unknown[];
+  if (taken) throw new HttpError(409, `Voucher number ${number} is already used.`, "voucherNumber");
+}
+
+export async function suggestVoucherNumber(companyId: number, branchId: number, date: string, chequeId: number | null) {
+  await assertBranch(db as any, companyId, branchId);
+  const on = day(date, "date");
+  return db.transaction(async (tx) => {
+    if (!chequeId) return numberFor(tx, companyId, branchId, on);
+    const [c] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, chequeId), eq(S.cheque.companyId, companyId), eq(S.cheque.branchId, branchId)));
+    if (!c) throw new HttpError(404, "Cheque not found.");
+    return numberOfCheque(tx, c, on);
+  });
+}
+
+async function paidOn(tx: Tx, chequeId: number) {
+  const [r] = (await tx.execute(sql`select coalesce(sum(p.amount), 0)::text as n from "ChequePayment" p
+    join "CashBankVoucher" v on v.id = p."voucherId" where p."chequeId" = ${chequeId} and ${live("v")}`)) as unknown as { n: string }[];
+  return toCents(r.n);
+}
 
 export async function setChequeStatus(i: StatusInput) {
   const date = day(i.date, "date");
@@ -180,88 +239,128 @@ export async function setChequeStatus(i: StatusInput) {
     await setAuditContext(tx, { userId: i.userId });
     const [c] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, i.id), eq(S.cheque.companyId, i.companyId))).for("update");
     if (!c) throw new HttpError(404, "Cheque not found.");
-    if (!NEXT_STATUS[c.direction as ChequeDirection][c.status as ChequeStatus]?.includes(i.status))
-      throw new HttpError(409, `A ${c.status.toLowerCase()} cheque cannot be marked ${i.status.toLowerCase()}.`, "status");
+    const paid = await paidOn(tx, c.id), amount = toCents(c.amount);
+    if (!allowedNext(c.direction as ChequeDirection, c.status as ChequeStatus, paid, amount).includes(i.status)) {
+      throw new HttpError(409, c.status === "CLEARED" && paid > 0n
+        ? "This cheque is cleared and locked. Reverse its voucher in Cash / Bank Voucher to change it."
+        : `A ${c.status.toLowerCase()} cheque cannot be marked ${i.status.toLowerCase()}.`, "status");
+    }
     if (date < c.statusDate) throw new HttpError(400, `The date cannot be before the last status date (${c.statusDate}).`, "date");
     if (i.status === "CLEARED" && date < c.chequeDate) throw new HttpError(400, "A cheque cannot clear before its cheque date.", "date");
-    const chooses = (i.status === "DEPOSITED" || i.status === "CLEARED") && c.direction === "RECEIVED";
+    const pays = i.status === "PARTIAL" || i.status === "CLEARED";
+    const chooses = c.direction === "RECEIVED" && (i.status === "DEPOSITED" || i.status === "CLEARED");
     const bankLedgerId = chooses && i.bankLedgerId ? i.bankLedgerId : c.bankLedgerId;
     if (i.status === "DEPOSITED" && !bankLedgerId) throw new HttpError(400, "Choose the bank it was deposited to.", "bankLedgerId");
     if (chooses && bankLedgerId) await assertBank(tx, i.companyId, bankLedgerId);
 
     let voucherId = c.voucherId;
     let notice = "";
-    // Leaving CLEARED takes the voucher back. If that is not possible (locked period) the status does not change either.
-    if (c.status === "CLEARED" && voucherId) {
-      notice = await undoVoucher(tx, c, voucherId, date, i);
+    // A draft voucher left by the register goes with the status that made it.
+    if (voucherId && paid === 0n) {
+      const [v] = await tx.select().from(S.cashBankVoucher).where(eq(S.cashBankVoucher.id, voucherId));
+      if (v && !v.isPosted) {
+        await deleteVoucher(voucherId, c.companyId, { userId: i.userId }, { tx });
+        notice = `Draft voucher ${v.voucherNumber} was deleted.`;
+      }
       voucherId = null;
     }
-    await tx.update(S.cheque).set({ status: i.status, statusDate: date, bankLedgerId, voucherId }).where(eq(S.cheque.id, c.id));
-    if (i.status === "CLEARED") notice = await makeVoucher(tx, { ...c, bankLedgerId, voucherId }, date, i.userId, i.bankSubLedgerId);
-    await tx.insert(S.chequeEvent).values({ chequeId: c.id, status: i.status, eventDate: date, note: i.note.trim(), createdBy: i.userId });
+
+    let status = i.status, note = i.note.trim(), voucherNumber = c.voucherNumber;
+    if (pays) {
+      const balance = amount - paid;
+      let part = balance;
+      if (status === "PARTIAL") {
+        part = /^\d{1,12}(\.\d{1,2})?$/.test(i.amount ?? "") ? toCents(i.amount!) : 0n;
+        if (part <= 0n) throw new HttpError(400, "Enter the amount paid now.", "amount");
+        if (part > balance) throw new HttpError(400, `Only ${formatPaise(balance)} is left on this cheque.`, "amount");
+        if (part === balance) status = "CLEARED"; // the last part clears it
+      }
+      const made = await postPayment(tx, { ...c, bankLedgerId }, { ...i, status, date, part, first: paid === 0n, final: status === "CLEARED", asPart: i.status === "PARTIAL" });
+      voucherId = made.voucherId;
+      notice = made.notice;
+      note = [status === "PARTIAL" || paid > 0n ? `Paid ${formatPaise(part)}` : "", made.number, note].filter(Boolean).join(" · ").slice(0, 200);
+    }
+    // A cheque that will never be paid gives its unused number back.
+    if (status === "RETURNED" || status === "CANCELLED") voucherNumber = "";
+    await tx.update(S.cheque).set({ status, statusDate: date, bankLedgerId, voucherId, voucherNumber }).where(eq(S.cheque.id, c.id));
+    await tx.insert(S.chequeEvent).values({ chequeId: c.id, status, eventDate: date, note, createdBy: i.userId });
     return { id: c.id, notice };
   });
 }
 
-async function undoVoucher(tx: Tx, c: Cheque, voucherId: number, date: string, i: StatusInput) {
-  const [v] = await tx.select().from(S.cashBankVoucher).where(eq(S.cashBankVoucher.id, voucherId));
-  if (!v) return "";
-  if (!v.isPosted) {
-    await deleteVoucher(voucherId, c.companyId, { userId: i.userId }, { tx });
-    return `Draft voucher ${v.voucherNumber} was deleted.`;
-  }
-  const [reversed] = await tx.select({ id: S.cashBankVoucher.id }).from(S.cashBankVoucher).where(eq(S.cashBankVoucher.reversalOfId, voucherId));
-  if (reversed) return "";
-  await reverseVoucher(voucherId, c.companyId, { userId: i.userId }, { tx, date, reason: `Cheque ${c.chequeNumber} marked ${i.status.toLowerCase()}` });
-  return `Voucher ${v.voucherNumber} was reversed.`;
-}
-
-// Makes a DRAFT voucher for a cleared cheque; the user checks and posts it. A voucher that cannot be made never stops the cheque
-// from being marked cleared: the reason is told instead.
-async function makeVoucher(tx: Tx, c: Cheque, date: string, userId: number | null, chosenSub: number | null) {
+// Posts the Cash / Bank Voucher of a clearing or a part payment. A voucher that cannot be posted stops the status change.
+async function postPayment(tx: Tx, c: Cheque, i: StatusInput & { part: bigint; first: boolean; final: boolean; asPart: boolean }) {
   const received = c.direction === "RECEIVED";
-  if (!c.bankLedgerId) return "No voucher made: choose the bank the cheque was deposited to.";
   const [party] = await tx.select({ ledger: S.party.generalLedgerId }).from(S.party).where(eq(S.party.id, c.partyId));
-  const [typed] = (await tx.execute(sql`
-    select v."voucherNumber" as no from "CashBankVoucher" v
-    join "CashBankVoucherLine" b on b."cashBankVoucherId" = v.id and b."isCashBankLine" and b."chequeNumber" = ${c.chequeNumber}
-    join "CashBankVoucherLine" l on l."cashBankVoucherId" = v.id and not l."isCashBankLine" and l."generalLedgerId" = ${party.ledger}
-    where v."companyId" = ${c.companyId} and v."branchId" = ${c.branchId} and v."reversalOfId" is null
-      and not exists (select 1 from "CashBankVoucher" r where r."reversalOfId" = v.id)
-      and case when ${received} then l.credit > 0 else l.debit > 0 end limit 1`)) as unknown as { no: string }[];
-  if (typed) return `No voucher made: ${typed.no} already has this cheque number.`;
+  // Already entered by hand in Cash / Bank Voucher: link that voucher instead of paying twice.
+  if (i.first && i.final) {
+    const [typed] = (await tx.execute(sql`
+      select v.id, v."voucherNumber" as no, v."isPosted" as posted from "CashBankVoucher" v
+      join "CashBankVoucherLine" b on b."cashBankVoucherId" = v.id and b."isCashBankLine" and b."chequeNumber" = ${c.chequeNumber}
+      join "CashBankVoucherLine" l on l."cashBankVoucherId" = v.id and not l."isCashBankLine" and l."generalLedgerId" = ${party.ledger}
+      where v."companyId" = ${c.companyId} and v."branchId" = ${c.branchId} and v."reversalOfId" is null
+        and not exists (select 1 from "CashBankVoucher" r where r."reversalOfId" = v.id)
+        and not exists (select 1 from "ChequePayment" p where p."voucherId" = v.id)
+        and case when ${received} then l.credit > 0 else l.debit > 0 end limit 1`)) as unknown as { id: number; no: string; posted: boolean }[];
+    if (typed && !typed.posted) throw new HttpError(409, `Draft voucher ${typed.no} already has this cheque number. Post or delete it first.`, "voucherNumber");
+    if (typed) {
+      await tx.insert(S.chequePayment).values({ chequeId: c.id, voucherId: typed.id, amount: formatPaise(i.part) });
+      return { voucherId: typed.id, number: typed.no, notice: `${typed.no} already has this cheque number, so no new voucher was made.` };
+    }
+  }
 
-  const amount = formatPaise(toCents(c.amount)), fee = toCents(c.fee);
-  const lines = [{ generalLedgerId: party.ledger, receipt: received ? amount : "", payment: received ? "" : amount }];
+  // Clearing goes through the bank; a part payment may come through any cash or bank ledger.
+  const ledgerId = i.asPart ? i.bankLedgerId ?? c.bankLedgerId : c.bankLedgerId;
+  if (!ledgerId) throw new HttpError(400, "Choose the cash / bank ledger.", "bankLedgerId");
+  const byCheque = i.asPart ? i.instrumentType || "OTHER" : c.instrument === "IPS" ? "ONLINE_TRANSFER" : "CHEQUE";
+
+  const value = formatPaise(i.part), fee = toCents(c.fee);
+  const narration = `Cheque ${c.chequeNumber} ${i.final ? "cleared" : "part payment"}`;
+  const lines = [{ generalLedgerId: party.ledger, receipt: received ? value : "", payment: received ? "" : value }];
   let feeNote = "";
-  // A ledger that needs a sub-ledger gets its only active one; with several, the voucher is refused and the reason is shown.
-  const onlySub = async (ledgerId: number) => {
-    const subs = await tx.select({ id: S.subLedger.id }).from(S.subLedger).where(and(eq(S.subLedger.generalLedgerId, ledgerId), eq(S.subLedger.isActive, true))).limit(2);
-    const [gl] = await tx.select({ needs: S.generalLedger.requiresSubLedger }).from(S.generalLedger).where(eq(S.generalLedger.id, ledgerId));
+  // A ledger that needs a sub-ledger gets its only active one; with several, one has to be named.
+  const onlySub = async (id: number) => {
+    const subs = await tx.select({ id: S.subLedger.id }).from(S.subLedger).where(and(eq(S.subLedger.generalLedgerId, id), eq(S.subLedger.isActive, true))).limit(2);
+    const [gl] = await tx.select({ needs: S.generalLedger.requiresSubLedger }).from(S.generalLedger).where(eq(S.generalLedger.id, id));
     return gl?.needs && subs.length === 1 ? subs[0].id : null;
   };
-  if (!received && fee > 0n) {
+  if (i.final && !received && fee > 0n) {
     const [setting] = await tx.select({ ledger: S.bankSetting.feeLedgerId }).from(S.bankSetting)
-      .where(and(eq(S.bankSetting.companyId, c.companyId), eq(S.bankSetting.bankLedgerId, c.bankLedgerId), eq(S.bankSetting.isActive, true)));
+      .where(and(eq(S.bankSetting.companyId, c.companyId), eq(S.bankSetting.bankLedgerId, c.bankLedgerId ?? ledgerId), eq(S.bankSetting.isActive, true)));
     if (setting?.ledger) lines.push({ generalLedgerId: setting.ledger, receipt: "", payment: formatPaise(fee) });
     else feeNote = " The fee was left out: set the Bank Charges Ledger in Our Bank Settings.";
   }
-  const bankSub = chosenSub ?? await onlySub(c.bankLedgerId);
-  const entries = await Promise.all(lines.map(async (l) => ({ ...l, subLedgerId: await onlySub(l.generalLedgerId) })));
-  try {
-    // A savepoint, so a refused voucher leaves nothing behind and the status change stays.
-    const made = await tx.transaction((sp) => createVoucher({
-      companyId: c.companyId, branchId: c.branchId, voucherDate: date, cashBankLedgerId: c.bankLedgerId!, cashBankSubLedgerId: bankSub,
-      instrumentType: c.instrument === "IPS" ? "ONLINE_TRANSFER" : "CHEQUE", chequeNumber: c.chequeNumber, chequeDate: c.chequeDate,
-      payeeReference: c.issuerName, remarks: `Cheque ${c.chequeNumber} cleared`, lines: entries,
-    }, { userId }, { tx: sp as Tx }));
-    await tx.update(S.cheque).set({ voucherId: made.id }).where(eq(S.cheque.id, c.id));
-    const [v] = await tx.select({ no: S.cashBankVoucher.voucherNumber }).from(S.cashBankVoucher).where(eq(S.cashBankVoucher.id, made.id));
-    return `Draft voucher ${v.no} was made. Check and post it.${feeNote}`;
-  } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
-    return `No voucher made: ${e.message}`;
-  }
+  const bankSub = i.bankSubLedgerId ?? await onlySub(ledgerId);
+  const entries = await Promise.all(lines.map(async (l) => ({ ...l, narration, subLedgerId: await onlySub(l.generalLedgerId) })));
+
+  let number = i.voucherNumber?.trim() || "";
+  if (number) await assertNumberFree(tx, c.branchId, number, c.id);
+  else number = await numberOfCheque(tx, c, i.date);
+  const made = await createVoucher({
+    companyId: c.companyId, branchId: c.branchId, voucherDate: i.date, cashBankLedgerId: ledgerId, cashBankSubLedgerId: bankSub,
+    instrumentType: byCheque, chequeNumber: c.chequeNumber, chequeDate: c.chequeDate,
+    payeeReference: c.issuerName, remarks: narration, lines: entries,
+  }, { userId: i.userId }, { tx, post: true, voucherNumber: number });
+  await tx.insert(S.chequePayment).values({ chequeId: c.id, voucherId: made.id, amount: value });
+  const [v] = await tx.select({ no: S.cashBankVoucher.voucherNumber }).from(S.cashBankVoucher).where(eq(S.cashBankVoucher.id, made.id));
+  return { voucherId: made.id, number: v.no, notice: `Voucher ${v.no} was posted.${feeNote}` };
+}
+
+// Corrects the date of the current status. A status with a voucher keeps the voucher's date.
+export async function setStatusDate(i: { companyId: number; id: number; date: string; userId: number | null }) {
+  const date = day(i.date, "date");
+  return db.transaction(async (tx) => {
+    await setAuditContext(tx, { userId: i.userId });
+    const [c] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, i.id), eq(S.cheque.companyId, i.companyId))).for("update");
+    if (!c) throw new HttpError(404, "Cheque not found.");
+    if ((c.status === "CLEARED" || c.status === "PARTIAL") && await paidOn(tx, c.id) > 0n)
+      throw new HttpError(409, "The date of a paid cheque is its voucher date. Reverse the voucher to change it.", "date");
+    const [last, before] = await tx.select().from(S.chequeEvent).where(eq(S.chequeEvent.chequeId, c.id)).orderBy(desc(S.chequeEvent.id)).limit(2);
+    if (before && date < before.eventDate) throw new HttpError(400, `The date cannot be before the earlier status (${before.eventDate}).`, "date");
+    await tx.update(S.cheque).set({ statusDate: date }).where(eq(S.cheque.id, c.id));
+    if (last) await tx.update(S.chequeEvent).set({ eventDate: date }).where(eq(S.chequeEvent.id, last.id));
+    return { id: c.id };
+  });
 }
 
 // What the party said about a bounced or overdue cheque, and when to call again. The status does not change.
@@ -272,10 +371,6 @@ export async function followUpCheque(i: { companyId: number; id: number; respons
     const [c] = await tx.select().from(S.cheque).where(and(eq(S.cheque.id, i.id), eq(S.cheque.companyId, i.companyId))).for("update");
     if (!c) throw new HttpError(404, "Cheque not found.");
     await tx.update(S.cheque).set({ followUp: i.response, nextFollowUpDate: nextDate }).where(eq(S.cheque.id, c.id));
-    await tx.insert(S.chequeEvent).values({
-      chequeId: c.id, status: c.status, eventDate: today().toISOString().slice(0, 10), createdBy: i.userId,
-      note: `Follow-up: ${i.response}${nextDate ? ` (next ${nextDate})` : ""}`.slice(0, 200),
-    });
     return { id: c.id };
   });
 }
@@ -283,5 +378,5 @@ export async function followUpCheque(i: { companyId: number; id: number; respons
 export async function chequeHistory(companyId: number, id: number) {
   return db.select({ status: S.chequeEvent.status, eventDate: S.chequeEvent.eventDate, note: S.chequeEvent.note })
     .from(S.chequeEvent).innerJoin(S.cheque, eq(S.cheque.id, S.chequeEvent.chequeId))
-    .where(and(eq(S.cheque.id, id), eq(S.cheque.companyId, companyId))).orderBy(asc(S.chequeEvent.id));
+    .where(and(eq(S.cheque.id, id), eq(S.cheque.companyId, companyId), sql`${S.chequeEvent.note} not like 'Follow-up:%'`)).orderBy(asc(S.chequeEvent.id));
 }

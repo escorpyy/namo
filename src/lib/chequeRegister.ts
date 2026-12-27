@@ -11,7 +11,9 @@ export type ChequeColumn = { id: string; label: string; kind: ColumnKind; value:
 export const NOT_SET = "Not set";
 export const FOLLOW_UP = "Needs follow-up";
 export const titleCase = (s: string) => (s ? s[0] + s.slice(1).toLowerCase() : "");
-export const isOpen = (r: ChequeRow) => r.status === "PENDING" || r.status === "DEPOSITED";
+export const isOpen = (r: ChequeRow) => r.status === "PENDING" || r.status === "DEPOSITED" || r.status === "PARTIAL";
+/** What is still to be paid on the cheque, as a plain decimal. */
+export const balanceOf = (r: ChequeRow) => { const n = minor(r.amount) - minor(r.paid); return n > 0n ? `${n / 100n}.${String(n % 100n).padStart(2, "0")}` : "0.00"; };
 export const needsFollowUp = (r: ChequeRow, today: string) => r.status === "BOUNCED" || (isOpen(r) && r.chequeDate < today);
 const holder: Record<string, string> = { I: "Individual", F: "Firm" };
 
@@ -31,26 +33,27 @@ export function chequeColumns(direction: ChequeDirection, calendar: "BS" | "AD",
 
   const seq: ChequeColumn = { id: "seq", label: "Seq no", kind: "seq", value: () => "" };
   const fy = text("fy", "FY", (r) => fyOf(r.chequeDate));
-  const voucher = text("voucherNo", direction === "RECEIVED" ? "R.No" : "Voucher no.", (r) => r.voucherNo);
+  const voucher = text("voucherNo", "Voucher no.", (r) => r.voucherNo);
+  const paid = money("paid", "Paid", (r) => r.paid), balance = money("balance", "Balance", balanceOf);
   const refNo = text("refNo", "Reference no.", (r) => r.refNo);
   const issuer = text("issuerName", direction === "RECEIVED" ? "Cheque issuer name" : "Payee name", (r) => r.issuerName);
   const holderType = text("issuerType", "I/F", (r) => holder[r.issuerType]);
   const party = text("party", "Party name", (r) => r.party);
   const status = text("status", "Status", (r) => titleCase(r.status));
+  const statusDate = day("statusDate", "Status date", (r) => r.statusDate);
   const tail = [
-    day("statusDate", "Status date", (r) => r.statusDate),
     text("agent", "Agent", (r) => r.agent),
     text("remarks", "Other details", (r) => r.remarks),
     { ...text("due", "Due", (r) => (isOpen(r) ? dueText(r.chequeDate, today) : "")), sortBy: (r: ChequeRow) => (isOpen(r) ? r.chequeDate : "") },
   ];
 
   return direction === "RECEIVED"
-    ? [seq, fy, voucher, refNo, issuer, holderType, text("drawerBank", "Bank name", (r) => r.drawerBank), text("chequeNumber", "Cheque no.", (r) => r.chequeNumber),
-      day("chequeDate", "Cheque date", (r) => r.chequeDate), party, money("amount", "Cheque amount", (r) => r.amount), status, ...tail,
+    ? [seq, fy, voucher, status, statusDate, refNo, issuer, holderType, text("drawerBank", "Bank name", (r) => r.drawerBank), text("chequeNumber", "Cheque no.", (r) => r.chequeNumber),
+      day("chequeDate", "Cheque date", (r) => r.chequeDate), party, money("amount", "Cheque amount", (r) => r.amount), paid, balance, ...tail,
       text("bank", "Deposit bank", (r) => r.bank)]
-    : [seq, fy, voucher, refNo, day("chequeDate", "Date", (r) => r.chequeDate), text("bank", "Bank", (r) => r.bank),
+    : [seq, fy, voucher, status, statusDate, refNo, day("chequeDate", "Date", (r) => r.chequeDate), text("bank", "Bank", (r) => r.bank),
       text("instrument", "Type", (r) => (r.instrument === "IPS" ? "IPS" : "Cheque")), text("chequeNumber", "Cheque / ref", (r) => r.chequeNumber), party, issuer, holderType,
-      money("amount", "Amount", (r) => r.amount), money("fee", "Fee", (r) => r.fee), status, ...tail];
+      money("amount", "Amount", (r) => r.amount), money("fee", "Fee", (r) => r.fee), paid, balance, ...tail];
 }
 
 export type Dimension = { id: string; label: string; value: (r: ChequeRow) => string };

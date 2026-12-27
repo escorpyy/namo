@@ -1,24 +1,37 @@
 // Cheque Management. A cleared cheque makes a draft Cash / Bank Voucher; nothing is posted to the ledger until the user posts it.
 export type ChequeDirection = "RECEIVED" | "ISSUED";
-export type ChequeStatus = "PENDING" | "DEPOSITED" | "CLEARED" | "BOUNCED" | "RETURNED" | "CANCELLED";
+export type ChequeStatus = "PENDING" | "DEPOSITED" | "PARTIAL" | "CLEARED" | "BOUNCED" | "RETURNED" | "CANCELLED";
 
-/** Which status may follow which. CLEARED can be undone (a wrong click, or the bank reverses it). */
+/** Which status may follow which. */
 export const NEXT_STATUS: Record<ChequeDirection, Partial<Record<ChequeStatus, ChequeStatus[]>>> = {
   RECEIVED: {
-    PENDING: ["DEPOSITED", "CLEARED", "RETURNED", "CANCELLED"],
-    DEPOSITED: ["CLEARED", "BOUNCED", "PENDING"],
+    PENDING: ["DEPOSITED", "PARTIAL", "CLEARED", "RETURNED", "CANCELLED"],
+    DEPOSITED: ["PARTIAL", "CLEARED", "BOUNCED", "PENDING"],
+    PARTIAL: ["PARTIAL", "CLEARED", "BOUNCED", "PENDING"],
     CLEARED: ["BOUNCED", "PENDING"],
-    BOUNCED: ["DEPOSITED", "RETURNED", "CANCELLED"],
+    BOUNCED: ["DEPOSITED", "PARTIAL", "RETURNED", "CANCELLED"],
     RETURNED: ["PENDING"],
     CANCELLED: ["PENDING"],
   },
   ISSUED: {
-    PENDING: ["CLEARED", "BOUNCED", "CANCELLED"],
+    PENDING: ["PARTIAL", "CLEARED", "BOUNCED", "CANCELLED"],
+    PARTIAL: ["PARTIAL", "CLEARED", "BOUNCED", "PENDING"],
     CLEARED: ["BOUNCED", "PENDING"],
-    BOUNCED: ["PENDING", "CANCELLED"],
+    BOUNCED: ["PENDING", "PARTIAL", "CANCELLED"],
     CANCELLED: ["PENDING"],
   },
 };
+
+/**
+ * What a cheque can be changed to, given the money already posted for it (`paid` and `amount` in paisa). A cleared cheque with its
+ * vouchers standing is locked; reversing a voucher in Cash / Bank Voucher frees it again.
+ */
+export function allowedNext(direction: ChequeDirection, status: ChequeStatus, paid: bigint, amount: bigint): ChequeStatus[] {
+  const next = NEXT_STATUS[direction][status] ?? [];
+  if (paid <= 0n) return next;
+  if (status === "CLEARED") return paid < amount ? ["PARTIAL", "CLEARED"] : [];
+  return next.filter((s) => s !== "PENDING" && s !== "RETURNED" && s !== "CANCELLED");
+}
 
 /** Next unused leaf of a book (null when finished) and the unused ones below the highest used. At most 50 skipped leaves are listed. */
 export function leaves(startNo: string, endNo: string, usedNumbers: string[]) {

@@ -806,14 +806,18 @@ export interface ChequeRow {
   id: number; partyId: number; party: string; bankLedgerId: number | null; bank: string | null; drawerBank: string;
   chequeNumber: string; chequeDate: string; amount: string; status: ChequeStatus; statusDate: string; remarks: string;
   refNo: string; issuerName: string; issuerType: string; agentId: number | null; agent: string | null; instrument: string; fee: string; voucherNo: string | null;
+  paid: string; reserved: string;
 }
 export interface ChequeList {
+  payLedgers: { id: number; code: string; name: string; cash: boolean; requiresSubLedger: boolean }[];
   positions: { bankLedgerId: number; balance: string; pending: string }[]; templates: { name: string; message: string }[]; responses: string[]; subAccounts: { id: number; ledgerId: number; name: string }[]; rows: ChequeRow[]; parties: { id: number; code: string; name: string }[]; banks: { id: number; code: string; name: string }[]; agents: { id: number; code: string; name: string }[];
   partyBanks: { partyId: number; bankName: string; accountName: string | null; holderType: string | null }[];
   settings: { bankLedgerId: number; ipsCharge: string | null; minimumBalance: string | null }[]; books: { bankLedgerId: number; next: string | null; skipped: string[] }[]; notes: string[] }
 export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
 export const chequeApi = {
   list: (p: { companyId: number; branchId: number; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
+  voucherNumber: (p: { companyId: number; branchId: number; date: string; chequeId?: number }) => req<{ number: string }>(`/api/cheques/voucher-number?${qstr(p)}`),
+  setStatusDate: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/status-date`, { method: "POST", body: JSON.stringify(body) }),
   history: (id: number, companyId: number) => req<ChequeEventRow[]>(`/api/cheques/${id}/history?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ id: number }>("/api/cheques", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}`, { method: "PUT", body: JSON.stringify(body) }),

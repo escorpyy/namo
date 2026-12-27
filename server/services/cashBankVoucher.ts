@@ -103,11 +103,14 @@ async function insertLines(tx: Tx, voucherId: number, lines: JournalLine[]) {
 
 // Next voucher number of a branch for a fiscal year: the highest CBV-<fy>-<digits> + 1, zero-padded to 4. The advisory lock stops two
 // people taking the same number at the same moment (the unique index per branch is the last line of defence).
-async function nextVoucherNumber(tx: Tx, branchId: number, fyCode: string) {
+export async function nextVoucherNumber(tx: Tx, branchId: number, fyCode: string) {
   const prefix = `CBV-${fyCode.replace(/\//g, "-")}-`;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`CashBankVoucher:${branchId}`}))`);
   const pattern = `^${prefix.replace(/[^A-Za-z0-9]/g, (c) => `\\${c}`)}[0-9]{1,15}$`;
-  const r = (await tx.execute(sql`select coalesce(max(substring("voucherNumber" from '([0-9]+)$')::bigint), 0)::text as n from "CashBankVoucher" where "branchId" = ${branchId} and "voucherNumber" ~ ${pattern}`)) as any[];
+  // numbers kept by the cheque register are taken too
+  const r = (await tx.execute(sql`select coalesce(max(substring("voucherNumber" from '([0-9]+)$')::bigint), 0)::text as n from (
+    select "voucherNumber" from "CashBankVoucher" where "branchId" = ${branchId}
+    union all select "voucherNumber" from "Cheque" where "branchId" = ${branchId}) x where "voucherNumber" ~ ${pattern}`)) as any[];
   return `${prefix}${String(BigInt(r[0].n) + 1n).padStart(4, "0")}`;
 }
 
@@ -131,7 +134,7 @@ const assertEntryControl = (tx: Tx, input: VoucherInput) => {
 };
 
 // ---------- write ----------
-export function createVoucher(input: VoucherInput, actor: Actor, opts: Opts & LockOpts & { post?: boolean } = {}) {
+export function createVoucher(input: VoucherInput, actor: Actor, opts: Opts & LockOpts & { post?: boolean; voucherNumber?: string } = {}) {
   return inActorTx(actor, opts.tx, async (tx) => {
     const problems = voucherProblems(input, input.lines);
     const dateProblem = problems.find((p) => p.field === "voucherDate");
@@ -143,7 +146,7 @@ export function createVoucher(input: VoucherInput, actor: Actor, opts: Opts & Lo
     const fy = await resolveFiscalYear(tx, input.companyId, date, input.fiscalYear);
     const lines = await checkedLines(tx, input);
     const [v] = await tx.insert(S.cashBankVoucher).values({
-      companyId: input.companyId, branchId: input.branchId, voucherNumber: await nextVoucherNumber(tx, input.branchId, fy.code), voucherDate: date, fiscalYear: fy.code,
+      companyId: input.companyId, branchId: input.branchId, voucherNumber: opts.voucherNumber || await nextVoucherNumber(tx, input.branchId, fy.code), voucherDate: date, fiscalYear: fy.code,
       cashBankLedgerId: input.cashBankLedgerId, payeeReference: input.payeeReference?.trim() || null, remarks: input.remarks?.trim() || null, createdBy: actor.userId,
     }).returning({ id: S.cashBankVoucher.id });
     await insertLines(tx, v.id, lines);
