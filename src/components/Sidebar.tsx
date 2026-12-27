@@ -20,6 +20,7 @@ import {
     "rpt-sales",
     "rpt-sales-return",
     "rpt-cash",
+    "cheque-received", "cheque-issued",
     "rpt-bank",
     "inv-stock-ledger",
     "inv-stock-summary",
