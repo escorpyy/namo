@@ -26,6 +26,8 @@ describe.skipIf(!DB_READY)("cheque register (API)", () => {
     const made = await call("POST", "/api/cheques", body);
     expect(made.status, made.body.message).toBe(201);
     expect((await call("POST", "/api/cheques", body)).status).toBe(409);
+    const edited = await call("PUT", `/api/cheques/${made.body.id}`, { ...body, amount: "1600", instrument: "IPS", fee: "10" });
+    expect(edited.status, edited.body.message).toBe(200);
     const mark = (status: string, date: string) => call("POST", `/api/cheques/${made.body.id}/status`, { companyId, status, date });
     expect((await mark("CLEARED", "2026-01-05")).status).toBe(400); // before the cheque date
     expect((await mark("DEPOSITED", "2026-01-11")).status).toBe(409); // not a status of an issued cheque
@@ -33,6 +35,8 @@ describe.skipIf(!DB_READY)("cheque register (API)", () => {
     const history = await call("GET", `/api/cheques/${made.body.id}/history?companyId=${companyId}`);
     expect(history.body.map((h: any) => h.status)).toEqual(["PENDING", "CLEARED"]);
     const list = await call("GET", `/api/cheques?companyId=${companyId}&branchId=${body.branchId}&direction=ISSUED`);
-    expect(list.body.rows.find((r: any) => r.id === made.body.id).status).toBe("CLEARED");
+    const row = list.body.rows.find((r: any) => r.id === made.body.id);
+    expect(row).toMatchObject({ status: "CLEARED", instrument: "IPS", voucherNo: null });
+    expect((await call("PUT", `/api/cheques/${made.body.id}`, body)).status).toBe(409); // cleared cheques are not editable
   });
 });

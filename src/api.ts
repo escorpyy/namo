@@ -804,12 +804,14 @@ export const yearEndCloseApi = {
 export interface ChequeRow {
   id: number; partyId: number; party: string; bankLedgerId: number | null; bank: string | null; drawerBank: string;
   chequeNumber: string; chequeDate: string; amount: string; status: ChequeStatus; statusDate: string; remarks: string;
+  refNo: string; issuerName: string; issuerType: string; agentId: number | null; agent: string | null; instrument: string; fee: string; voucherNo: string | null;
 }
-export interface ChequeList { rows: ChequeRow[]; parties: { id: number; code: string; name: string }[]; banks: { id: number; code: string; name: string }[] }
+export interface ChequeList { rows: ChequeRow[]; parties: { id: number; code: string; name: string }[]; banks: { id: number; code: string; name: string }[]; agents: { id: number; code: string; name: string }[] }
 export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
 export const chequeApi = {
   list: (p: { companyId: number; branchId: number; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
   history: (id: number, companyId: number) => req<ChequeEventRow[]>(`/api/cheques/${id}/history?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ id: number }>("/api/cheques", { method: "POST", body: JSON.stringify(body) }),
+  update: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   setStatus: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/status`, { method: "POST", body: JSON.stringify(body) }),
 };

@@ -15,14 +15,23 @@ type Props = {
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 };
 
-const blank = () => ({ partyId: "", bankLedgerId: "", drawerBank: "", chequeNumber: "", chequeDate: "", amount: "", remarks: "" });
+const blank = () => ({ partyId: "", bankLedgerId: "", drawerBank: "", chequeNumber: "", chequeDate: "", amount: "", remarks: "", refNo: "", issuerName: "", issuerType: "", agentId: "", instrument: "CHEQUE", fee: "" });
+const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+// Nepali fiscal year of a date (starts in Shrawan, BS month 4), as 2083/84.
+const fyOf = (ad: string) => {
+  const [y, m] = (adToBs(ad) ?? "").split("-").map(Number);
+  if (!y) return "";
+  const start = m >= 4 ? y : y - 1;
+  return `${start}/${String(start + 1).slice(-2)}`;
+};
 const input = "h-8 rounded border border-slate-300 bg-white px-2 text-[13px]";
 const label = (s: string) => s[0] + s.slice(1).toLowerCase();
 const isOpen = (r: ChequeRow) => r.status === "PENDING" || r.status === "DEPOSITED";
 
 export default function ChequeRegisterScreen(p: Props) {
   const received = p.direction === "RECEIVED";
-  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [] });
+  const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [] });
+  const [editId, setEditId] = useState<number | null>(null), [depositTo, setDepositTo] = useState("");
   const [form, setForm] = useState(blank);
   const [filter, setFilter] = useState("OPEN"), [search, setSearch] = useState("");
   const [actionDate, setActionDate] = useState(todayLocal), [note, setNote] = useState("");
@@ -44,7 +53,7 @@ export default function ChequeRegisterScreen(p: Props) {
 
   const rows = data.rows.filter((r) =>
     (filter === "ALL" || (filter === "OPEN" ? isOpen(r) : r.status === filter)) &&
-    `${r.party} ${r.chequeNumber} ${r.drawerBank} ${r.bank ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()));
+    `${r.party} ${r.chequeNumber} ${r.drawerBank} ${r.bank ?? ""} ${r.voucherNo ?? ""} ${r.refNo} ${r.issuerName} ${r.agent ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   const total = (list: ChequeRow[]) => fmtMinor(list.reduce((n, r) => n + minor(r.amount), 0n));
   const open = data.rows.filter(isOpen), due = open.filter((r) => r.chequeDate <= todayLocal()), bounced = data.rows.filter((r) => r.status === "BOUNCED");
 
@@ -64,14 +73,25 @@ export default function ChequeRegisterScreen(p: Props) {
     if (!form.partyId) return setError("Select a party.");
     if (!received && !form.bankLedgerId) return setError("Select the bank the cheque is drawn on.");
     if (!isValidAd(form.chequeDate)) return setError("Enter a valid cheque date.");
-    void run(() => chequeApi.create({
+    const body = {
       ...form, partyId: Number(form.partyId), bankLedgerId: form.bankLedgerId ? Number(form.bankLedgerId) : null,
+      agentId: form.agentId ? Number(form.agentId) : null,
       companyId: p.companyId, branchId: p.branchId, direction: p.direction, userId: p.userId, entryDate: todayLocal(),
-    }), () => { setForm(blank()); p.dirtyRef.current = false; });
+    };
+    void run(() => (editId ? chequeApi.update(editId, body) : chequeApi.create(body)), reset);
   }
+  const reset = () => { setForm(blank()); setEditId(null); p.dirtyRef.current = false; };
+  const edit = (r: ChequeRow) => {
+    setEditId(r.id); setError("");
+    setForm({
+      partyId: String(r.partyId), bankLedgerId: r.bankLedgerId ? String(r.bankLedgerId) : "", drawerBank: r.drawerBank, chequeNumber: r.chequeNumber,
+      chequeDate: r.chequeDate, amount: String(Number(r.amount)), remarks: r.remarks, refNo: r.refNo, issuerName: r.issuerName, issuerType: r.issuerType,
+      agentId: r.agentId ? String(r.agentId) : "", instrument: r.instrument, fee: Number(r.fee) ? String(Number(r.fee)) : "",
+    });
+  };
   const mark = (r: ChequeRow, status: ChequeStatus) => {
     if (!isValidAd(actionDate)) return setError("Enter a valid status date.");
-    void run(() => chequeApi.setStatus(r.id, { companyId: p.companyId, userId: p.userId, status, date: actionDate, note }), () => setNote(""));
+    void run(() => chequeApi.setStatus(r.id, { companyId: p.companyId, userId: p.userId, status, date: actionDate, note, bankLedgerId: depositTo ? Number(depositTo) : null }), () => { setNote(""); if (editId === r.id) reset(); });
   };
   const toggleHistory = async (id: number) => {
     if (history?.id === id) return setHistory(null);
@@ -108,10 +128,36 @@ export default function ChequeRegisterScreen(p: Props) {
         <label className="grid gap-1">Amount
           <input className={`${input} w-32 text-right`} inputMode="decimal" data-field="amount" value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
         </label>
-        <label className="grid gap-1">Remarks
+        <label className="grid gap-1">Reference no.
+          <input className={`${input} w-32`} maxLength={30} data-field="refNo" value={form.refNo} onChange={(e) => set("refNo", e.target.value)} />
+        </label>
+        <label className="grid gap-1">{received ? "Cheque issuer name" : "Payee name on cheque"}
+          <input className={`${input} w-48`} maxLength={100} data-field="issuerName" value={form.issuerName} onChange={(e) => set("issuerName", e.target.value)} />
+        </label>
+        <label className="grid gap-1">I/F
+          <select className={input} data-field="issuerType" value={form.issuerType} onChange={(e) => set("issuerType", e.target.value)}>
+            <option value="">-</option><option value="I">I</option><option value="F">F</option>
+          </select>
+        </label>
+        {!received && <>
+          <label className="grid gap-1">Type
+            <select className={input} data-field="instrument" value={form.instrument} onChange={(e) => set("instrument", e.target.value)}>
+              <option value="CHEQUE">Cheque</option><option value="IPS">IPS</option>
+            </select>
+          </label>
+          <label className="grid gap-1">Fee
+            <input className={`${input} w-24 text-right`} inputMode="decimal" data-field="fee" value={form.fee} onChange={(e) => set("fee", e.target.value)} />
+          </label>
+        </>}
+        <div className="grid w-48 gap-1">Agent
+          <MasterReferencePicker fieldName="agentId" label="Agent" scopeKey="agents" contextKey={String(p.companyId)} placeholder="Optional" value={form.agentId}
+            options={options(data.agents)} onChange={(v) => set("agentId", v)} onCommit={(el, dir) => focusStep(el, dir)} createMaster={{ key: "agents" }} />
+        </div>
+        <label className="grid gap-1">Other details
           <input className={`${input} w-52`} maxLength={200} data-field="remarks" value={form.remarks} onChange={(e) => set("remarks", e.target.value)} />
         </label>
-        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>Add cheque</button>
+        <button className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={busy}>{editId ? "Save changes" : "Add cheque"}</button>
+        {editId && <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={reset}>Cancel edit</button>}
       </form>
 
       {error && <p role="alert" className="mb-2 text-rose-700">{error}</p>}
@@ -130,41 +176,60 @@ export default function ChequeRegisterScreen(p: Props) {
           <div className="grid w-36 gap-1">Status date
             <DateInput fieldName="actionDate" value={actionDate} onChange={setActionDate} calendar={p.calendar} hasError={false} onBlurField={() => {}} />
           </div>
+          {received && <select aria-label="Deposit bank for the next change" className={input} value={depositTo} onChange={(e) => setDepositTo(e.target.value)}>
+            <option value="">Deposit bank (if not set)</option>{data.banks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>}
           <input aria-label="Status note" className={input} maxLength={200} placeholder="Note for the next change" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
       </div>
 
       <div className="overflow-x-auto">
         <table className="rpt w-full">
-          <thead><tr className="text-left text-slate-500">
-            <th>Cheque date</th><th>Party</th><th>Cheque no.</th><th>Bank</th><th className="text-right">Amount</th><th>Status</th><th>Change to</th>
+          <thead><tr className="whitespace-nowrap text-left text-slate-500">
+            {(received
+              ? ["FY", "R.No", "Reference no.", "Cheque issuer name", "I/F", "Bank name", "Cheque no.", "Cheque date", "Party name", "Cheque amount", "Status", "Status date", "Agent", "Other details", "Chq date (AD)", "Status date (AD)", "Days", "Deposit bank"]
+              : ["FY", "Voucher no.", "Reference no.", "Date", "Bank", "Type", "Cheque / ref", "Party name", "Payee name", "I/F", "Amount", "Fee", "Status", "Status date", "Agent", "Other details", "Date (AD)", "Status date (AD)", "Days"]
+            ).map((h) => <th key={h} className="px-2">{h}</th>)}
+            <th className="px-2">Change to</th>
           </tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r) => {
+              const late = isOpen(r) && r.chequeDate <= todayLocal();
+              const chq = <td className={late ? "px-2 font-semibold text-rose-700" : "px-2"}>{date(r.chequeDate)}</td>;
+              const money = <td className="px-2 text-right tabular-nums">{fmtMinor(minor(r.amount))}</td>;
+              const state = <td className="px-2"><button className="underline" onClick={() => void toggleHistory(r.id)} title="Show history">{label(r.status)}</button></td>;
+              const tail = <><td className="px-2">{date(r.statusDate)}</td><td className="px-2">{r.agent}</td><td className="px-2">{r.remarks}</td>
+                <td className="px-2">{r.chequeDate}</td><td className="px-2">{r.statusDate}</td><td className="px-2 text-right">{days(r.chequeDate, r.statusDate)}</td></>;
+              return (
               <Fragment key={r.id}>
-                <tr className="border-t border-slate-200">
-                  <td className={isOpen(r) && r.chequeDate <= todayLocal() ? "font-semibold text-rose-700" : ""}>{date(r.chequeDate)}</td>
-                  <td>{r.party}{r.remarks && <div className="text-slate-500">{r.remarks}</div>}</td>
-                  <td>{r.chequeNumber}</td>
-                  <td>{[r.drawerBank, r.bank].filter(Boolean).join(" to ")}</td>
-                  <td className="text-right tabular-nums">{fmtMinor(minor(r.amount))}</td>
-                  <td><button className="underline" onClick={() => void toggleHistory(r.id)} title="Show history">{label(r.status)}</button></td>
-                  <td>
+                <tr className="whitespace-nowrap border-t border-slate-200">
+                  <td className="px-2">{fyOf(r.chequeDate)}</td><td className="px-2">{r.voucherNo}</td><td className="px-2">{r.refNo}</td>
+                  {received ? <>
+                    <td className="px-2">{r.issuerName || r.party}</td><td className="px-2">{r.issuerType}</td><td className="px-2">{r.drawerBank}</td>
+                    <td className="px-2">{r.chequeNumber}</td>{chq}<td className="px-2">{r.party}</td>{money}{state}{tail}<td className="px-2">{r.bank}</td>
+                  </> : <>
+                    {chq}<td className="px-2">{r.bank}</td><td className="px-2">{r.instrument === "IPS" ? "IPS" : "Cheque"}</td><td className="px-2">{r.chequeNumber}</td>
+                    <td className="px-2">{r.party}</td><td className="px-2">{r.issuerName}</td><td className="px-2">{r.issuerType}</td>{money}
+                    <td className="px-2 text-right tabular-nums">{fmtMinor(minor(r.fee))}</td>{state}{tail}
+                  </>}
+                  <td className="px-2">
                     <select aria-label={`Change status of cheque ${r.chequeNumber}`} className={input} value="" disabled={busy}
                       onChange={(e) => mark(r, e.target.value as ChequeStatus)}>
                       <option value="">Select</option>
                       {(NEXT_STATUS[p.direction][r.status] ?? []).map((s) => <option key={s} value={s}>{label(s)}</option>)}
                     </select>
+                    {r.status === "PENDING" && <button className="ml-2 underline" onClick={() => edit(r)}>Edit</button>}
                   </td>
                 </tr>
                 {history?.id === r.id && (
-                  <tr><td colSpan={7} className="bg-slate-50 text-slate-600">
+                  <tr><td colSpan={received ? 19 : 20} className="bg-slate-50 text-slate-600">
                     {history.rows.map((h, i) => <div key={i}>{date(h.eventDate)}: {label(h.status)}{h.note && `, ${h.note}`}</div>)}
                   </td></tr>
                 )}
               </Fragment>
-            ))}
-            {!rows.length && <tr><td colSpan={7} className="py-4 text-slate-500">No cheques match. Add one above or change the filter.</td></tr>}
+              );
+            })}
+            {!rows.length && <tr><td colSpan={received ? 19 : 20} className="py-4 text-slate-500">No cheques match. Add one above or change the filter.</td></tr>}
           </tbody>
         </table>
       </div>

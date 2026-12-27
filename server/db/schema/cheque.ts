@@ -3,7 +3,7 @@ import { check, date, index, integer, pgTable, serial, uniqueIndex, varchar } fr
 import { createdAt, money, updatedAt } from "./_helpers";
 import { branch, company, user } from "./core";
 import { generalLedger } from "./accounting";
-import { party } from "./parties";
+import { agent, party } from "./parties";
 
 // Not tied to a fiscal year: a post-dated cheque often crosses the year end.
 export const cheque = pgTable(
@@ -23,6 +23,12 @@ export const cheque = pgTable(
     status: varchar({ length: 10 }).notNull().default("PENDING"),
     statusDate: date({ mode: "string" }).notNull(),
     remarks: varchar({ length: 200 }).notNull().default(""),
+    refNo: varchar({ length: 30 }).notNull().default(""),
+    issuerName: varchar({ length: 100 }).notNull().default(""), // name written on the cheque, when not the party's
+    issuerType: varchar({ length: 1 }).notNull().default(""), // I = individual, F = firm
+    agentId: integer().references(() => agent.id, { onDelete: "set null" }),
+    instrument: varchar({ length: 6 }).notNull().default("CHEQUE"),
+    fee: money().notNull().default("0"),
     createdBy: integer().references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -35,6 +41,9 @@ export const cheque = pgTable(
     index("Cheque_register_idx").on(t.companyId, t.branchId, t.direction, t.status, t.chequeDate),
     check("Cheque_direction_check", sql`${t.direction} in ('RECEIVED','ISSUED')`),
     check("Cheque_status_check", sql`${t.status} in ('PENDING','DEPOSITED','CLEARED','BOUNCED','RETURNED','CANCELLED')`),
+    check("Cheque_issuer_type_check", sql`${t.issuerType} in ('','I','F')`),
+    check("Cheque_instrument_check", sql`${t.instrument} in ('CHEQUE','IPS')`),
+    check("Cheque_fee_check", sql`${t.fee} >= 0`),
     check("Cheque_amount_check", sql`${t.amount} > 0`),
     check("Cheque_issued_bank_check", sql`${t.direction} <> 'ISSUED' or ${t.bankLedgerId} is not null`),
   ],
