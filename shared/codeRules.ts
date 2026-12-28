@@ -39,6 +39,8 @@ const PARTY_LETTERS = { CUSTOMER: "C", VENDOR: "V", BOTH: "B", OTHER: "O" };
 const PRODUCT_LETTERS = { STOCK: "S", NON_STOCK: "N", SERVICE: "E", FIXED_ASSET: "F", BUNDLE: "B" };
 const fixed = (key: string, label: string, module: string, prefix: string, nameField = "name", extra: Partial<CodeSpec> = {}): CodeSpec =>
   ({ key, label, module, nameField, defaultMode: "SUGGESTED", defaultTemplate: `${prefix}{SEQ:3}`, ...extra });
+const fixedNoName = (key: string, label: string, module: string, prefix: string): CodeSpec =>
+  ({ key, label, module, defaultMode: "SUGGESTED", defaultTemplate: `${prefix}{SEQ:3}` });
 
 export const CODE_SPECS: CodeSpec[] = [
   fixed("account-groups", "Account Group", "Accounts", "AG", "description"),
@@ -56,7 +58,12 @@ export const CODE_SPECS: CodeSpec[] = [
   fixed("stock-categories", "Stock Category", "Products", "SC"),
   fixed("locations", "Location", "Products", "LO"),
   fixed("narrations", "Narration", "Accounts", "NR", "narration"),
+  fixed("bounce-reasons", "Bounce Reason", "Cheques", "BR"),
+  fixed("follow-up-responses", "Follow-up Response", "Cheques", "FR"),
+  fixed("message-templates", "Message Template", "Cheques", "MT"),
   fixed("party-banks", "Party Bank", "Cheques", "PB", "bankName"),
+  fixedNoName("cheque-books", "Cheque Book", "Cheques", "CB"),
+  fixedNoName("bank-settings", "Our Bank Settings", "Cheques", "BS"),
   fixed("purchase-terms", "Purchase Invoice Term", "Billing", "PT"),
   fixed("sales-terms", "Sales Invoice Term", "Billing", "ST"),
 ];
