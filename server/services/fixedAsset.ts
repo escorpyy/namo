@@ -136,21 +136,43 @@ export function saveAsset(id: number | null, input: AssetInput, actor: Actor) {
   return inActorTx(actor, undefined, async (tx) => {
     await assertBranch(tx, input.companyId, input.branchId);
     await lockRegister(tx, input.companyId);
-    const acquiredDate = day(input.acquiredDate, "acquiredDate"), startDate = day(input.startDate || input.acquiredDate, "startDate");
+    const billLine = input.purchaseBillLineId
+      ? (await openBillLines(tx, input.companyId)).find((l) => l.id === input.purchaseBillLineId) ?? null
+      : null;
+    if (input.purchaseBillLineId && !billLine) throw new HttpError(409, "That purchase line is already registered, returned or not posted.", "purchaseBillLineId");
+    if (billLine && billLine.branchId !== input.branchId) throw new HttpError(400, "That purchase belongs to another branch.", "purchaseBillLineId");
+
+    const billProduct = billLine
+      ? (await tx.select({ assetGLId: S.fixedAssetDetail.assetGLId, accumulatedGLId: S.fixedAssetDetail.accumulatedDeprGLId, expenseGLId: S.fixedAssetDetail.depreciationExpenseGLId })
+        .from(S.fixedAssetDetail).where(eq(S.fixedAssetDetail.productId, billLine.productId)))[0] ?? null
+      : null;
+    if (billLine && !billProduct) throw new HttpError(409, "The fixed-asset product on this bill has not been configured with its three depreciation ledgers.", "productId");
+
+    const billUnits = billLine ? (input.units ? Number(input.units) : billLine.units) : 0;
+    if (billLine && (!(billUnits > 0) || billUnits > billLine.units)) throw new HttpError(400, `Units must be above zero and at most ${billLine.units}.`, "units");
+    const billShare = (amount: bigint) => billLine ? amount * BigInt(Math.round(billUnits * 1e6)) / BigInt(Math.round(billLine.units * 1e6)) : amount;
+    const acquiredDate = day(billLine?.date ?? input.acquiredDate, "acquiredDate");
+    const startDate = day(input.startDate || acquiredDate, "startDate");
     bsOf(acquiredDate, "acquiredDate"); bsOf(startDate, "startDate");
     if (startDate < acquiredDate) throw new HttpError(400, "An asset cannot be in use before it was acquired.", "startDate");
-    const cost = paise(input.cost), salvage = paise(input.salvage), prior = paise(input.priorAccumulated);
+    const cost = billLine ? billShare(paise(billLine.amount)) : paise(input.cost);
+    const salvage = paise(input.salvage), prior = paise(input.priorAccumulated);
+    const name = billLine?.name ?? input.name;
+    const productId = billLine?.productId ?? input.productId;
+    const assetGLId = billProduct?.assetGLId ?? input.assetGLId;
+    const accumulatedGLId = billProduct?.accumulatedGLId ?? input.accumulatedGLId;
+    const expenseGLId = billProduct?.expenseGLId ?? input.expenseGLId;
     if (cost <= 0n) throw new HttpError(400, "Enter the cost.", "cost");
     if (salvage + prior > cost) throw new HttpError(400, "Salvage value and depreciation already charged cannot be more than the cost.", "salvage");
     const straight = input.method === "STRAIGHT_LINE";
     if ((straight || input.pool === "E") && !input.lifeMonths) throw new HttpError(400, "Enter the useful life.", "lifeMonths");
     if (!straight && !(Number(input.ratePercent) > 0 && Number(input.ratePercent) <= 100)) throw new HttpError(400, "Enter the written down value rate.", "ratePercent");
-    await assertLedgers(tx, input.companyId, [input.assetGLId, input.accumulatedGLId, input.expenseGLId]);
+    await assertLedgers(tx, input.companyId, [assetGLId, accumulatedGLId, expenseGLId]);
     const values = {
-      name: input.name, pool: input.pool, productId: input.productId, purchaseBillLineId: input.purchaseBillLineId, acquiredDate, startDate,
+      name, pool: input.pool, productId, purchaseBillLineId: input.purchaseBillLineId, acquiredDate, startDate,
       cost: rs(cost), salvage: rs(salvage), method: input.method, lifeMonths: input.lifeMonths,
       ratePercent: straight ? null : input.ratePercent, priorAccumulated: rs(prior), inTaxOpening: input.pool === "E" ? false : input.inTaxOpening,
-      assetGLId: input.assetGLId, accumulatedGLId: input.accumulatedGLId, expenseGLId: input.expenseGLId, remarks: input.remarks,
+      assetGLId, accumulatedGLId, expenseGLId, remarks: input.remarks,
     };
     if (id) {
       const old = await ownAsset(tx, id, input.companyId);
@@ -164,14 +186,11 @@ export function saveAsset(id: number | null, input: AssetInput, actor: Actor) {
       return { id, code: old.code };
     }
     let pieces = [{ name: values.name, cost, salvage, billQty: null as string | null }];
-    if (input.purchaseBillLineId) {
+    if (billLine) {
       // the bill is locked first, so it cannot be reversed or returned while its goods are being registered
       await tx.execute(sql`select b.id from "PurchaseBill" b join "PurchaseBillLine" l on l."purchaseBillId" = b.id where l.id = ${input.purchaseBillLineId} and b."companyId" = ${input.companyId} for update of b`);
-      const line = (await openBillLines(tx, input.companyId)).find((l) => l.id === input.purchaseBillLineId);
-      if (!line) throw new HttpError(409, "That purchase line is already registered, returned or not posted.", "purchaseBillLineId");
-      if (line.branchId !== input.branchId) throw new HttpError(409, "That purchase belongs to another branch.", "purchaseBillLineId");
-      const units = input.units ? Number(input.units) : line.units;
-      if (!(units > 0) || units > line.units) throw new HttpError(400, `Units must be above zero and at most ${line.units}.`, "units");
+      const line = billLine;
+      const units = billUnits;
       pieces[0].billQty = String(units);
       if (input.split) {
         if (!Number.isInteger(units) || units < 2 || units > 200) throw new HttpError(400, "To make separate assets, the units must be a whole number from 2 to 200.", "units");

@@ -23,10 +23,12 @@ const oneOf = <T extends string>(v: unknown, name: string, list: readonly T[]) =
 
 async function assetBody(req: Request): Promise<[AssetInput, Awaited<ReturnType<typeof actorOf>>]> {
   const b = pick(req.body, { name: "str", acquiredDate: "date", startDate: "date", cost: "str", salvage: "str", priorAccumulated: "str", ratePercent: "str", remarks: "str", inTaxOpening: "bool", units: "str", split: "bool" }, "Asset");
+  const purchaseBillLineId = optWhole(req.body.purchaseBillLineId, "purchaseBillLineId") ?? null;
+  const billLinked = purchaseBillLineId !== null;
   const name = String(b.name ?? "").trim(), remarks = String(b.remarks ?? "").trim();
-  if (!name || name.length > 150) throw new HttpError(400, "Enter a name (150 characters at most).", "name");
+  if ((!name && !billLinked) || name.length > 150) throw new HttpError(400, "Enter a name (150 characters at most).", "name");
   if (remarks.length > 200) throw new HttpError(400, "Remarks: 200 characters at most.", "remarks");
-  if (!b.acquiredDate) throw new HttpError(400, "Enter the date acquired.", "acquiredDate");
+  if (!b.acquiredDate && !billLinked) throw new HttpError(400, "Enter the date acquired.", "acquiredDate");
   const rate = String(b.ratePercent ?? "").trim();
   if (rate && !/^\d{1,3}(\.\d{1,2})?$/.test(rate)) throw new HttpError(400, "Rate: a percentage with two decimals at most.", "ratePercent");
   const life = optWhole(req.body.lifeMonths, "lifeMonths") ?? null;
@@ -37,10 +39,10 @@ async function assetBody(req: Request): Promise<[AssetInput, Awaited<ReturnType<
     units, split: !!b.split,
     companyId: whole(req.body.companyId, "companyId"), branchId: whole(req.body.branchId, "branchId"), name, remarks,
     pool: oneOf(req.body.pool, "pool", ["A", "B", "C", "D", "E"]), method: oneOf(req.body.method, "method", ["STRAIGHT_LINE", "WRITTEN_DOWN_VALUE"]),
-    productId: optWhole(req.body.productId, "productId") ?? null, purchaseBillLineId: optWhole(req.body.purchaseBillLineId, "purchaseBillLineId") ?? null,
+    productId: optWhole(req.body.productId, "productId") ?? null, purchaseBillLineId,
     acquiredDate: b.acquiredDate, startDate: b.startDate ?? "", cost: amount(b.cost, "cost"), salvage: amount(b.salvage, "salvage"),
     priorAccumulated: amount(b.priorAccumulated, "priorAccumulated"), lifeMonths: life, ratePercent: rate || null, inTaxOpening: !!b.inTaxOpening,
-    assetGLId: whole(req.body.assetGLId, "assetGLId"), accumulatedGLId: whole(req.body.accumulatedGLId, "accumulatedGLId"), expenseGLId: whole(req.body.expenseGLId, "expenseGLId"),
+    assetGLId: optWhole(req.body.assetGLId, "assetGLId") ?? 0, accumulatedGLId: optWhole(req.body.accumulatedGLId, "accumulatedGLId") ?? 0, expenseGLId: optWhole(req.body.expenseGLId, "expenseGLId") ?? 0,
   }, await actorOf(req)];
 }
 

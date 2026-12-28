@@ -26,6 +26,7 @@ export function AssetDialog(p: {
     return x ? { productId: id, assetGLId: String(x.assetGLId), accumulatedGLId: String(x.accumulatedGLId), expenseGLId: String(x.expenseGLId), name: f.name || x.name } : { productId: id };
   };
   const picked = p.lookups.billLines.find((x) => String(x.id) === f.billLine);
+  const billLinked = !!picked;
   const productOptions = useMemo<ReferenceOption[]>(() => p.lookups.products.map((x) => ({ value: String(x.id), label: x.name, name: x.name })), [p.lookups.products]);
   const ledgerOptions = useMemo<ReferenceOption[]>(() => p.lookups.ledgers.map((x) => ({ value: String(x.id), label: x.name, name: x.name, code: x.code })), [p.lookups.ledgers]);
   const fromBill = (id: string) => {
@@ -43,7 +44,7 @@ export function AssetDialog(p: {
 
   async function save() {
     const months = Math.round(Number(f.lifeYears || 0) * 12);
-    if (!f.assetGLId || !f.accumulatedGLId || !f.expenseGLId) return setError("Choose the three ledgers.");
+    if (!billLinked && (!f.assetGLId || !f.accumulatedGLId || !f.expenseGLId)) return setError("Choose the three ledgers.");
     setBusy(true); setError("");
     try {
       const done = await assetApi.save(r?.id ?? null, {
@@ -88,17 +89,17 @@ export function AssetDialog(p: {
         {Number(picked.outside) !== 0 && <p className="col-span-2 rounded bg-amber-50 px-3 py-2 text-amber-900">{picked.outside} of this cost is in other ledgers, not the Asset GL (older bill, service bill or import assessment). Pass a journal voucher to move it.</p>}
       </>}
       <label className="grid gap-1">Fixed asset product (fills the ledgers)
-        <MasterReferencePicker fieldName="productId" label="Fixed asset product" scopeKey="fixed-asset-products" contextKey={String(p.companyId)} value={f.productId} options={productOptions} disabled={locked} placeholder="None" onChange={(v) => set(fromProduct(v))} />
+        <MasterReferencePicker fieldName="productId" label="Fixed asset product" scopeKey="fixed-asset-products" contextKey={String(p.companyId)} value={f.productId} options={productOptions} disabled={locked || billLinked} placeholder="None" onChange={(v) => set(fromProduct(v))} />
       </label>
-      {text("Asset name", "name", { maxLength: 150 })}
+      {text("Asset name", "name", { maxLength: 150, disabled: billLinked })}
       <label className="col-span-2 grid gap-1">Tax pool
         <select className={input} data-field="pool" value={f.pool} onChange={(e) => set({ pool: e.target.value as AssetRow["pool"], ...(e.target.value === "E" ? { method: "STRAIGHT_LINE" } : {}) })}>
           {POOLS.map((x) => <option key={x} value={x}>{POOL_LABEL[x]}</option>)}
         </select>
       </label>
-      <div className="grid gap-1">Date acquired<DateInput fieldName="acquiredDate" value={f.acquiredDate} onChange={(v) => set({ acquiredDate: v })} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
+      <div className="grid gap-1">Date acquired<DateInput fieldName="acquiredDate" value={f.acquiredDate} onChange={(v) => set({ acquiredDate: v })} calendar={p.calendar} hasError={false} disabled={billLinked} onBlurField={() => {}} /></div>
       <div className="grid gap-1">In use from (blank = acquired)<DateInput fieldName="startDate" value={f.startDate} onChange={(v) => set({ startDate: v })} calendar={p.calendar} hasError={false} onBlurField={() => {}} /></div>
-      {text("Cost", "cost", { inputMode: "decimal", disabled: locked })}
+      {text("Cost", "cost", { inputMode: "decimal", disabled: locked || billLinked })}
       {text("Salvage value", "salvage", { inputMode: "decimal", disabled: locked, placeholder: "0" })}
       <label className="grid gap-1">Book method
         <select className={input} data-field="method" value={f.method} disabled={locked || f.pool === "E"} onChange={(e) => set({ method: e.target.value as AssetRow["method"] })}>
@@ -110,9 +111,9 @@ export function AssetDialog(p: {
       {f.pool !== "E" ? (
         <label className="flex items-end gap-2 pb-1.5"><input type="checkbox" data-field="inTaxOpening" checked={f.inTaxOpening} onChange={(e) => set({ inTaxOpening: e.target.checked })} />Already inside the pool's opening tax base</label>
       ) : <span />}
-      {ledger("Asset ledger", "assetGLId")}
-      {ledger("Accumulated depreciation ledger", "accumulatedGLId", locked)}
-      {ledger("Depreciation expense ledger", "expenseGLId", locked, "col-start-1")}
+      {ledger("Asset ledger", "assetGLId", locked || billLinked)}
+      {ledger("Accumulated depreciation ledger", "accumulatedGLId", locked || billLinked)}
+      {ledger("Depreciation expense ledger", "expenseGLId", locked || billLinked, "col-start-1")}
       {text("Remarks", "remarks", { maxLength: 200 })}
     </FormDialog>
   );
