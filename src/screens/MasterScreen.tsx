@@ -38,7 +38,8 @@ interface Props {
 
 export default function MasterScreen({ def, companyId, initialRecordId = null, setStatus, dirtyRef, externalMessage, calendar, onContextChanged, userId }: Props) {
   const api = useMemo(() => masterApi(def.key), [def.key]);
-  const firstField = def.fields[0].name;
+  // Generated master codes are displayed, but must never receive initial keyboard focus.
+  const firstField = (def.fields.find((f) => f.name !== "code" && !f.readOnly) ?? def.fields[0])?.name ?? "";
   const [items, setItems] = useState<Row[]>([]);
   const [lookupRows, setLookupRows] = useState<Record<string, Row[]>>({});
   const [scopedRows, setScopedRows] = useState<Record<string, Row[]>>({}); // lookupScope=record fields ke options
@@ -78,9 +79,11 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
   };
   // Field kisi doosre tab me ho to pehle wo tab kholo, phir focus
   const focusField = (n: string) => {
-    const f = def.fields.find((x) => x.name === n.split(".")[0]);
+    const requested = n.split(".")[0];
+    const target = requested === "code" ? firstField : n;
+    const f = def.fields.find((x) => x.name === target.split(".")[0]);
     if (f?.tab) setTab(f.tab);
-    setTimeout(() => rawFocus(n), f?.tab ? 40 : 0);
+    if (target) setTimeout(() => rawFocus(target), f?.tab ? 40 : 0);
   };
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const showView = (record: Row | null) => {
@@ -311,7 +314,7 @@ export default function MasterScreen({ def, companyId, initialRecordId = null, s
     if (first) {
       setErrors(errs);
       flash("Please correct the highlighted fields.", "warn");
-      focusField((def.fields.find((f) => errs[f.name] && !(codeLocked && f.name === "code")) ?? first).name);
+      focusField((def.fields.find((f) => errs[f.name] && f.name !== "code") ?? first).name);
       return false;
     }
     const payload = toPayload(def, form, mode);

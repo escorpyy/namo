@@ -167,11 +167,15 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
     setErrors((prev) => ({ ...prev, [name]: e[name] }));
   };
   const focusField = (name: string) => {
-    const f = def.fields.find((x) => x.name === name.split(".")[0]);
+    const requested = name.split(".")[0];
+    const target = requested === "code"
+      ? (def.fields.find((x) => x.name !== "code" && !x.readOnly)?.name ?? "")
+      : name;
+    const f = def.fields.find((x) => x.name === target.split(".")[0]);
     if (f?.tab) setTab(f.tab);
     setTimeout(() => {
       const r = rootRef.current;
-      (r?.querySelector<HTMLElement>(`[data-field="${name}"]`) ?? r?.querySelector<HTMLElement>(`[data-field^="${name}."]`))?.focus();
+      (r?.querySelector<HTMLElement>(`[data-field="${target}"]`) ?? r?.querySelector<HTMLElement>(`[data-field^="${target}."]`))?.focus();
     }, f?.tab ? 40 : 0);
   };
 
@@ -181,7 +185,7 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
     const first = def.fields.find((f) => errs[f.name]);
     if (first) {
       setErrors(errs);
-      focusField((def.fields.find((f) => errs[f.name] && !(codeLocked && f.name === "code")) ?? first).name);
+      focusField((def.fields.find((f) => errs[f.name] && f.name !== "code") ?? first).name);
       return;
     }
     savingRef.current = true; setSaving(true);
@@ -193,7 +197,7 @@ function QuickCreateDialog({ req, companyId, calendar, onClose }: { req: QuickCr
       if (codeLocked && e instanceof ApiError && e.field === "code") setRenumber((n) => n + 1); // the number was taken meanwhile: get the next one
       if (e instanceof ApiError && e.field && def.fields.some((f) => f.name === e.field)) {
         setErrors({ [e.field]: e.message });
-        focusField(e.field);
+        if (e.field !== "code") focusField(e.field);
       }
       void dlg.error((e as Error).message, { title: `Could not save ${def.singular}` });
     } finally {
