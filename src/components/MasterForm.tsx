@@ -164,12 +164,13 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
 
   const row = (f: FieldDef) => {
     const live = editable && !(f.lockOnEdit && mode === "edit"); // lockOnEdit: edit me sirf dikhta hai
+    const identityRow = f.name === "code" || f.name === identityName;
     return (
       <Fragment key={f.name}>
         {f.section && (
           <div className="col-span-2 mt-1.5 mb-0.5 border-b border-slate-300 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{f.section}</div>
         )}
-        <div className={`grid ${two ? "grid-cols-[130px_1fr]" : "grid-cols-[120px_1fr]"} items-start gap-3 py-1 ${f.span === 2 ? "col-span-2" : ""}`}>
+        <div className={`grid ${two ? "grid-cols-[130px_1fr]" : "grid-cols-[120px_1fr]"} items-start gap-3 py-1 ${f.span === 2 || (two && identityRow) ? "col-span-2" : ""}`}>
           <div className="pt-1.5 font-medium">{f.label} {isRequired(f, form) && live && <span className="text-red-600" aria-hidden>*</span>}</div>
           <div>{live ? <>{editor(f)}<Err msg={errors[f.name]} />{hints?.[f.name] && !errors[f.name] && <p className="mt-0.5 text-[11px] text-slate-500">{hints[f.name]}</p>}</> : display(f)}</div>
         </div>
@@ -179,6 +180,14 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
 
   const vis = def.fields.filter((f) => visible(f, form, mode));
   const head = vis.filter((f) => !f.tab);
+  // Keep the identity fields at the top of every master form. Some older masters
+  // call the display name "description", so use it as the second identity row
+  // only when the definition has no field named "name".
+  const identityName = head.some((f) => f.name === "name") ? "name" : head.some((f) => f.name === "description") ? "description" : "";
+  const orderedHead = [...head].sort((a, b) => {
+    const rank = (f: FieldDef) => f.name === "code" ? 0 : f.name === identityName ? 1 : 2;
+    return rank(a) - rank(b);
+  });
   const pane = vis.filter((f) => f.tab === activeTab);
   const tabHasError = (t: string) => vis.some((f) => f.tab === t && errors[f.name]);
   const grid = `px-5 py-2 ${two ? "grid grid-cols-2 gap-x-8" : ""}`;
@@ -194,7 +203,7 @@ export function MasterForm({ def, companyId, mode, form, setForm, errors, onBlur
         {dirty && <span className="text-[11px] text-amber-700">• Modified</span>}
       </div>
 
-      <div className={grid}>{head.map(row)}</div>
+      <div className={grid}>{orderedHead.map(row)}</div>
 
       {tabNames.length > 0 && (
         <>
