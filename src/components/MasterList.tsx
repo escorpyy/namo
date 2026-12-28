@@ -48,7 +48,11 @@ export function MasterList({ def, items, total, selectedId, search, onSearch, on
   };
 
   const columns = useMemo<Column<Row>[]>(() => def.columns.map((c) => ({
-    key: c.name, header: c.label, kind: KIND[c.kind ?? "text"], width: c.width === "1fr" ? undefined : c.width, className: c.kind === "badge" || c.kind === "dot" ? undefined : "truncate",
+    key: c.name, header: c.label, kind: KIND[c.kind ?? "text"],
+    // Keep generated/master codes compact and give the record name the remaining room.
+    // All other master columns retain the width from their definition.
+    width: c.name === "code" ? "56px" : c.name === "name" ? undefined : c.width === "1fr" ? undefined : c.width,
+    className: c.kind === "badge" || c.kind === "dot" ? undefined : "truncate",
     value: (r: Row) => r[c.name], render: (r: Row) => cell(r, c),
   })), [def, lookups]); // eslint-disable-line react-hooks/exhaustive-deps
   const selected = useMemo(() => new Set<string | number>(selectedId != null ? [selectedId] : []), [selectedId]);
