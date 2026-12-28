@@ -37,6 +37,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
     /* non-JSON error page */
   }
   perfEnd(res, text.length); // TEMP-PERF
+  if (res.status === 401) window.location.reload(); // the session ended: the sign-in screen takes over
   // Entry Control "Warn": the server refuses until the user has seen the warning; ask, then repeat the same request as acknowledged.
   if (res.status === 409 && data?.code === "ENTRY_WARNING" && typeof init?.body === "string" && !init.body.includes('"acknowledgeWarnings"')) {
     if (window.confirm(`${data.message}\n\nContinue anyway?`)) {

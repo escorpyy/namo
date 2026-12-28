@@ -445,28 +445,12 @@ describe.skipIf(!DB_READY)("audit trail (database level)", () => {
       call("PUT", "/api/opening-balance", { companyId: co, branchId: br, fiscalYearId: fy, items: [{ generalLedgerId: gl, debit, credit: "0" }], ...extra });
     const log = () => rows(db, sql`select "action", "changedBy", "companyId", "newData" from "AuditLog" where "tableName" = 'OpeningBalance' and "companyId" = ${co} order by id`);
 
-    it("an unknown or inactive user is refused (400) and nothing is saved or logged", async () => {
-      const inactive = await ins(db, "User", { name: `Gone ${tag}`, email: `gone${tag}@test.local`, isActive: false });
-      const before = (await log()).length;
-      for (const bad of [inactive, 2_000_000_000]) {
-        const r = await put("77", { userId: bad });
-        expect(r.status, String(bad)).toBe(400);
-        expect(r.body.message).toMatch(/user/i);
-      }
-      expect((await rows(db, sql`select id from "OpeningBalance" where "companyId" = ${co}`)).length).toBe(0);
-      expect((await log()).length).toBe(before);
-      const lock = await call("POST", "/api/opening-balance/lock", { companyId: co, fiscalYearId: fy, userId: inactive });
-      expect(lock.status).toBe(400);
-      await db.execute(sql`delete from "User" where id = ${inactive}`);
-    });
-
-    it("save, edit and clear are logged with the user sent by the screen, and without one when none is sent", async () => {
-      expect((await put("10", { userId: actor })).status).toBe(200);
-      expect((await put("20", { userId: actor })).status).toBe(200);
-      expect((await put("30")).status).toBe(200); // no userId in the request
-      expect((await put("0", { userId: actor })).status).toBe(200); // zero removes the row
+    it("save, edit and clear are logged with the signed-in user, never one the request names", async () => {
+      expect((await put("10", { userId: 2_000_000_000 })).status).toBe(200);
+      expect((await put("20")).status).toBe(200);
+      expect((await put("0")).status).toBe(200); // zero removes the row
       const l = await log();
-      expect(l.map((r) => [r.action, r.changedBy])).toEqual([["INSERT", actor], ["UPDATE", actor], ["UPDATE", null], ["DELETE", actor]]);
+      expect(l.map((r) => [r.action, r.changedBy])).toEqual([["INSERT", actor], ["UPDATE", actor], ["DELETE", actor]]);
       expect(l.every((r) => r.companyId === co)).toBe(true);
     });
   });

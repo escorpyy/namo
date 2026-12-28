@@ -114,6 +114,9 @@ export const user = pgTable(
     id: serial().primaryKey(),
     name: varchar({ length: 100 }).notNull(),
     email: varchar({ length: 255 }).notNull(),
+    emailVerified: boolean().notNull().default(false), // Better Auth
+    image: text(), // Better Auth
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()), // Better Auth
     isActive: boolean().notNull().default(true),
     createdAt: createdAt(),
 

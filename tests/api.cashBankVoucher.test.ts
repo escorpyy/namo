@@ -232,7 +232,6 @@ describe.skipIf(!DB_READY)("Cash / Bank Voucher (API)", () => {
       bad(await call("POST", base, body({ lines: "nope" })), 400, "lines");
       bad(await call("POST", base, body({ lines: [{ generalLedgerId: "abc", receipt: "5" }] })), 400);
       bad(await call("POST", base, body({ instrumentType: "CARRIER_PIGEON" })), 400, "instrumentType");
-      bad(await call("POST", base, body({ userId: 2_000_000_000 })), 400, "userId", /Unknown or inactive user/);
       bad(await call("POST", base, body({ companyId: undefined })), 400, "companyId");
     });
     it("the database still refuses an unbalanced voucher whatever the service does (safety net, migration 0007)", async () => {

@@ -664,20 +664,18 @@ describe.skipIf(!DB_READY)("Purchase documents (API)", () => {
       expect((await call("GET", `${base("bills")}/from-challan/abc?${qs()}`)).status).toBe(400);
     });
 
-    it("the acting user must be a real active user; none is allowed (recorded as nobody)", async () => {
-      const ghost = await call("POST", base("orders"), orderBody({ userId: 999999 }));
-      expect(ghost.status).toBe(400);
-      expect(ghost.body.field).toBe("userId");
-      const ok = await call("POST", base("orders"), orderBody({ userId: seededUserId }));
-      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
-      const [row] = await rowsOf(sql`select "createdBy" from "PurchaseOrder" where id = ${ok.body.result.id}`);
-      expect(row.createdBy).toBe(seededUserId);
-      const anon = await call("POST", base("orders"), orderBody());
-      const [row2] = await rowsOf(sql`select "createdBy" from "PurchaseOrder" where id = ${anon.body.result.id}`);
-      expect(row2.createdBy).toBeNull();
-      const approve = await act("orders", ok.body.result.id, "approve", { userId: seededUserId });
+    it("the acting user is the signed-in one, whatever userId the request sends", async () => {
+      let id = 0;
+      for (const extra of [{ userId: 999999 }, {}]) {
+        const r = await call("POST", base("orders"), orderBody(extra));
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+        const [row] = await rowsOf(sql`select "createdBy" from "PurchaseOrder" where id = ${r.body.result.id}`);
+        expect(row.createdBy).toBe(seededUserId);
+        id = r.body.result.id;
+      }
+      const approve = await act("orders", id, "approve", { userId: seededUserId });
       expect(approve.status).toBe(200);
-      const [row3] = await rowsOf(sql`select "approvedBy" from "PurchaseOrder" where id = ${ok.body.result.id}`);
+      const [row3] = await rowsOf(sql`select "approvedBy" from "PurchaseOrder" where id = ${id}`);
       expect(row3.approvedBy).toBe(seededUserId);
     });
 

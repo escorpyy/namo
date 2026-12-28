@@ -14,11 +14,11 @@ contextRouter.get(
       db.select().from(company).where(and(eq(company.isActive, true), isNull(company.deletedAt))).orderBy(asc(company.name)),
       db.select().from(branch).where(eq(branch.isActive, true)).orderBy(asc(branch.name)),
       db.select().from(fiscalYear).orderBy(desc(fiscalYear.startDate)),
-      db.select().from(user).where(eq(user.isActive, true)).orderBy(asc(user.id)).limit(1),
+      db.select().from(user).where(eq(user.id, res.locals.userId)),
     ]);
 
     res.json({
-      user: users[0] ? { id: users[0].id, name: users[0].name } : { id: 0, name: "Guest" },
+      user: { id: users[0].id, name: users[0].name },
       companies: companies.map((c) => ({
         id: c.id,
         code: c.code,

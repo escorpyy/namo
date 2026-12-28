@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { toNodeHandler } from "better-auth/node";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import fs from "node:fs";
@@ -6,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
+import { auth, requireSession } from "./auth";
 import { contextRouter } from "./routes/context";
 import { companiesRouter } from "./routes/companies";
 import { masterRouters } from "./masters";
@@ -51,6 +53,8 @@ export const app = express();
 // needs none. To allow another origin, list it: CORS_ORIGIN=https://erp.example.com,https://other.example.com
 const corsOrigins = (process.env.CORS_ORIGIN ?? "").split(",").map((o) => o.trim()).filter(Boolean);
 if (corsOrigins.length) app.use(cors({ origin: corsOrigins }));
+// Better Auth reads the raw request, so it is mounted before the JSON parser.
+app.all("/api/auth/*", toNodeHandler(auth));
 // 5 MB: a stock opening save may carry up to 5000 rows (the 100 KB default refused a few thousand; ERP-017).
 app.use(express.json({ limit: "5mb" }));
 // Keep a small amount of production evidence before adding heavier caching or summary tables.
@@ -81,6 +85,7 @@ app.get("/api/health", async (_req, res) => {
     res.status(500).json({ ok: false, message: "Database not reachable" });
   }
 });
+app.use("/api", wrap(requireSession));
 // A company in the Trash is closed: no screen or API call can read or change its data until it is restored.
 app.use("/api", wrap(async (req, res, next) => {
   const id = Number(req.query.companyId ?? req.body?.companyId);

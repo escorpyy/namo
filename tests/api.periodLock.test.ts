@@ -141,14 +141,13 @@ describe.skipIf(!DB_READY)("Company lock date (API)", () => {
       expect(row.h).not.toContain(PW);
     });
 
-    it("validates input: short password, bad date, wrong types, unknown user", async () => {
+    it("validates input: short password, bad date, wrong types", async () => {
       await setLock(null);
       expect((await put2({ lockDate: LOCK, newPassword: "abc" })).status).toBe(400);
       expect((await put2({ lockDate: "2025-02-30", newPassword: PW })).status).toBe(400);
       expect((await put2({ lockDate: "tomorrow", newPassword: PW })).status).toBe(400);
       expect((await put2({ lockDate: 20250901, newPassword: PW })).status).toBe(400);
       expect((await put2({ lockDate: LOCK, newPassword: 123456 })).status).toBe(400);
-      expect((await put2({ lockDate: LOCK, newPassword: PW, userId: 2000000000 })).status).toBe(400);
       expect((await get()).body.lockDate).toBeNull();
     });
 

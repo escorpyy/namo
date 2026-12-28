@@ -1,3 +1,4 @@
+import { signOut } from "../AuthGate";
 import { Building2, CalendarDays, ChevronDown, MapPin, Menu, User } from "lucide-react";
 import type { CompanyCtx } from "../types";
 
@@ -60,7 +61,8 @@ export function Header(p: Props) {
           </button>
         ))}
       </div>
-      <div className="flex items-center gap-1.5 pl-1"><User size={15} /> {p.userName}</div>
+      <div className="flex items-center gap-1.5 pl-1"><User size={15} /> {p.userName}
+        <button type="button" className="underline" onClick={() => void signOut()}>Sign out</button></div>
     </header>
   );
 }

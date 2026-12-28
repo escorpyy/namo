@@ -21,7 +21,7 @@ describe.skipIf(!DB_READY)("Create company: default data or blank (API)", () => 
   beforeAll(async () => {
     ({ call, close } = await startApi());
     ({ db } = await import("../server/db"));
-    userId = Number((await rows(sql`select id from "User" order by id limit 1`))[0].id);
+    userId = (await call("GET", "/api/context")).body.user.id; // the signed-in user
   });
   afterAll(async () => {
     for (const id of made) {

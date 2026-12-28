@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import AuthGate from "./AuthGate";
 import Shell from "./shell/Shell";
 import { TAB } from "./shell/bridge";
 import { DialogProvider } from "./components/Dialog";
@@ -23,7 +24,7 @@ initReportRowSelection();
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <DialogProvider>
-      {TAB ? <App /> : <Shell />}
+      <AuthGate>{TAB ? <App /> : <Shell />}</AuthGate>
     </DialogProvider>
   </React.StrictMode>,
 );

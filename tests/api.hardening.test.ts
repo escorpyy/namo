@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DB_READY, startApi, uniq, type Res } from "./helpers";
+import { DB_READY, signInCookie, startApi, uniq, type Res } from "./helpers";
 
 // Audit fixes (2026-11-08): edit/delete by id must respect the company in the URL, bad ids and bad bodies must answer 4xx (not 500),
 // and CORS is off unless CORS_ORIGIN lists an origin. NOTE: the company check is a consistency guard, not access control (no login yet, ERP-002).
@@ -64,10 +64,10 @@ describe.skipIf(!DB_READY)("API hardening", () => {
   });
 
   it("malformed JSON is 400 and an oversize body is 413 (not 500)", async () => {
-    const bad = await fetch(`${base}/api/masters/branches?companyId=${coA}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{bad" });
+    const bad = await fetch(`${base}/api/masters/branches?companyId=${coA}`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: await signInCookie(base) }, body: "{bad" });
     expect(bad.status).toBe(400);
     expect((await bad.json()).message).toMatch(/not valid JSON/);
-    const big = await fetch(`${base}/api/masters/branches?companyId=${coA}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: "x".repeat(6 * 1024 * 1024) }) });
+    const big = await fetch(`${base}/api/masters/branches?companyId=${coA}`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: await signInCookie(base) }, body: JSON.stringify({ a: "x".repeat(6 * 1024 * 1024) }) });
     expect(big.status).toBe(413);
   });
 

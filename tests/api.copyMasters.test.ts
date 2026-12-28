@@ -38,7 +38,7 @@ describe.skipIf(!DB_READY)("Copy Master between companies (API)", () => {
     ({ call, close } = await startApi());
     ({ db } = await import("../server/db"));
     ({ companyId: sourceId } = await seededContext(call));
-    userId = Number((await rows(sql`select id from "User" where "isActive" order by id limit 1`))[0].id);
+    userId = (await call("GET", "/api/context")).body.user.id; // the signed-in user
   });
   afterAll(async () => {
     for (const c of cleanup.reverse()) await c();

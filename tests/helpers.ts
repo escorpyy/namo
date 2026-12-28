@@ -27,14 +27,30 @@ if (!DB_READY) {
 
 export type Res = { status: number; body: any };
 
+// One account per test file, so files running side by side do not collide.
+export async function signInCookie(base: string) {
+  const { auth } = await import("../server/auth");
+  const { db } = await import("../server/db");
+  const S = await import("../server/db/schema");
+  const ctx = await auth.$context;
+  const email = `test-${Date.now()}-${Math.random().toString(36).slice(2)}@test.local`, password = "test-password-1";
+  const [u] = await db.insert(S.user).values({ name: "Test signer", email }).returning({ id: S.user.id });
+  const userId = String(u.id);
+  await ctx.internalAdapter.linkAccount({ userId, providerId: "credential", accountId: userId, password: await ctx.password.hash(password) });
+  const r = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+  if (!r.ok) throw new Error(`Test sign-in failed: ${r.status} ${await r.text()}`);
+  return r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+}
+
 export async function startApi() {
   const { app } = await import("../server/app");
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const cookie = await signInCookie(base);
   const call = async (method: string, path: string, body?: unknown): Promise<Res> => {
-    const r = await fetch(base + path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetch(base + path, { method, headers: { "Content-Type": "application/json", Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await r.text();
     let json: any = null;
     try { json = text ? JSON.parse(text) : null; } catch { json = text; }
