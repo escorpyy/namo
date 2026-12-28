@@ -53,8 +53,8 @@ export function AssetDialog(p: {
     } catch (x) { setError((x as Error).message); setBusy(false); }
   }
 
-  const ledger = (label: string, key: "assetGLId" | "accumulatedGLId" | "expenseGLId", disabled = false) => (
-    <label className="grid gap-1">{label}
+  const ledger = (label: string, key: "assetGLId" | "accumulatedGLId" | "expenseGLId", disabled = false, className = "") => (
+    <label className={`grid gap-1 ${className}`}>{label}
       <select className={input} data-field={key} value={f[key]} disabled={disabled} onChange={(e) => set({ [key]: e.target.value })}>
         <option value="">Choose…</option>{p.lookups.ledgers.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
       </select>
@@ -86,7 +86,7 @@ export function AssetDialog(p: {
         ) : <span />}
         {Number(picked.outside) !== 0 && <p className="col-span-2 rounded bg-amber-50 px-3 py-2 text-amber-900">{picked.outside} of this cost is in other ledgers, not the Asset GL (older bill, service bill or import assessment). Pass a journal voucher to move it.</p>}
       </>}
-      <label className="col-span-2 grid gap-1">Fixed asset product (fills the ledgers)
+      <label className="grid gap-1">Fixed asset product (fills the ledgers)
         <select className={input} data-field="productId" value={f.productId} disabled={locked} onChange={(e) => set(fromProduct(e.target.value))}>
           <option value="">None</option>{p.lookups.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
@@ -113,8 +113,7 @@ export function AssetDialog(p: {
       ) : <span />}
       {ledger("Asset ledger", "assetGLId")}
       {ledger("Accumulated depreciation ledger", "accumulatedGLId", locked)}
-      {ledger("Depreciation expense ledger", "expenseGLId", locked)}
-      <span />
+      {ledger("Depreciation expense ledger", "expenseGLId", locked, "col-start-1")}
       {text("Remarks", "remarks", { maxLength: 200 })}
     </FormDialog>
   );
