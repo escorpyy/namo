@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Pencil } from "lucide-react";
 import { assetApi, type TaxPoolRow, type TaxRegister } from "../../api";
 import { DocHeader } from "../../components/purchase/Bits";
-import { POOL_RATE, fyLabel } from "../../../shared/depreciation";
+import { POOL_LABEL, POOL_RATE, fyLabel } from "../../../shared/depreciation";
 import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
 import { FormDialog, download, fyFrom, input, money, num, td, th, total } from "./common";
@@ -50,7 +50,7 @@ export default function TaxDepreciationScreen(p: Props) {
         <table className="border-collapse bg-[#fdfcf8]">
           <thead><tr><th className={th}>Particulars</th>{data.pools.map((x) => (
             <th key={x.pool} className={`${th} min-w-32`}>
-              <span className="inline-flex items-center gap-2">Pool {x.pool}{` (${x.ratePercent ?? POOL_RATE[x.pool]}%)`}
+                <span className="inline-flex items-center gap-2">Block {x.pool}: {POOL_LABEL[x.pool].replace(/^\w:\s*/, "")} {`(${x.ratePercent ?? POOL_RATE[x.pool]}%)`}
                 <button type="button" aria-label={`Edit pool ${x.pool}`} title="Opening balance, repairs" onClick={() => setEdit(x)}><Pencil size={13} /></button></span>
             </th>
           ))}<th className={th}>Total</th></tr></thead>
@@ -60,7 +60,7 @@ export default function TaxDepreciationScreen(p: Props) {
             </tr>
           ))}</tbody>
         </table>
-        <h2 className="mb-1 mt-4 font-semibold">Pool E: intangibles (amortisation, asset by asset)</h2>
+        <h2 className="mb-1 mt-4 font-semibold">Block E: Intangibles (amortisation, asset by asset)</h2>
         <table className="border-collapse bg-[#fdfcf8]">
           <thead><tr>{["Asset", "Life (years)", "Cost", "Opening", "Added", "Amortisation", "Closing", "Gain", "Loss"].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>

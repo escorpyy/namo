@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Download, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { assetApi, type AssetLookups, type AssetRow, type DepreciationRunRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
 import { DocHeader } from "../../components/purchase/Bits";
 import { todayLocal } from "../../lib/ledgerReportLayout";
 import { adToBs } from "../../lib/nepaliDate";
-import { FY_MONTHS, fyLabel, fyMonth, parseBs } from "../../../shared/depreciation";
+import { FY_MONTHS, fyLabel, fyMonth, parseBs, POOL_LABEL, POOL_RATE, POOLS, type Pool } from "../../../shared/depreciation";
 import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
 import { AssetDialog } from "./AssetDialog";
@@ -16,6 +16,8 @@ type Props = {
   branchName: string; fyCode: string; fyStart: string; fyEnd: string;
 };
 type Popup = { kind: "asset"; row: AssetRow | null; billLine?: number } | { kind: "dispose"; row: AssetRow } | { kind: "post" } | null;
+
+const blockTitle = (pool: Pool) => POOL_LABEL[pool].replace(/^\w:\s*/, "").replace(/ \([^)]*\)$/, "");
 
 export default function FixedAssetScreen(p: Props) {
   const fy = fyFrom(p.fyStart);
@@ -50,6 +52,13 @@ export default function FixedAssetScreen(p: Props) {
   const date = (ad: string) => (p.calendar === "BS" ? adToBs(ad) ?? ad : ad).replace(/-/g, ".");
   const life = (r: AssetRow) => (r.method === "STRAIGHT_LINE" ? `SLM ${(r.lifeMonths ?? 0) / 12} yrs` : `WDV ${Number(r.ratePercent)}%`);
   const sum = (k: "cost" | "openingAccumulated" | "yearDepreciation" | "closingValue" | "posted" | "due") => total(rows.map((r) => r[k]));
+  const openingValue = (r: AssetRow) => total([r.cost, `-${r.openingAccumulated}`]);
+  const addition = (r: AssetRow) => (r.acquiredDate >= p.fyStart.slice(0, 10) && r.acquiredDate <= p.fyEnd.slice(0, 10) ? r.cost : "0");
+  const blockRows = (pool: Pool) => rows.filter((r) => r.pool === pool);
+  const blockSum = (items: AssetRow[], key: "cost" | "yearDepreciation" | "posted" | "due") => total(items.map((r) => r[key]));
+  const blockOpening = (items: AssetRow[]) => total(items.map(openingValue));
+  const blockAdditions = (items: AssetRow[]) => total(items.map(addition));
+  const blockDisposals = (items: AssetRow[]) => total(items.map((r) => r.disposedDate ? r.proceeds : "0"));
   const exportRows = () => download(`fixed-assets-${fy}.csv`, [
     ["Code", "Asset", "Pool", "Acquired", "Method", "Cost", "Depreciation before this year", "This year", "Value at year end", "Posted", `Due to ${FY_MONTHS[month - 1]}`, "Disposed"],
     ...rows.map((r) => [r.code, r.name, r.pool, date(r.acquiredDate), life(r), r.cost, r.openingAccumulated, r.yearDepreciation, r.closingValue, r.posted, r.due, r.disposedDate ? date(r.disposedDate) : ""]),
@@ -80,27 +89,39 @@ export default function FixedAssetScreen(p: Props) {
         {notice && <p role="status" className="mb-2 rounded bg-emerald-50 px-3 py-2 text-emerald-900">{notice}</p>}
         {error && <p role="alert" className="mb-2 rounded bg-rose-50 px-3 py-2 text-rose-800">{error}</p>}
         <table className="w-full border-collapse bg-[#fdfcf8]">
-          <thead className="sticky top-0"><tr>{["Code", "Asset", "Pool", "Acquired", "Method", "Cost", "Dep. before this year", "Dep. this year", "Value at year end", "Posted to books", "Due now", ""].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <thead className="sticky top-0"><tr>{["Fixed asset / particulars", "Rate", "Date of purchase", "Opening WDV", "Additions", "Cost", "Less: disposals", "Depreciation", "Closing WDV", "Posted", "Due now", ""].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className={r.disposedDate ? "text-slate-400" : "hover:bg-blue-50"} onDoubleClick={() => setPopup({ kind: "asset", row: r })}>
-                <td className={`${td} font-mono`}>{r.code}</td>
-                <td className={td}>{r.name}{r.disposedDate && <span className="ml-2 text-[11px]">disposed {date(r.disposedDate)}</span>}</td>
-                <td className={`${td} text-center`}>{r.pool}</td><td className={td}>{date(r.acquiredDate)}</td><td className={td}>{life(r)}</td>
-                <td className={num}>{money(r.cost)}</td><td className={num}>{money(r.openingAccumulated)}</td><td className={num}>{money(r.yearDepreciation)}</td>
-                <td className={num}>{money(r.closingValue)}</td><td className={num}>{money(r.posted)}</td><td className={num}>{money(r.due)}</td>
-                <td className={td}><div className="flex gap-1">
-                  <button type="button" aria-label={`Edit ${r.code}`} title="Edit" className={icon} onClick={() => setPopup({ kind: "asset", row: r })}><Pencil size={14} /></button>
-                  <button type="button" aria-label={`Dispose ${r.code}`} title={r.disposedDate ? "Change or undo disposal" : "Sold or scrapped"} className={icon} onClick={() => setPopup({ kind: "dispose", row: r })}><LogOut size={14} /></button>
-                  {Number(r.posted) === Number(r.priorAccumulated) && <button type="button" aria-label={`Delete ${r.code}`} title="Delete" className={icon} onClick={() => { if (window.confirm(`Delete ${r.code} ${r.name}?`)) void act(async () => { await assetApi.remove(r.id, p.companyId, p.userId); return `${r.code} deleted.`; }); }}><Trash2 size={14} /></button>}
-                </div></td>
-              </tr>
-            ))}
+            {POOLS.map((pool) => {
+              const items = blockRows(pool);
+              if (!items.length) return null;
+              return <Fragment key={pool}>
+                <tr key={`${pool}-heading`} className="bg-slate-100 font-bold text-slate-800">
+                  <td className={td} colSpan={12}><span className="mr-2">Block {pool}</span>{blockTitle(pool)} <span className="ml-2 font-normal text-slate-500">({pool === "E" ? "amortisation" : `${POOL_RATE[pool]}% tax rate`})</span></td>
+                </tr>
+                {items.map((r) => (
+                  <tr key={r.id} className={r.disposedDate ? "text-slate-400" : "hover:bg-blue-50"} onDoubleClick={() => setPopup({ kind: "asset", row: r })}>
+                    <td className={td}><span className="font-mono">{r.code}</span> <span className="ml-2">{r.name}</span>{r.disposedDate && <span className="ml-2 text-[11px]">disposed {date(r.disposedDate)}</span>}</td>
+                    <td className={`${td} text-center`}>{r.method === "WRITTEN_DOWN_VALUE" ? `${r.ratePercent}%` : life(r)}</td><td className={td}>{date(r.acquiredDate)}</td>
+                    <td className={num}>{money(openingValue(r))}</td><td className={num}>{money(addition(r))}</td><td className={num}>{money(r.cost)}</td>
+                    <td className={num}>{money(r.disposedDate ? r.proceeds : "0")}</td><td className={num}>{money(r.yearDepreciation)}</td><td className={num}>{money(r.closingValue)}</td>
+                    <td className={num}>{money(r.posted)}</td><td className={num}>{money(r.due)}</td>
+                    <td className={td}><div className="flex gap-1">
+                      <button type="button" aria-label={`Edit ${r.code}`} title="Edit" className={icon} onClick={() => setPopup({ kind: "asset", row: r })}><Pencil size={14} /></button>
+                      <button type="button" aria-label={`Dispose ${r.code}`} title={r.disposedDate ? "Change or undo disposal" : "Sold or scrapped"} className={icon} onClick={() => setPopup({ kind: "dispose", row: r })}><LogOut size={14} /></button>
+                      {Number(r.posted) === Number(r.priorAccumulated) && <button type="button" aria-label={`Delete ${r.code}`} title="Delete" className={icon} onClick={() => { if (window.confirm(`Delete ${r.code} ${r.name}?`)) void act(async () => { await assetApi.remove(r.id, p.companyId, p.userId); return `${r.code} deleted.`; }); }}><Trash2 size={14} /></button>}
+                    </div></td>
+                  </tr>
+                ))}
+                <tr key={`${pool}-total`} className="bg-slate-50 font-bold">
+                  <td className={`${td} text-right`} colSpan={3}>Block {pool} total</td><td className={num}>{blockOpening(items)}</td><td className={num}>{blockAdditions(items)}</td><td className={num}>{blockSum(items, "cost")}</td>
+                  <td className={num}>{blockDisposals(items)}</td><td className={num}>{blockSum(items, "yearDepreciation")}</td><td className={num}>{total(items.map((r) => r.closingValue))}</td><td className={num}>{blockSum(items, "posted")}</td><td className={num}>{blockSum(items, "due")}</td><td className={td} />
+                </tr>
+              </Fragment>;
+            })}
             {!rows.length && <tr><td className={`${td} py-6 text-center text-slate-500`} colSpan={12}>No assets yet. Add one with F3.</td></tr>}
             <tr className="bg-blue-100 font-bold">
-              <td className={`${td} text-right`} colSpan={5}>Total</td>
-              <td className={num}>{sum("cost")}</td><td className={num}>{sum("openingAccumulated")}</td><td className={num}>{sum("yearDepreciation")}</td>
-              <td className={num}>{sum("closingValue")}</td><td className={num}>{sum("posted")}</td><td className={num}>{sum("due")}</td><td className={td} />
+              <td className={`${td} text-right`} colSpan={3}>Grand total</td><td className={num}>{total(rows.map(openingValue))}</td><td className={num}>{total(rows.map(addition))}</td><td className={num}>{sum("cost")}</td>
+              <td className={num}>{total(rows.map((r) => r.disposedDate ? r.proceeds : "0"))}</td><td className={num}>{sum("yearDepreciation")}</td><td className={num}>{sum("closingValue")}</td><td className={num}>{sum("posted")}</td><td className={num}>{sum("due")}</td><td className={td} />
             </tr>
           </tbody>
         </table>
