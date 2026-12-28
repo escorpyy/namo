@@ -38,8 +38,14 @@ interface Props {
 
 export default function MasterScreen({ def, companyId, initialRecordId = null, setStatus, dirtyRef, externalMessage, calendar, onContextChanged, userId }: Props) {
   const api = useMemo(() => masterApi(def.key), [def.key]);
-  // Generated master codes are displayed, but must never receive initial keyboard focus.
-  const firstField = (def.fields.find((f) => f.name !== "code" && !f.readOnly) ?? def.fields[0])?.name ?? "";
+  // Generated codes are displayed but never focused. When a master has a code,
+  // start on the identity field immediately after it: Name, or Description for
+  // the older masters that use that field name. Masters without a code keep their
+  // first editable field as the starting point.
+  const identityField = def.fields.find((f) => f.name === "name") ?? def.fields.find((f) => f.name === "description");
+  const firstField = (def.fields.some((f) => f.name === "code")
+    ? identityField
+    : (def.fields.find((f) => f.name !== "code" && !f.readOnly) ?? def.fields[0]))?.name ?? "";
   const [items, setItems] = useState<Row[]>([]);
   const [lookupRows, setLookupRows] = useState<Record<string, Row[]>>({});
   const [scopedRows, setScopedRows] = useState<Record<string, Row[]>>({}); // lookupScope=record fields ke options
