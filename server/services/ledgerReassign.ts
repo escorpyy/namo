@@ -124,10 +124,31 @@ async function productBatch(job: typeof S.ledgerReassignJob.$inferSelect, side: 
   const d = productDocs(side);
   let skipped = 0;
   for (const id of ids) {
-    const [{ amount }] = (await tx.execute(sql`select coalesce(sum(l."basicAmount"), 0)::text as amount from ${sql.identifier(d.line)} l where l.${sql.identifier(d.fk)} = ${id} and l."productId" = ${job.masterId}`)) as unknown as { amount: string }[];
-    const vouchers = (await tx.execute(sql`
-      select b."journalVoucherId" as jv, false as reversal from ${sql.identifier(d.bill)} b where b.id = ${id}
-      union all select r."journalVoucherId", true from ${sql.identifier(d.bill)} r where r."reversalOfId" = ${id} and r."isPosted" and r."journalVoucherId" is not null`)) as unknown as { jv: number; reversal: boolean }[];
+    // a fixed asset's line also put its costing charges on the Asset GL: the bill's own, and those of additional bills (on their vouchers)
+    const charges = side === "PURCHASE" ? (await tx.execute(sql`
+      select t."documentId" as "billId", sum(case when t.nature = 'ADDITIVE' then a."allocatedAmount" else -a."allocatedAmount" end)::text as amount
+        from "PurchaseBillLine" l
+        join "Product" p on p.id = l."productId" and p.type = 'FIXED_ASSET'
+        join "PurchaseDocumentTermAllocation" a on a."documentLineId" = l.id
+        join "PurchaseDocumentTerm" t on t.id = a."documentTermId" and t."documentType" = 'PURCHASE_BILL' and t."capitalisedAmount" <> 0
+        join "PurchaseBill" o on o.id = t."documentId" and o."isPosted"
+       where l."purchaseBillId" = ${id} and l."productId" = ${job.masterId}
+       group by 1`)) as unknown as { billId: number; amount: string }[] : [];
+    // a linked service bill put part of its cost on the Asset GL: that part moves with the asset, the rest with the service
+    if (side === "PURCHASE") charges.push(...(await tx.execute(sql`
+      select s.id as "billId", sum((s."assetCapital"->'goods'->>l.id::text)::numeric)::text as amount
+        from "PurchaseBill" s join "PurchaseBillLine" l on l."purchaseBillId" = s."importCostForBillId" and l."productId" = ${job.masterId}
+       where s."importCostForBillId" = ${id} and s."isPosted" and s."assetCapital" is not null
+       group by 1 having sum((s."assetCapital"->'goods'->>l.id::text)::numeric) > 0`)) as unknown as { billId: number; amount: string }[]);
+    const moved = side === "PURCHASE" ? sql`coalesce((select sum((b."assetCapital"->'lines'->>l.id::text)::numeric) from "PurchaseBillLine" l join "PurchaseBill" b on b.id = l."purchaseBillId" where b.id = ${id} and l."productId" = ${job.masterId}), 0)` : sql`0`;
+    const [{ amount }] = (await tx.execute(sql`select (- ${moved} + coalesce(sum(l."basicAmount"), 0) + ${charges.find((c) => Number(c.billId) === id)?.amount ?? "0"}::numeric)::text as amount from ${sql.identifier(d.line)} l where l.${sql.identifier(d.fk)} = ${id} and l."productId" = ${job.masterId}`)) as unknown as { amount: string }[];
+    const vouchers: { jv: number; reversal: boolean; amount: string }[] = [];
+    for (const source of [{ billId: id, amount }, ...charges.filter((c) => Number(c.billId) !== id)]) {
+      const found = (await tx.execute(sql`
+        select b."journalVoucherId" as jv, false as reversal from ${sql.identifier(d.bill)} b where b.id = ${source.billId}
+        union all select r."journalVoucherId", true from ${sql.identifier(d.bill)} r where r."reversalOfId" = ${source.billId} and r."isPosted" and r."journalVoucherId" is not null`)) as unknown as { jv: number; reversal: boolean }[];
+      vouchers.push(...found.map((v) => ({ ...v, amount: source.amount })));
+    }
     // all of this bill's vouchers move, or none of them (a savepoint undoes the vouchers already moved when one does not carry the amount)
     class Nothing extends Error {}
     let ok = Number(amount) > 0;
@@ -136,7 +157,7 @@ async function productBatch(job: typeof S.ledgerReassignJob.$inferSelect, side: 
         await tx.transaction(async (sp) => {
           for (const v of vouchers) {
             const sideHere = d.drSide !== v.reversal ? "DR" : "CR";
-            if (!(await moveOnVoucher(sp as Tx, v.jv, sideHere, amount, job.fromLedgerId, job.toLedgerId))) throw new Nothing();
+            if (!(await moveOnVoucher(sp as Tx, v.jv, sideHere, v.amount, job.fromLedgerId, job.toLedgerId))) throw new Nothing();
           }
         });
       } catch (e) { if (e instanceof Nothing) ok = false; else throw e; }

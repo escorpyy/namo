@@ -8,7 +8,7 @@ import { type Actor, type Opts, type Tx, addDays, assertBranch, assertDateOrder,
 import { numberForSave } from "../numberSeries";
 import { assertMandatoryTerms, recalcTerms, saveTerms, type TermInput } from "./docTerms";
 import { assertLinesMatchPurchaseType } from "./billTypes";
-import { landed } from "./landed";
+import { allocate, landed } from "./landed";
 import { importCostBasis } from "./importCostBasis";
 import { assertBasicAmountVariance, resolveLines, type LineInput } from "./lines";
 import { ZERO, fmt, mul, roundTo, toMicro, type Micro } from "./money";
@@ -434,7 +434,7 @@ export function mergeRows(rows: JvRow[]): JvRow[] {
   return [...out.values()].filter((r) => r.debit !== ZERO || r.credit !== ZERO);
 }
 
-async function purchaseLedgerOf(tx: Tx, l: { productId: number }, p: { code: string; type: string }): Promise<number> {
+export async function purchaseLedgerOf(tx: Tx, l: { productId: number }, p: { code: string; type: string }): Promise<number> {
   let gl: number | null | undefined;
   if (p.type === "STOCK") gl = (await tx.select({ g: S.stockDetail.purchaseGLId }).from(S.stockDetail).where(eq(S.stockDetail.productId, l.productId)))[0]?.g;
   else if (p.type === "NON_STOCK") gl = (await tx.select({ g: S.nonStockDetail.purchaseGLId }).from(S.nonStockDetail).where(eq(S.nonStockDetail.productId, l.productId)))[0]?.g;
@@ -498,6 +498,64 @@ export async function revalueWithImpact(tx: Tx, lineIds: number[]): Promise<Reva
   return out;
 }
 
+// Costing terms of this bill that fall on fixed asset lines (its own, or the main bill's for an additional bill): per term and per line.
+async function capitalisedTerms(tx: Tx, billId: number) {
+  const found = (await tx.execute(sql`
+    select t.id as "termId", t.nature, l.id as "lineId", l."productId", p.code, a."allocatedAmount"::text as amount
+      from "PurchaseDocumentTerm" t
+      join "PurchaseDocumentTermAllocation" a on a."documentTermId" = t.id
+      join "PurchaseBillLine" l on l.id = a."documentLineId"
+      join "Product" p on p.id = l."productId" and p.type = 'FIXED_ASSET'
+     where t."documentType" = 'PURCHASE_BILL' and t."documentId" = ${billId}`)) as unknown as { termId: number; nature: string; lineId: number; productId: number; code: string; amount: string }[];
+  const byTerm = new Map<number, Micro>(), byLine = new Map<number, { productId: number; code: string; amount: Micro }>();
+  for (const r of found) {
+    const amount = toMicro(r.amount);
+    byTerm.set(Number(r.termId), (byTerm.get(Number(r.termId)) ?? ZERO) + amount);
+    const line = byLine.get(Number(r.lineId)) ?? { productId: Number(r.productId), code: r.code, amount: ZERO };
+    line.amount += r.nature === "DEDUCTIVE" ? -amount : amount;
+    byLine.set(Number(r.lineId), line);
+  }
+  return { byTerm, byLine };
+}
+
+// A service bill (freight, installation) linked to a goods bill: the share of its cost that falls on the goods bill's fixed asset lines goes
+// to their Asset GL instead of the service's own ledger. It is shared over the goods lines the same way the landed cost is.
+async function serviceAssetShare(tx: Tx, bill: typeof S.purchaseBill.$inferSelect, lines: (typeof S.purchaseBillLine.$inferSelect)[]) {
+  const goods = await tx.select({ line: S.purchaseBillLine, code: S.product.code, type: S.product.type }).from(S.purchaseBillLine)
+    .innerJoin(S.product, eq(S.product.id, S.purchaseBillLine.productId)).where(eq(S.purchaseBillLine.purchaseBillId, bill.importCostForBillId!)).orderBy(asc(S.purchaseBillLine.lineNumber));
+  if (!goods.some((g) => g.type === "FIXED_ASSET")) return null;
+  const terms = (await tx.execute(sql`
+    select t.id as "termId", t.nature, a."documentLineId" as "lineId", a."allocatedAmount"::text as amount
+      from "PurchaseDocumentTerm" t join "PurchaseDocumentTermAllocation" a on a."documentTermId" = t.id
+     where t."documentType" = 'PURCHASE_BILL' and t."documentId" = ${bill.id}`)) as unknown as { termId: number; nature: string; amount: string }[];
+  const signed = (nature: string, v: Micro) => (nature === "DEDUCTIVE" ? -v : v);
+  const cost = lines.reduce((a, l) => a + toMicro(l.basicAmount), ZERO) + terms.reduce((a, t) => a + signed(t.nature, toMicro(t.amount)), ZERO);
+  const split = allocate(cost, goods.map((g) => toMicro(bill.importCostAllocationBasis === "QUANTITY" ? g.line.qty : g.line.basicAmount)));
+  const assets = goods.flatMap((g, i) => (g.type === "FIXED_ASSET" && split[i] !== ZERO ? [{ line: g.line, code: g.code, amount: split[i] }] : []));
+  const total = assets.reduce((a, x) => a + x.amount, ZERO);
+  if (total <= ZERO) return null;
+  const byTerm = new Map<number, Micro>();
+  let fromTerms: Micro = ZERO;
+  for (const t of terms) {
+    const part = allocate(toMicro(t.amount), [total, cost - total])[0];
+    byTerm.set(Number(t.termId), (byTerm.get(Number(t.termId)) ?? ZERO) + part);
+    fromTerms += signed(t.nature, part);
+  }
+  const moved = allocate(total - fromTerms, lines.map((l) => toMicro(l.basicAmount)));
+  return { assets, byTerm, byLine: new Map(lines.map((l, i) => [l.id, moved[i]])) };
+}
+
+const assetLinesReturned = async (tx: Tx, goodsBillId: number) => ((await tx.execute(sql`
+  select 1 from "PurchaseBillLine" rl join "PurchaseBill" rb on rb.id = rl."purchaseBillId" and rb."isPosted" and rb."returnOfBillId" = ${goodsBillId}
+    join "Product" p on p.id = rl."productId" and p.type = 'FIXED_ASSET'
+   where not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = rb.id and r."isPosted") limit 1`)) as unknown as unknown[]).length > 0;
+
+// A bill whose goods are in the Fixed Asset Register cannot be undone or re-costed underneath it.
+export async function assertNotRegistered(tx: Tx, billId: number, what: string) {
+  const found = (await tx.execute(sql`select a.code from "FixedAsset" a join "PurchaseBillLine" l on l.id = a."purchaseBillLineId" where l."purchaseBillId" = ${billId} order by a.code limit 6`)) as unknown as { code: string }[];
+  if (found.length) throw new HttpError(409, `This bill's assets are in the Fixed Asset Register (${found.slice(0, 5).map((r) => r.code).join(", ")}${found.length > 5 ? ", …" : ""}). Delete them there before you ${what} it.`);
+}
+
 // POST: checks everything that could not be checked while drafting, writes the journal voucher, and locks the bill.
 export function postPurchaseBill(id: number, actor: Actor, opts: Opts & QtyOpts & LockOpts = {}) {
   return inActorTx(actor, opts.tx, async (tx) => {
@@ -550,21 +608,36 @@ export function postPurchaseBill(id: number, actor: Actor, opts: Opts & QtyOpts 
     if (totals.total <= ZERO) throw new HttpError(409, "The bill total must be greater than zero to post.");
 
     // --- build the journal voucher ---
+    if (bill.mainBillId) await assertNotRegistered(tx, bill.mainBillId, "add charges to");
+    const capital = await capitalisedTerms(tx, id);
+    if (bill.importCostForBillId) await assertNotRegistered(tx, bill.importCostForBillId, "add charges to");
+    // units already sent back would leave their share of the charge on the Asset GL, so such a charge stays on its own ledger
+    const afterReturn = !!bill.importCostForBillId && (await assetLinesReturned(tx, bill.importCostForBillId));
+    const service = bill.importCostForBillId && !afterReturn ? await serviceAssetShare(tx, bill, dbLines) : null;
+    for (const [termId, part] of service?.byTerm ?? []) capital.byTerm.set(termId, (capital.byTerm.get(termId) ?? ZERO) + part);
     const rows: JvRow[] = [];
     const kinds: { lineNumber: number; productType: string }[] = [];
     for (const l of dbLines) {
       const [p] = await tx.select({ code: S.product.code, type: S.product.type }).from(S.product).where(eq(S.product.id, l.productId));
       kinds.push({ lineNumber: l.lineNumber, productType: p.type });
-      const amount = toMicro(l.basicAmount);
+      // a fixed asset carries the charges that are part of its cost
+      const amount = toMicro(l.basicAmount) + (capital.byLine.get(l.id)?.amount ?? ZERO) - (service?.byLine.get(l.id) ?? ZERO);
+      capital.byLine.delete(l.id);
+      if (amount < ZERO) throw new HttpError(409, `Line ${l.lineNumber}: the discounts are more than the cost of the asset.`, "terms");
       if (amount !== ZERO) rows.push({ generalLedgerId: await purchaseLedgerOf(tx, l, p), debit: amount, credit: ZERO, narration: `Purchase ${bill.invoiceNumber}` });
     }
     assertLinesMatchPurchaseType(bill.purchaseType, kinds); // a draft saved before this rule existed is caught here, before anything is posted
+    // an additional bill's charges on the main bill's fixed assets
+    for (const x of capital.byLine.values()) rows.push({ generalLedgerId: await purchaseLedgerOf(tx, x, { code: x.code, type: "FIXED_ASSET" }), debit: x.amount > ZERO ? x.amount : ZERO, credit: x.amount < ZERO ? -x.amount : ZERO, narration: `Charges on asset ${bill.invoiceNumber}` });
+    for (const x of service?.assets ?? []) rows.push({ generalLedgerId: await purchaseLedgerOf(tx, x.line, { code: x.code, type: "FIXED_ASSET" }), debit: x.amount, credit: ZERO, narration: `Charges on asset ${bill.invoiceNumber}` });
     const terms = await tx.select({ t: S.purchaseDocumentTerm, name: S.purchaseTerm.name, code: S.purchaseTerm.code, masterGL: S.purchaseTerm.generalLedgerId })
       .from(S.purchaseDocumentTerm).innerJoin(S.purchaseTerm, eq(S.purchaseTerm.id, S.purchaseDocumentTerm.termId))
       .where(and(eq(S.purchaseDocumentTerm.documentType, "PURCHASE_BILL"), eq(S.purchaseDocumentTerm.documentId, id)))
       .orderBy(asc(S.purchaseDocumentTerm.sequence), asc(S.purchaseDocumentTerm.id)); // a stable, readable voucher
     for (const { t, name, code, masterGL } of terms) {
-      const amount = toMicro(t.finalAmount);
+      const capitalised = capital.byTerm.get(t.id) ?? ZERO;
+      await tx.update(S.purchaseDocumentTerm).set({ capitalisedAmount: fmt(capitalised, 2) }).where(eq(S.purchaseDocumentTerm.id, t.id));
+      const amount = toMicro(t.finalAmount) - capitalised; // the rest stays on the term's own ledger
       if (amount === ZERO) continue;
       // The term's ledger as it is NOW: a draft saved before the master was corrected must not post to the old ledger. (Bills already posted follow a master change
       // when it is saved: see propagateTermLedger.)
@@ -580,7 +653,9 @@ export function postPurchaseBill(id: number, actor: Actor, opts: Opts & QtyOpts 
     if (dr !== cr) throw new HttpError(500, `Journal does not balance (Dr ${fmt(dr, 2)} / Cr ${fmt(cr, 2)}). Nothing was posted.`);
 
     const jvId = await writeVoucher(tx, { companyId: bill.companyId, branchId: bill.branchId, voucherNumber: voucherNumberFor(bill), voucherDate: bill.invoiceDate, fiscalYear: bill.fiscalYear, remarks: `Purchase bill ${bill.invoiceNumber}`, reversalOfId: null }, jv, actor);
-    await tx.update(S.purchaseBill).set({ isPosted: true, costIncludesTerms: true, postedAt: new Date(), postedBy: actor.userId, journalVoucherId: jvId, updatedAt: new Date() }).where(eq(S.purchaseBill.id, id));
+    await tx.update(S.purchaseBill).set({ isPosted: true, costIncludesTerms: true,
+      assetCapital: service ? { lines: Object.fromEntries([...service.byLine].map(([k, v]) => [k, fmt(v, 2)])), goods: Object.fromEntries(service.assets.map((x) => [x.line.id, fmt(x.amount, 2)])) } : null,
+      postedAt: new Date(), postedBy: actor.userId, journalVoucherId: jvId, updatedAt: new Date() }).where(eq(S.purchaseBill.id, id));
 
     // A bill is also the receipt for lines no challan received (a challan-linked line came into stock when the challan was confirmed).
     if (!isAdditional && !bill.importCostForBillId) await recordMovements(tx, { companyId: bill.companyId, branchId: bill.branchId, date: bill.invoiceDate, source: "PURCHASE_BILL", sourceId: id, direction: "IN" }, dbLines.filter((l) => !l.challanLineId));
@@ -593,6 +668,7 @@ export function postPurchaseBill(id: number, actor: Actor, opts: Opts & QtyOpts 
       revaluation.push(...(await revalueWithImpact(tx, sourceTargets.map((line) => line.id))));
     }
     const warnings = billWarnings(bill, postFy);
+    if (afterReturn) warnings.push("The goods bill has returned assets, so this charge stays on its own ledger. Move the share that belongs to the remaining assets by journal voucher.");
     for (const r of revaluation) if (toMicro(r.soldQty) > ZERO) warnings.push(`Line ${r.lineNumber} of the goods bill: ${r.addedCost} of added cost, about ${r.costOnSoldStock} of it on ${r.soldQty} already sold. Stock value is raised by the full amount; consider moving the sold share to cost of goods sold.`);
     return { id, isPosted: true as const, journalVoucherId: jvId, voucherNumber: voucherNumberFor(bill), totalAmount: fmt(totals.total, 2), debit: fmt(dr, 2), credit: fmt(cr, 2), warnings, revaluation };
   });
@@ -638,6 +714,9 @@ export function reversePurchaseBill(id: number, actor: Actor, opts: Opts & LockO
       select e."entryNumber" as n from "StockEntryCost" c join "StockEntry" e on e.id = c."stockEntryId"
        where c."purchaseBillId" = ${id} and e."isConfirmed" and e."reversedAt" is null limit 1`)) as any[];
     if (tagged) throw new HttpError(409, `This bill is a factory cost of finished goods receipt ${tagged.n}; reverse the receipt before reversing the bill.`);
+    await assertNotRegistered(tx, orig.mainBillId ?? orig.importCostForBillId ?? orig.id, "reverse");
+    // a return took part of this charge off the Asset GL again, so it goes first
+    if (orig.assetCapital && (await assetLinesReturned(tx, orig.importCostForBillId!))) throw new HttpError(409, "Reverse the goods bill's purchase returns first.");
     const assessmentTargetId = orig.importCostForBillId ?? orig.mainBillId ?? (orig.purchaseType.startsWith("GOODS_PURCHASE_") ? orig.id : null);
     if (assessmentTargetId) {
       await tx.select({ id: S.purchaseBill.id }).from(S.purchaseBill).where(eq(S.purchaseBill.id, assessmentTargetId)).for("update");

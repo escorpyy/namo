@@ -14,7 +14,8 @@ import { billedByChallanLine, billedByOrderLine, pending, receivedByOrderLine } 
 // pick-lists a document form needs. Nothing here writes, and nothing here repeats a business rule: quantities received / billed
 // come from quantities.ts, totals are the ones the services stored.
 
-const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+// raw SQL rows give the date as text, the query builder as a Date
+const iso = (d: Date | string | null | undefined) => (d ? (typeof d === "string" ? d : d.toISOString()).slice(0, 10) : null);
 // A transaction that only reads and sees one snapshot, so a document and its lines cannot come from two different moments.
 const snapshot = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => db.transaction(fn, { isolationLevel: "repeatable read", accessMode: "read only" });
 // Amounts are whole paisa (the services round them); the columns are numeric(18,6), so show them as 2 decimals. Quantities and rates keep 6.

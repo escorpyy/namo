@@ -631,6 +631,20 @@
       "when": 1798403936560,
       "tag": "0089_stock_issue_bom_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798422401458,
+      "tag": "0090_fixed_asset_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798423646992,
+      "tag": "0091_quiet_spacker_dave",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
   varchar,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { createdAt, money, updatedAt } from "./_helpers";
 import {
@@ -144,6 +145,8 @@ export const purchaseBill = pgTable(
     // Set when the bill is posted: a linked service bill then costs its basic amount PLUS its "part of cost" terms.
     // Bills posted before this rule keep basic amount only, so their landed cost does not move.
     costIncludesTerms: boolean().notNull().default(false),
+    // a service bill linked to a goods bill: what it put on Asset GLs, taken from which of its lines, for which asset lines
+    assetCapital: jsonb().$type<{ lines: Record<string, string>; goods: Record<string, string> }>(),
     reversalOfId: integer().references((): AnyPgColumn => purchaseBill.id, {
       onDelete: "set null",
     }),

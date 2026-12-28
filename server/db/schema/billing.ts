@@ -200,6 +200,8 @@ export const purchaseDocumentTerm = pgTable(
     isOverridden: boolean().notNull().default(false),
     // Amount actually used; equals calculatedAmount unless overridden.
     finalAmount: money().notNull().default("0"), // always positive
+    // part of finalAmount posted to a fixed asset's Asset GL instead of the term's own ledger
+    capitalisedAmount: money().notNull().default("0"),
 
     createdAt: createdAt(),
     updatedAt: updatedAt(),

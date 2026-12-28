@@ -1,0 +1,1 @@
+ALTER TABLE "PurchaseBill" ADD COLUMN "assetCapital" jsonb;

@@ -21,6 +21,7 @@ import {
     "rpt-sales-return",
     "rpt-cash",
     "cheque-received", "cheque-issued",
+    "fixed-assets", "tax-depreciation",
     "rpt-bank",
     "inv-stock-ledger",
     "inv-stock-summary",
@@ -138,6 +139,13 @@ const sections: Section[] = [
       { id: "bounce-reasons", label: "Bounce Reason Master" },
       { id: "follow-up-responses", label: "Follow-up Response Master" },
       { id: "message-templates", label: "Message Template Master" },
+    ],
+  },
+  {
+    id: "fixed-assets-group", label: "Fixed Assets", icon: Landmark,
+    items: [
+      { id: "fixed-assets", label: "Fixed Asset Register" },
+      { id: "tax-depreciation", label: "Tax Depreciation (Pools)" },
     ],
   },
   {

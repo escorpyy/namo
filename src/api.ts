@@ -839,3 +839,36 @@ export const bomApi = {
     req<BomDoc>(id === null ? "/api/boms" : `/api/boms/${id}?companyId=${companyId}`, { method: id === null ? "POST" : "PUT", body: JSON.stringify({ ...body, companyId }) }),
   remove: (id: number, companyId: number, userId: number) => req<{ ok: true }>(`/api/boms/${id}?companyId=${companyId}&userId=${userId}`, { method: "DELETE" }),
 };
+
+export type AssetRow = {
+  id: number; code: string; name: string; pool: "A" | "B" | "C" | "D" | "E"; productId: number | null; purchaseBillLineId: number | null;
+  acquiredDate: string; startDate: string; cost: string; salvage: string; method: "STRAIGHT_LINE" | "WRITTEN_DOWN_VALUE";
+  lifeMonths: number | null; ratePercent: string | null; priorAccumulated: string; inTaxOpening: boolean;
+  assetGLId: number; accumulatedGLId: number; expenseGLId: number; disposedDate: string | null; proceeds: string; remarks: string;
+  openingAccumulated: string; yearDepreciation: string; closingValue: string; posted: string; due: string; hasPostings: boolean;
+};
+export type DepreciationRunRow = { id: number; fy: number; month: number; amount: string; voucherNumber: string; voucherDate: string; reversed: boolean };
+export type AssetLookups = {
+  ledgers: { id: number; code: string; name: string }[];
+  products: { id: number; name: string; assetGLId: number; accumulatedGLId: number; expenseGLId: number }[];
+  billLines: { id: number; productId: number; name: string; bill: string; date: string; branchId: number; units: number; amount: string; outside: string }[];
+};
+export type TaxPoolRow = Record<"opening" | "broughtForward" | "repairAdded" | "cost3" | "cost2" | "cost1" | "absorbed" | "disposals" | "base" | "depreciation" | "closing" | "repair" | "repairAllowed" | "repairExcess" | "carryForward" | "gain" | "loss", string> & {
+  pool: "A" | "B" | "C" | "D"; ratePercent: number | null; input: { openingBase: string; repair: string; emptied: boolean; extraRate: boolean };
+};
+export type TaxRegister = {
+  pools: TaxPoolRow[];
+  intangibles: { id: number; code: string; name: string; lifeYears: number; cost: string; opening: string; addition: string; depreciation: string; closing: string; gain: string; loss: string }[];
+};
+const send = <T>(url: string, method: string, body: unknown) => req<T>(url, { method, body: JSON.stringify(body) });
+export const assetApi = {
+  list: (p: { companyId: number; branchId: number; fy: number; month: number }) => req<{ rows: AssetRow[]; runs: DepreciationRunRow[] }>(`/api/fixed-assets?${qstr(p)}`),
+  lookups: (companyId: number) => req<AssetLookups>(`/api/fixed-assets/lookups?companyId=${companyId}`),
+  save: (id: number | null, body: Record<string, unknown>) => send<{ id: number; code: string }>(id ? `/api/fixed-assets/${id}` : "/api/fixed-assets", id ? "PUT" : "POST", body),
+  remove: (id: number, companyId: number, userId: number) => req<{ id: number }>(`/api/fixed-assets/${id}?companyId=${companyId}&userId=${userId}`, { method: "DELETE" }),
+  dispose: (id: number, body: Record<string, unknown>) => send<{ id: number }>(`/api/fixed-assets/${id}/dispose`, "POST", body),
+  post: (body: Record<string, unknown>) => send<{ voucherNumber: string; amount: string; assets: number }>("/api/fixed-assets/runs", "POST", body),
+  reverse: (id: number, body: Record<string, unknown>) => send<{ voucherNumber: string }>(`/api/fixed-assets/runs/${id}/reverse`, "POST", body),
+  tax: (companyId: number, fy: number) => req<TaxRegister>(`/api/fixed-assets/tax?companyId=${companyId}&fy=${fy}`),
+  saveTax: (body: Record<string, unknown>) => send<{ ok: true }>("/api/fixed-assets/tax", "PUT", body),
+};

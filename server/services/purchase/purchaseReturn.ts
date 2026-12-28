@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { inArray, and, asc, eq, sql } from "drizzle-orm";
 import { withInitialPostedChildInsert } from "../../db/audit";
 import * as S from "../../db/schema";
 import { HttpError } from "../../routes/_util";
@@ -8,7 +8,7 @@ import { assertStockCovers, recordMovements } from "../stockLedger";
 import { type Actor, type Opts, type Tx, inActorTx, parseDate, resolveFiscalYear, today } from "./common";
 import { assertMandatory, entryControlsOf, ruleOutcome } from "../entryControl";
 import { openDocuments } from "../billSettlement";
-import { assertVendorReferenceFree, type JvRow, type LockOpts, writeVoucher } from "./purchaseBill";
+import { assertVendorReferenceFree, type JvRow, type LockOpts, writeVoucher, purchaseLedgerOf } from "./purchaseBill";
 import { ZERO, fmt, roundTo, toMicro, type Micro } from "./money";
 
 // PURCHASE RETURN (debit note): goods sent back to the vendor from one posted bill, in whole or in part.
@@ -56,6 +56,7 @@ async function returnLedgerOf(tx: Tx, productId: number, p: { code: string; type
     const [sd] = await tx.select({ ret: S.stockDetail.purchaseReturnGLId, buy: S.stockDetail.purchaseGLId }).from(S.stockDetail).where(eq(S.stockDetail.productId, productId));
     gl = sd?.ret ?? sd?.buy;
   } else if (p.type === "NON_STOCK") gl = (await tx.select({ g: S.nonStockDetail.purchaseGLId }).from(S.nonStockDetail).where(eq(S.nonStockDetail.productId, productId)))[0]?.g;
+  else if (p.type === "FIXED_ASSET") gl = (await tx.select({ g: S.fixedAssetDetail.assetGLId }).from(S.fixedAssetDetail).where(eq(S.fixedAssetDetail.productId, productId)))[0]?.g;
   if (!gl) throw new HttpError(409, `Product ${p.code} has no purchase return ledger or purchase ledger set up, so it cannot be returned.`);
   return gl;
 }
@@ -87,6 +88,9 @@ export function createPurchaseReturn(input: PurchaseReturnInput, actor: Actor, o
     const olines = await tx.select().from(S.purchaseBillLine).where(eq(S.purchaseBillLine.purchaseBillId, orig.id)).orderBy(asc(S.purchaseBillLine.lineNumber));
     const byId = new Map(olines.map((l) => [l.id, l]));
     const already = await returnedQtyByLine(tx, olines.map((l) => l.id));
+    const registered = new Map(((await tx.execute(sql`
+      select l.id, sum(coalesce(a."billQty", l.qty))::text as qty from "FixedAsset" a join "PurchaseBillLine" l on l.id = a."purchaseBillLineId"
+       where l."purchaseBillId" = ${orig.id} group by l.id`)) as unknown as { id: number; qty: string }[]).map((r) => [Number(r.id), toMicro(r.qty)]));
     const seen = new Set<number>();
     const picks = input.lines.map((r, i) => {
       const line = byId.get(Number(r.billLineId));
@@ -97,6 +101,8 @@ export function createPurchaseReturn(input: PurchaseReturnInput, actor: Actor, o
       if (qty <= ZERO) throw new HttpError(400, `Line ${line.lineNumber}: the quantity to return must be more than zero.`, "lines");
       const left = toMicro(line.qty) - (already.get(line.id) ?? ZERO);
       if (qty > left) throw new HttpError(409, `Line ${line.lineNumber}: returning ${fmt(qty)} is more than what is left to return (${fmt(left)} of ${fmt(toMicro(line.qty))}).`, "lines");
+      const held = registered.get(line.id) ?? ZERO;
+      if (qty > left - held) throw new HttpError(409, `Line ${line.lineNumber}: ${fmt(held)} of it is in the Fixed Asset Register. Delete those assets there before returning them.`, "lines");
       return { line, qty, basic: share(toMicro(line.basicAmount), qty, toMicro(line.qty)) };
     }).sort((a, b) => a.line.lineNumber - b.line.lineNumber);
 
@@ -134,7 +140,43 @@ export function createPurchaseReturn(input: PurchaseReturnInput, actor: Actor, o
       const [prod] = await tx.select({ code: S.product.code, type: S.product.type }).from(S.product).where(eq(S.product.id, p.line.productId));
       if (p.basic !== ZERO) rows.push({ generalLedgerId: await returnLedgerOf(tx, p.line.productId, prod), debit: ZERO, credit: p.basic, narration: narr });
     }
-    for (const { t, amount } of scaled) {
+    // linked freight and the like that went on the Asset GL: the returned units' share goes back to the service's ledger, as a cost
+    const linked = (await tx.execute(sql`
+      select b.id, b."assetCapital" as capital from "PurchaseBill" b where b."importCostForBillId" = ${orig.id} and b."assetCapital" is not null and b."isPosted" and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = b.id and r."isPosted")`)) as unknown as { id: number; capital: { goods: Record<string, string> } }[];
+    for (const source of linked) {
+      const [first] = await tx.select({ productId: S.purchaseBillLine.productId, code: S.product.code, type: S.product.type }).from(S.purchaseBillLine)
+        .innerJoin(S.product, eq(S.product.id, S.purchaseBillLine.productId)).where(eq(S.purchaseBillLine.purchaseBillId, Number(source.id))).orderBy(asc(S.purchaseBillLine.lineNumber)).limit(1);
+      for (const p of picks) {
+        const part = share(toMicro(source.capital.goods[String(p.line.id)] ?? "0"), p.qty, toMicro(p.line.qty));
+        if (part === ZERO) continue;
+        const [prod] = await tx.select({ code: S.product.code, type: S.product.type }).from(S.product).where(eq(S.product.id, p.line.productId));
+        rows.push({ generalLedgerId: await returnLedgerOf(tx, p.line.productId, prod), debit: ZERO, credit: part, narration: narr });
+        rows.push({ generalLedgerId: await purchaseLedgerOf(tx, first, first), debit: part, credit: ZERO, narration: narr });
+      }
+    }
+    // what the bill put on an Asset GL comes back off it, not off the term's ledger
+    const allocations = scaled.length ? await tx.select().from(S.purchaseDocumentTermAllocation).where(inArray(S.purchaseDocumentTermAllocation.documentTermId, scaled.map((x) => x.t.id))) : [];
+    const assetBack = new Map<number, Micro>(); // by term row
+    for (const x of scaled) {
+      if (toMicro(x.t.capitalisedAmount) === ZERO) continue;
+      let left = x.amount;
+      for (const a of allocations) {
+        const p = a.documentTermId === x.t.id ? pickByLine.get(a.documentLineId) : undefined;
+        if (!p) continue;
+        const [prod] = await tx.select({ code: S.product.code, type: S.product.type }).from(S.product).where(eq(S.product.id, p.line.productId));
+        if (prod.type !== "FIXED_ASSET") continue;
+        let part = share(toMicro(a.allocatedAmount), p.qty, toMicro(p.line.qty));
+        if (part > left) part = left;
+        if (part === ZERO) continue;
+        left -= part;
+        assetBack.set(x.t.id, (assetBack.get(x.t.id) ?? ZERO) + part);
+        const gl = await returnLedgerOf(tx, p.line.productId, prod), add = x.t.nature === "ADDITIVE";
+        rows.push({ generalLedgerId: gl, debit: add ? ZERO : part, credit: add ? part : ZERO, narration: narr });
+      }
+    }
+    for (const { t, amount: full } of scaled) {
+      const amount = full - (assetBack.get(t.id) ?? ZERO);
+      if (amount === ZERO) continue;
       const [m] = await tx.select({ gl: S.purchaseTerm.generalLedgerId, name: S.purchaseTerm.name, code: S.purchaseTerm.code }).from(S.purchaseTerm).where(eq(S.purchaseTerm.id, t.termId));
       const gl = m?.gl ?? t.generalLedgerId;
       if (!gl) throw new HttpError(409, `Term ${m?.code ?? t.termId} has no ledger, so the return cannot be posted.`);
@@ -177,7 +219,7 @@ export function createPurchaseReturn(input: PurchaseReturnInput, actor: Actor, o
     await withInitialPostedChildInsert(tx, "PurchaseDocumentTerm", rb.id, async () => {
       for (const { t, amount, base } of scaled) {
         const { id: _i, createdAt: _c, updatedAt: _u, documentId: _d, documentLineId, ...rest } = t;
-        await tx.insert(S.purchaseDocumentTerm).values({ ...rest, documentId: rb.id, documentLineId: documentLineId ? newLine.get(documentLineId) ?? null : null, baseAmount: fmt(base, 2), calculatedAmount: fmt(amount, 2), finalAmount: fmt(amount, 2), isOverridden: false });
+        await tx.insert(S.purchaseDocumentTerm).values({ ...rest, documentId: rb.id, documentLineId: documentLineId ? newLine.get(documentLineId) ?? null : null, baseAmount: fmt(base, 2), calculatedAmount: fmt(amount, 2), finalAmount: fmt(amount, 2), isOverridden: false, capitalisedAmount: fmt(assetBack.get(t.id) ?? ZERO, 2) });
       }
     });
     // the goods leave: one OUT movement per returned stock line

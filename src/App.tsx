@@ -30,6 +30,8 @@ import ChangesInEquityScreen from "./screens/reports/ChangesInEquityScreen";
 import CashFlowScreen from "./screens/reports/CashFlowScreen";
 import CashReportsScreen from "./screens/reports/CashReportsScreen";
 import ChequeRegisterScreen from "./screens/cheques/ChequeRegisterScreen";
+import FixedAssetScreen from "./screens/assets/FixedAssetScreen";
+import TaxDepreciationScreen from "./screens/assets/TaxDepreciationScreen";
 import BankReconciliationScreen from "./screens/reports/BankReconciliationScreen";
 import PurchaseRegisterScreen from "./screens/reports/PurchaseRegisterScreen";
 import SalesRegisterScreen from "./screens/reports/SalesRegisterScreen";
@@ -368,6 +370,16 @@ export default function App() {
             key={`${screen}:${companyId}:${branchId}`} direction={screen === "cheque-received" ? "RECEIVED" : "ISSUED"}
             companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
             branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
+          />
+        ) : screen === "fixed-assets" ? (
+          <FixedAssetScreen
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus}
+            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
+          />
+        ) : screen === "tax-depreciation" ? (
+          <TaxDepreciationScreen
+            key={`${screen}:${companyId}:${fyId}`} companyId={companyId} userId={ctx.user.id} companyName={co.name} setStatus={setStatus}
+            fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""}
           />
         ) : screen === "rpt-bank" ? (
           <BankReconciliationScreen

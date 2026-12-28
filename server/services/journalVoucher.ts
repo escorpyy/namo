@@ -287,7 +287,8 @@ export function reverseJournalVoucher(id: number, companyId: number | null, acto
     const source = await sourceOf(tx, orig.id);
     const internalFinancialNote = opts.internalSource && (source?.type === "CREDIT_NOTE" || source?.type === "DEBIT_NOTE");
     const yearEndReopen = opts.yearEndReopen && source?.type === "YEAR_END";
-    if (source && !internalFinancialNote && !yearEndReopen) throw new HttpError(409, `This voucher was made by ${source.label}. Reverse it from that document.`);
+    const depreciationUndo = opts.internalSource && source?.type === "DEPRECIATION";
+    if (source && !internalFinancialNote && !yearEndReopen && !depreciationUndo) throw new HttpError(409, `This voucher was made by ${source.label}. Reverse it from that document.`);
     if (!orig.isPosted) throw new HttpError(409, "Only a posted voucher can be reversed. Edit or delete a draft instead.");
     if (orig.reversalOfId) throw new HttpError(409, "A reversal cannot itself be reversed.");
     if (await reversalOf(tx, id)) throw new HttpError(409, "This voucher has already been reversed.");

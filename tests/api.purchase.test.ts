@@ -806,4 +806,86 @@ describe.skipIf(!DB_READY)("Purchase documents (API)", () => {
     expect(bills.length).toBeGreaterThan(0);
     for (const b of bills) expect(n2(b.lines.reduce((a: number, l: any) => a + Number(l.net), 0))).toBe(b.totalAmount);
   });
+
+  // =====================================================================================================================
+  describe("fixed assets bought on a bill", () => {
+    const ledger = async (code: string) => (await rowsOf(sql`select id from "GeneralLedger" where "companyId" = ${W.co} and code = ${c(code)}`))[0]?.id as number;
+    const net = async (jvId: number) => {
+      const out = new Map<number, number>();
+      for (const r of (await voucherOf(jvId)).rows) out.set(r.gl, (out.get(r.gl) ?? 0) + Number(r.debit) - Number(r.credit));
+      return out;
+    };
+    afterAll(async () => {
+      await db.execute(sql`delete from "FixedAsset" where "companyId" = ${W.co}`);
+      await db.execute(sql`delete from "FixedAssetDetail" where "productId" = ${W.laptop ?? 0}`);
+      await db.execute(sql`delete from "ServiceDetail" where "productId" in (select id from "Product" where "companyId" = ${W.co})`);
+    });
+
+    it("capitalises the charges, registers units, protects the bill and returns what is left", async () => {
+      const [base1] = await rowsOf(sql`select g."accountGroupId" as grp, g."accountSubGroupId" as sg from "GeneralLedger" g where g.id = ${W.purchase}`);
+      for (const code of ["ASSET", "ACCDEP", "DEPEXP"]) await ins("GeneralLedger", { companyId: W.co, code: c(code), name: code, accountGroupId: base1.grp, accountSubGroupId: base1.sg, normalBalance: "DEBIT", updatedAt: NOW });
+      const [asset, accumulated, expense] = [await ledger("ASSET"), await ledger("ACCDEP"), await ledger("DEPEXP")];
+      const [sg] = await rowsOf(sql`select "productSubGroupId" as id from "Product" where id = ${W.rice}`);
+      W.laptop = await ins("Product", { companyId: W.co, code: c("LAP").slice(0, 10), description: "Laptop", type: "FIXED_ASSET", productSubGroupId: sg.id, updatedAt: NOW });
+      await ins("FixedAssetDetail", { productId: W.laptop, assetGLId: asset, accumulatedDeprGLId: accumulated, depreciationExpenseGLId: expense, updatedAt: NOW });
+
+      const made = await mkBill({ purchaseType: "GOODS_PURCHASE_CAPITAL", vendorInvoiceNo: `FA-${tag}`, lines: [{ productId: W.laptop, unitId: W.pcs, qty: 4, rate: 1000 }], terms: [{ termId: W.tFreight, inputAmount: 200 }, { termId: W.tVat }] });
+      const posted = await act("bills", made.id, "post");
+      expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+      const gl = await net(posted.body.result.journalVoucherId);
+      expect([gl.get(asset), gl.get(W.freight) ?? 0, gl.get(W.vat)]).toEqual([4200, 0, 546]);
+
+      const looks = async () => (await call("GET", `/api/fixed-assets/lookups?${qs()}`)).body.billLines.find((l: any) => l.bill === made.invoiceNumber);
+      const line = await looks();
+      expect([line.units, line.amount, line.outside]).toEqual([4, "4200.00", "0.00"]);
+      const register = (extra: Record<string, unknown>) => call("POST", "/api/fixed-assets", {
+        companyId: W.co, branchId: W.br, name: "Laptop", pool: "B", acquiredDate: "2025-10-14", cost: "3150", method: "STRAIGHT_LINE", lifeMonths: 48,
+        assetGLId: asset, accumulatedGLId: accumulated, expenseGLId: expense, purchaseBillLineId: line.id, ...extra,
+      });
+      expect((await register({ units: "5" })).status).toBe(400);
+      const three = await register({ units: "3", split: true });
+      expect(three.status, JSON.stringify(three.body)).toBe(201);
+      expect(three.body.ids).toHaveLength(3);
+      expect([(await looks()).units, (await looks()).amount]).toEqual([1, "1050.00"]);
+
+      expect((await act("bills", made.id, "reverse", { date: "2025-10-20" })).body.message).toMatch(/Fixed Asset Register/);
+      const [billLine] = await rowsOf(sql`select id from "PurchaseBillLine" where "purchaseBillId" = ${made.id}`);
+      const back = (qty: number) => act("bills", made.id, "return", { returnDate: "2025-10-20", lines: [{ billLineId: billLine.id, qty }], acknowledge: true });
+      expect((await back(2)).body.message).toMatch(/Fixed Asset Register/);
+      const one = await back(1);
+      expect([200, 201], JSON.stringify(one.body)).toContain(one.status);
+      const returned = await net(one.body.result.journalVoucherId);
+      expect([returned.get(asset), returned.get(W.freight) ?? 0, returned.get(W.vat)]).toEqual([-1050, 0, -136.5]);
+      expect(await looks()).toBeUndefined();
+    });
+
+    it("posts a linked freight bill's cost to the asset ledger, and takes a returned unit's share back off", async () => {
+      const [asset, service] = [await ledger("ASSET"), await (async () => {
+        const [g] = await rowsOf(sql`select "accountGroupId" as grp, "accountSubGroupId" as sg from "GeneralLedger" where id = ${W.purchase}`);
+        await ins("GeneralLedger", { companyId: W.co, code: c("CARRY"), name: "Carriage", accountGroupId: g.grp, accountSubGroupId: g.sg, normalBalance: "DEBIT", updatedAt: NOW });
+        return ledger("CARRY");
+      })()];
+      const [sg] = await rowsOf(sql`select "productSubGroupId" as id from "Product" where id = ${W.rice}`);
+      const carriage = await ins("Product", { companyId: W.co, code: c("CAR").slice(0, 10), description: "Carriage", type: "SERVICE", productSubGroupId: sg.id, updatedAt: NOW });
+      await ins("ServiceDetail", { productId: carriage, purchaseGLId: service, salesGLId: service, updatedAt: NOW });
+
+      const goods = await mkBill({ purchaseType: "GOODS_PURCHASE_CAPITAL", vendorInvoiceNo: `FB-${tag}`, lines: [{ productId: W.laptop, unitId: W.pcs, qty: 4, rate: 1000 }], terms: [{ termId: W.tVat }] });
+      expect((await act("bills", goods.id, "post")).status).toBe(200);
+      const freight = await mkBill({ purchaseType: "SERVICE_PURCHASE_OTHERS", vendorInvoiceNo: `FC-${tag}`, importCostForBillId: goods.id, lines: [{ productId: carriage, unitId: W.pcs, qty: 1, rate: 400 }], terms: [{ termId: W.tVat }] });
+      const posted = await act("bills", freight.id, "post");
+      expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+      const gl = await net(posted.body.result.journalVoucherId);
+      expect([gl.get(asset), gl.get(service) ?? 0, gl.get(W.vat)]).toEqual([400, 0, 52]);
+
+      const looks = async () => (await call("GET", `/api/fixed-assets/lookups?${qs()}`)).body.billLines.find((l: any) => l.bill === goods.invoiceNumber);
+      expect([(await looks()).amount, (await looks()).outside]).toEqual(["4400.00", "0.00"]);
+      const [billLine] = await rowsOf(sql`select id from "PurchaseBillLine" where "purchaseBillId" = ${goods.id}`);
+      const returned = await act("bills", goods.id, "return", { returnDate: "2025-10-20", lines: [{ billLineId: billLine.id, qty: 1 }], acknowledge: true });
+      expect([200, 201], JSON.stringify(returned.body)).toContain(returned.status);
+      const back = await net(returned.body.result.journalVoucherId);
+      expect([back.get(asset), back.get(service)]).toEqual([-1100, 100]);
+      expect([(await looks()).amount, (await looks()).outside]).toEqual(["3300.00", "0.00"]);
+      expect((await act("bills", freight.id, "reverse", { date: "2025-10-20" })).body.message).toMatch(/returns first/);
+    });
+  });
 });

@@ -37,4 +37,7 @@ export const voucherSourceSql = (vid: SQL): SQL => sql`(
     join "FiscalYearClose" c on c.id = cv."fiscalYearCloseId" join "FiscalYear" f on f.id = c."fiscalYearId"
    where cv."journalVoucherId" = ${vid}
       or cv."journalVoucherId" = (select o."reversalOfId" from "JournalVoucher" o where o.id = ${vid})
+  union all
+  select 'DEPRECIATION', 'Depreciation run (Fixed Asset Register)', 'fixed-assets', r.id
+    from "DepreciationRun" r where r."voucherId" = ${vid} or r."reversalVoucherId" = ${vid}
 )`
