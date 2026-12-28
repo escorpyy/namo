@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { signOut } from "../AuthGate";
+import PasswordDialog from "../PasswordDialog";
 import { Building2, CalendarDays, ChevronDown, MapPin, Menu, User } from "lucide-react";
 import type { CompanyCtx } from "../types";
 
@@ -8,6 +10,7 @@ interface Props {
   branchId: number;
   fyId: number;
   userName: string;
+  isOwner: boolean;
   calendar: "BS" | "AD";
   onToggleSidebar: () => void;
   onCompany: (id: number) => void;
@@ -34,6 +37,7 @@ function Sel({ icon, value, onChange, children, label }: { icon: React.ReactNode
 }
 
 export function Header(p: Props) {
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const co = p.companies.find((c) => c.id === p.companyId)!;
   return (
     <header className="h-11 shrink-0 bg-navy text-white flex items-center gap-3 px-2">
@@ -62,7 +66,9 @@ export function Header(p: Props) {
         ))}
       </div>
       <div className="flex items-center gap-1.5 pl-1"><User size={15} /> {p.userName}
+        <button type="button" className="underline" onClick={() => setPasswordOpen(true)}>Password</button>
         <button type="button" className="underline" onClick={() => void signOut()}>Sign out</button></div>
+      {passwordOpen && <PasswordDialog isOwner={p.isOwner} onClose={() => setPasswordOpen(false)} />}
     </header>
   );
 }

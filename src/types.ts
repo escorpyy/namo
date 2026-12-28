@@ -19,6 +19,6 @@ export interface CompanyCtx {
   fiscalYears: { id: number; code: string; isCurrent: boolean; startDate: string; endDate: string }[];
 }
 export interface ContextData {
-  user: { id: number; name: string };
+  user: { id: number; name: string; isOwner?: boolean };
   companies: CompanyCtx[];
 }

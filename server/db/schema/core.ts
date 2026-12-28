@@ -114,6 +114,7 @@ export const user = pgTable(
     id: serial().primaryKey(),
     name: varchar({ length: 100 }).notNull(),
     email: varchar({ length: 255 }).notNull(),
+    isOwner: boolean().notNull().default(false), // installation owner: every company, and user accounts
     emailVerified: boolean().notNull().default(false), // Better Auth
     image: text(), // Better Auth
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()), // Better Auth

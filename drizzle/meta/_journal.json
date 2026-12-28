@@ -659,6 +659,13 @@
       "when": 1798446914463,
       "tag": "0093_quick_colonel_america",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798450710231,
+      "tag": "0094_curvy_nick_fury",
+      "breakpoints": true
     }
   ]
 }

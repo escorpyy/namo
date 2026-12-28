@@ -31,9 +31,10 @@ export const auth = betterAuth({
 export async function requireSession(req: Request, res: Response, next: NextFunction) {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   const id = Number(session?.user.id);
-  const [u] = id ? await db.select({ isActive: S.user.isActive }).from(S.user).where(eq(S.user.id, id)) : [];
+  const [u] = id ? await db.select({ isActive: S.user.isActive, isOwner: S.user.isOwner }).from(S.user).where(eq(S.user.id, id)) : [];
   if (!u?.isActive) return void res.status(401).json({ message: "Please sign in." });
   res.locals.userId = id;
+  res.locals.isOwner = u.isOwner;
   // In the user access master `userId` is the record's own data (whose access it is), so masters are left alone.
   if (!req.path.startsWith("/masters/")) {
     if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) req.body.userId = id;

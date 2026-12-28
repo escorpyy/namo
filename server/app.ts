@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { auth, requireSession } from "./auth";
+import { requireAccess } from "./access";
+import { accountRouter } from "./routes/account";
 import { contextRouter } from "./routes/context";
 import { companiesRouter } from "./routes/companies";
 import { masterRouters } from "./masters";
@@ -86,6 +88,8 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 app.use("/api", wrap(requireSession));
+app.use("/api/account", accountRouter); // about users, not a company
+app.use("/api", wrap(requireAccess));
 // A company in the Trash is closed: no screen or API call can read or change its data until it is restored.
 app.use("/api", wrap(async (req, res, next) => {
   const id = Number(req.query.companyId ?? req.body?.companyId);

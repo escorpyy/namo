@@ -873,3 +873,7 @@ export const assetApi = {
   tax: (companyId: number, fy: number) => req<TaxRegister>(`/api/fixed-assets/tax?companyId=${companyId}&fy=${fy}`),
   saveTax: (body: Record<string, unknown>) => send<{ ok: true }>("/api/fixed-assets/tax", "PUT", body),
 };
+
+export const accountApi = {
+  setPassword: (email: string, password: string) => req<{ ok: true }>("/api/account/password", { method: "POST", body: JSON.stringify({ email, password }) }),
+};

@@ -28,13 +28,13 @@ if (!DB_READY) {
 export type Res = { status: number; body: any };
 
 // One account per test file, so files running side by side do not collide.
-export async function signInCookie(base: string) {
+export async function signInCookie(base: string, isOwner = true) {
   const { auth } = await import("../server/auth");
   const { db } = await import("../server/db");
   const S = await import("../server/db/schema");
   const ctx = await auth.$context;
   const email = `test-${Date.now()}-${Math.random().toString(36).slice(2)}@test.local`, password = "test-password-1";
-  const [u] = await db.insert(S.user).values({ name: "Test signer", email }).returning({ id: S.user.id });
+  const [u] = await db.insert(S.user).values({ name: "Test signer", email, isOwner }).returning({ id: S.user.id });
   const userId = String(u.id);
   await ctx.internalAdapter.linkAccount({ userId, providerId: "credential", accountId: userId, password: await ctx.password.hash(password) });
   const r = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });

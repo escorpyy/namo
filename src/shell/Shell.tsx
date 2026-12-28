@@ -203,7 +203,7 @@ export default function Shell() {
 
   return (
     <div className="h-full flex flex-col">
-      <Header companies={ctx.companies} companyId={context.companyId} branchId={context.branchId} fyId={context.fyId} userName={ctx.user.name} calendar={calendar}
+      <Header companies={ctx.companies} companyId={context.companyId} branchId={context.branchId} fyId={context.fyId} userName={ctx.user.name} isOwner={!!ctx.user.isOwner} calendar={calendar}
         onToggleSidebar={() => window.namoShell!.toggleSidebar()} onCompany={goCompany} onBranch={(branchId) => change({ branchId })} onFy={(fyId) => change({ fyId })}
         onCalendar={(c) => { setCalendar(c); localStorage.setItem("cal", c); }} />
       <div className="app-body flex-1 min-h-0 flex">
