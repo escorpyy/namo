@@ -80,14 +80,28 @@ export async function listAssets(companyId: number, branchId: number, fy: number
 }
 
 /**
- * Capital goods on posted purchase bills with units still to register. The cost offered is the line's full landed cost (charges, additional
- * and service bills, import assessment) for those units; `outside` is the part of it the bills did not put on the Asset GL.
+ * Capital goods on posted purchase bills with units still to register. The cost offered is calculated live from the basic line amount,
+ * every standing additive/deductive line or header-term allocation, import-assessment allocations, and linked service bills; `outside`
+ * is the part of it the bills did not put on the Asset GL.
  */
 async function openBillLines(q: Pick<Tx, "execute">, companyId: number) {
   const standing = (v: string) => sql.raw(`${v}."isPosted" and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = ${v}.id and r."isPosted")`);
   const found = await q.execute(sql`
     select l.id, l."productId", p.description as name, b."invoiceNumber" as bill, b."invoiceDate"::date::text as date, b."branchId",
-      l.qty::text as qty, l."basicAmount"::text as basic, coalesce(l."landedAmount", l."basicAmount")::text as landed,
+      l.qty::text as qty, l."basicAmount"::text as basic,
+      (l."basicAmount"
+       + coalesce((select sum(case when t.nature = 'ADDITIVE' then al."allocatedAmount" else -al."allocatedAmount" end)
+          from "PurchaseDocumentTermAllocation" al
+          join "PurchaseDocumentTerm" t on t.id = al."documentTermId" and t."documentType" = 'PURCHASE_BILL'
+          join "PurchaseBill" cb on cb.id = t."documentId"
+         where al."documentLineId" = l.id and ${standing("cb")}), 0)
+       + coalesce((select sum(aa."allocatedAmount")
+          from "PurchaseImportAssessmentAllocation" aa
+          join "PurchaseImportAssessment" ia on ia.id = aa."assessmentId"
+         where aa."purchaseBillLineId" = l.id and ia."isPosted" and ia."reversedAt" is null), 0)
+       + coalesce((select sum((sb."assetCapital"->'goods'->>l.id::text)::numeric)
+          from "PurchaseBill" sb
+         where sb."importCostForBillId" = b.id and ${standing("sb")}), 0))::text as landed,
       coalesce((select sum(rl.qty) from "PurchaseBillLine" rl join "PurchaseBill" rb on rb.id = rl."purchaseBillId" where rl."returnOfLineId" = l.id and ${standing("rb")}), 0)::text as returned,
       coalesce((select sum(coalesce(a."billQty", l.qty)) from "FixedAsset" a where a."purchaseBillLineId" = l.id), 0)::text as registered,
       coalesce((select sum(case when t.nature = 'ADDITIVE' then al."allocatedAmount" else -al."allocatedAmount" end)
