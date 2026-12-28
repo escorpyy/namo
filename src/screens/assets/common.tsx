@@ -32,12 +32,12 @@ export function FormDialog(p: { title: string; action: string; busy: boolean; er
         if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); p.onClose(); }
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); form.current?.requestSubmit(); }
       }}>
-      <div role="dialog" aria-modal="true" aria-label={p.title} className={`flex max-h-full w-full ${p.wide ? "max-w-6xl" : "max-w-2xl"} flex-col rounded-lg bg-white text-[13px] shadow-2xl`}>
+      <div role="dialog" aria-modal="true" aria-label={p.title} className={`flex max-h-full w-full ${p.wide ? "max-w-5xl" : "max-w-2xl"} flex-col rounded-lg bg-white text-[13px] shadow-2xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2.5">
           <h2 className="text-[15px] font-semibold">{p.title}</h2>
           <button type="button" aria-label="Close" onClick={p.onClose}><X size={16} /></button>
         </div>
-          <form ref={form} data-purchase-document onKeyDown={formEnterKey} onSubmit={(e) => { e.preventDefault(); if (!p.busy) p.onSave(); }} className={`grid min-h-0 ${p.wide ? "grid-cols-4" : "grid-cols-2"} gap-3 overflow-auto p-4`}>
+          <form ref={form} data-purchase-document onKeyDown={formEnterKey} onSubmit={(e) => { e.preventDefault(); if (!p.busy) p.onSave(); }} className={`grid min-h-0 ${p.wide ? "grid-cols-3" : "grid-cols-2"} gap-3 overflow-auto p-4`}>
           {p.children}
           {p.error && <p role="alert" className="col-span-full text-rose-700">{p.error}</p>}
           <div className="col-span-full flex justify-end gap-2 border-t border-slate-200 pt-3">
