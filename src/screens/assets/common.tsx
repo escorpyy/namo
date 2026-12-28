@@ -23,7 +23,7 @@ export function download(name: string, rows: (string | number)[][]) {
 }
 
 /** A form in a popup with the app's keyboard flow: Enter moves on, Ctrl+S saves, Esc closes. */
-export function FormDialog(p: { title: string; action: string; busy: boolean; error: string; onClose: () => void; onSave: () => void; children: ReactNode }) {
+export function FormDialog(p: { title: string; action: string; busy: boolean; error: string; onClose: () => void; onSave: () => void; wide?: boolean; children: ReactNode }) {
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { form.current?.querySelector<HTMLElement>("input:not([readonly]):not(:disabled), select:not(:disabled)")?.focus(); }, []);
   return (
@@ -32,15 +32,15 @@ export function FormDialog(p: { title: string; action: string; busy: boolean; er
         if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); p.onClose(); }
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); form.current?.requestSubmit(); }
       }}>
-      <div role="dialog" aria-modal="true" aria-label={p.title} className="flex max-h-full w-full max-w-2xl flex-col rounded-lg bg-white text-[13px] shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={p.title} className={`flex max-h-full w-full ${p.wide ? "max-w-6xl" : "max-w-2xl"} flex-col rounded-lg bg-white text-[13px] shadow-2xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2.5">
           <h2 className="text-[15px] font-semibold">{p.title}</h2>
           <button type="button" aria-label="Close" onClick={p.onClose}><X size={16} /></button>
         </div>
-        <form ref={form} data-purchase-document onKeyDown={formEnterKey} onSubmit={(e) => { e.preventDefault(); if (!p.busy) p.onSave(); }} className="grid min-h-0 grid-cols-2 gap-3 overflow-auto p-4">
+          <form ref={form} data-purchase-document onKeyDown={formEnterKey} onSubmit={(e) => { e.preventDefault(); if (!p.busy) p.onSave(); }} className={`grid min-h-0 ${p.wide ? "grid-cols-4" : "grid-cols-2"} gap-3 overflow-auto p-4`}>
           {p.children}
-          {p.error && <p role="alert" className="col-span-2 text-rose-700">{p.error}</p>}
-          <div className="col-span-2 flex justify-end gap-2 border-t border-slate-200 pt-3">
+          {p.error && <p role="alert" className="col-span-full text-rose-700">{p.error}</p>}
+          <div className="col-span-full flex justify-end gap-2 border-t border-slate-200 pt-3">
             <button type="button" className="h-8 rounded border border-slate-300 px-3" onClick={p.onClose}>Cancel <span className="kbd">Esc</span></button>
             <button data-nav className="h-8 rounded bg-slate-800 px-3 text-white disabled:opacity-50" disabled={p.busy}>{p.action} <span className="kbd !text-slate-800">Ctrl+S</span></button>
           </div>

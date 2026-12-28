@@ -68,7 +68,7 @@ export function AssetDialog(p: {
   const billLines = p.lookups.billLines.filter((l) => l.branchId === p.branchId);
 
   return (
-    <FormDialog title={r ? `${r.code}: edit asset` : "Add asset"} action="Save" busy={busy} error={error} onClose={p.onClose} onSave={() => void save()}>
+    <FormDialog title={r ? `${r.code}: edit asset` : "Add asset"} action="Save" busy={busy} error={error} onClose={p.onClose} onSave={() => void save()} wide>
       {locked && <p className="col-span-2 rounded bg-amber-50 px-3 py-2 text-amber-900">Depreciation is posted, so cost, method, life and ledgers are locked. Reverse the runs to change them.</p>}
       {!r && billLines.length > 0 && (
         <label className="col-span-2 grid gap-1">From a purchase bill (optional)
