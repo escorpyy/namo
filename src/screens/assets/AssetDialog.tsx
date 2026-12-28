@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { assetApi, type AssetLookups, type AssetRow } from "../../api";
 import { DateInput } from "../../components/DateInput";
+import { MasterReferencePicker, type ReferenceOption } from "../../components/MasterReferencePicker";
 import { todayLocal } from "../../lib/ledgerReportLayout";
 import { POOLS, POOL_LABEL } from "../../../shared/depreciation";
 import { FormDialog, input } from "./common";
@@ -25,6 +26,8 @@ export function AssetDialog(p: {
     return x ? { productId: id, assetGLId: String(x.assetGLId), accumulatedGLId: String(x.accumulatedGLId), expenseGLId: String(x.expenseGLId), name: f.name || x.name } : { productId: id };
   };
   const picked = p.lookups.billLines.find((x) => String(x.id) === f.billLine);
+  const productOptions = useMemo<ReferenceOption[]>(() => p.lookups.products.map((x) => ({ value: String(x.id), label: x.name, name: x.name })), [p.lookups.products]);
+  const ledgerOptions = useMemo<ReferenceOption[]>(() => p.lookups.ledgers.map((x) => ({ value: String(x.id), label: x.name, name: x.name, code: x.code })), [p.lookups.ledgers]);
   const fromBill = (id: string) => {
     const l = p.lookups.billLines.find((x) => String(x.id) === id);
     set(l ? { ...fromProduct(String(l.productId)), billLine: id, name: l.name, cost: l.amount, acquiredDate: l.date, startDate: "" } : { billLine: id });
@@ -54,10 +57,8 @@ export function AssetDialog(p: {
   }
 
   const ledger = (label: string, key: "assetGLId" | "accumulatedGLId" | "expenseGLId", disabled = false, className = "") => (
-    <label className={`grid gap-1 ${className}`}>{label}
-      <select className={input} data-field={key} value={f[key]} disabled={disabled} onChange={(e) => set({ [key]: e.target.value })}>
-        <option value="">Choose…</option>{p.lookups.ledgers.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
-      </select>
+    <label className={`grid gap-1 ${className}`}>
+      <MasterReferencePicker fieldName={key} label={label} scopeKey="general-ledgers" contextKey={String(p.companyId)} value={f[key]} options={ledgerOptions} required disabled={disabled} placeholder={`Choose ${label.toLowerCase()}…`} onChange={(v) => set({ [key]: v })} />
     </label>
   );
   const text = (label: string, key: "name" | "cost" | "salvage" | "lifeYears" | "ratePercent" | "priorAccumulated" | "remarks", extra: Record<string, unknown> = {}) => (
@@ -87,9 +88,7 @@ export function AssetDialog(p: {
         {Number(picked.outside) !== 0 && <p className="col-span-2 rounded bg-amber-50 px-3 py-2 text-amber-900">{picked.outside} of this cost is in other ledgers, not the Asset GL (older bill, service bill or import assessment). Pass a journal voucher to move it.</p>}
       </>}
       <label className="grid gap-1">Fixed asset product (fills the ledgers)
-        <select className={input} data-field="productId" value={f.productId} disabled={locked} onChange={(e) => set(fromProduct(e.target.value))}>
-          <option value="">None</option>{p.lookups.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
+        <MasterReferencePicker fieldName="productId" label="Fixed asset product" scopeKey="fixed-asset-products" contextKey={String(p.companyId)} value={f.productId} options={productOptions} disabled={locked} placeholder="None" onChange={(v) => set(fromProduct(v))} />
       </label>
       {text("Asset name", "name", { maxLength: 150 })}
       <label className="col-span-2 grid gap-1">Tax pool
