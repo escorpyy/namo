@@ -48,10 +48,13 @@ export async function requireAccess(req: Request, res: Response, next: NextFunct
   const body = (req.body ?? {}) as Record<string, unknown>;
   const named = [req.query.companyId, body.companyId, req.query.targetCompanyId, body.targetCompanyId, req.query.sourceCompanyId, body.sourceCompanyId]
     .map((v, i) => ({ raw: v, source: i >= 4 })).filter((x) => x.raw !== undefined && x.raw !== null && x.raw !== "");
-  const branchId = num(req.query.branchId ?? body.branchId);
-  if (!named.length && branchId !== null) {
+  // Every branch the request names is checked: the query and the body may differ. null = none named.
+  const branches = [req.query.branchId, body.branchId].filter((v) => v !== undefined && v !== null && v !== "").map(num);
+  if (!branches.length) branches.push(null);
+  else if (branches.includes(null)) return deny();
+  if (!named.length && branches[0] !== null) {
     // Numbering checks name only a branch, which belongs to exactly one company.
-    const [b] = await db.select({ companyId: S.branch.companyId }).from(S.branch).where(eq(S.branch.id, branchId));
+    const [b] = await db.select({ companyId: S.branch.companyId }).from(S.branch).where(eq(S.branch.id, branches[0]));
     if (b) named.push({ raw: b.companyId, source: false });
   }
   if (!named.length) return deny("The request names no company.");
@@ -60,7 +63,39 @@ export async function requireAccess(req: Request, res: Response, next: NextFunct
     const id = num(x.raw);
     // The source of a copy is only read, and a branch number belongs to one company only.
     const need = adminOnly ? RANK.ADMIN : write && !x.source ? RANK.ACCOUNTANT : RANK.VIEWER;
-    if (id === null || roleIn(id, x.source ? null : branchId) < need) return deny();
+    if (id === null || (x.source ? [null] : branches).some((b) => roleIn(id, b) < need)) return deny();
   }
+  // A record asked for by id may sit in another branch than any the request names.
+  const record = await branchOfRecord(path);
+  if (record && grants.some((g) => g.companyId === record.companyId) && roleIn(record.companyId, record.branchId) < (write ? RANK.ACCOUNTANT : RANK.VIEWER))
+    return deny();
   next();
+}
+
+// Path (lower case) -> the table whose id it carries. A new route that takes a branch document's id belongs here.
+const RECORDS = [
+  [/^\/journal-vouchers\/(\d+)(\/|$)/, S.journalVoucher],
+  [/^\/cash-bank-vouchers\/(\d+)(\/|$)/, S.cashBankVoucher],
+  [/^\/purchase\/orders\/(\d+)(\/|$)/, S.purchaseOrder],
+  [/^\/purchase\/(?:challans|bills\/from-challan)\/(\d+)(\/|$)/, S.purchaseChallan],
+  [/^\/purchase\/bills\/(\d+)(\/|$)/, S.purchaseBill],
+  [/^\/purchase\/import-assessments\/(\d+)(\/|$)/, S.purchaseImportAssessment],
+  [/^\/(?:sales|returns)\/invoices\/(\d+)(\/|$)/, S.salesInvoice],
+  [/^\/sales\/(?:challans|invoices\/from-challan)\/(\d+)(\/|$)/, S.salesChallan],
+  [/^\/returns\/(\d+)(\/|$)/, S.returnNote],
+  [/^\/financial-notes\/(\d+)(\/|$)/, S.financialNote],
+  [/^\/stock-entries\/(\d+)(\/|$)/, S.stockEntry],
+  [/^\/cheques\/(\d+)(\/|$)/, S.cheque],
+  [/^\/fixed-assets\/runs\/(\d+)(\/|$)/, S.depreciationRun],
+  [/^\/fixed-assets\/(\d+)(\/|$)/, S.fixedAsset],
+  [/^\/opening-bills\/(\d+)(\/|$)/, S.openingBill],
+] as const;
+
+async function branchOfRecord(path: string) {
+  for (const [pattern, table] of RECORDS) {
+    const id = Number(pattern.exec(path)?.[1]);
+    if (!id || id > 2_147_483_647) continue;
+    const [row] = await db.select({ companyId: table.companyId, branchId: table.branchId }).from(table).where(eq(table.id, id));
+    return row;
+  }
 }

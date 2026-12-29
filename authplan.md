@@ -1,6 +1,6 @@
 # NamoErp: login, approvals, tasks and reporting plan
 
-Date: 28 December 2026. Status: proposal, nothing here is built yet.
+Date: 28 December 2026. Status (29 December 2026): phase 1 is built except one branch-access gap (below). Phases 2-6 are not started.
 
 ## Why now
 - There is no login (ERP-002). The server trusts the `userId` sent with each request.
@@ -9,7 +9,7 @@ Date: 28 December 2026. Status: proposal, nothing here is built yet.
 
 Do phase 1 **before the next feature**, and before real data goes in or a second person can reach the app.
 
-## What the code shows today (main at b857454, docs not used)
+## What the code showed before phase 1 (main at b857454, docs not used)
 - `User` has name and email but no password column.
 - `GET /api/context` returns every company, and uses the first active user as the current user.
 - `UserCompanyAccess` (role, company, branch) is stored and editable, but I found nowhere that uses it to allow or refuse a request.
@@ -30,18 +30,22 @@ Do phase 1 **before the next feature**, and before real data goes in or a second
 | 6 | All-company reports | 2, 5 |
 
 ## Phase 1: login and access
-- [ ] Migration: password hash and session tables
-- [ ] Replace the "first active user" in `/api/context`; return only permitted companies and branches
-- [ ] Records fetched or changed by id are checked against their own company, even with no `companyId`
-- [ ] Protect users, access rows, company trash and permanent delete (Admin only)
-- [ ] Existing period lock password stays as a second check
-- [ ] Login and logout, hashed passwords, server-side session in a secure cookie
-- [ ] Every API route needs a session (except login and health)
-- [ ] User comes from the session; ignore any `userId` from the browser
-- [ ] Server-side roles: Viewer cannot change anything; only Admin manages users and companies
-- [ ] Every request checked against the user's company and branch access
-- [ ] Failed-login limit and a way to create the first admin
-- [ ] Tests: requests without login, with the wrong role or wrong company are refused
+- [x] Migration: password hash and session tables
+- [x] Replace the "first active user" in `/api/context`; return only permitted companies and branches
+- [x] Records fetched or changed by id are checked against their own company, even with no `companyId`
+- [x] Protect users, access rows, company trash and permanent delete (Admin only)
+- [x] Existing period lock password stays as a second check
+- [x] Login and logout, hashed passwords, server-side session in a secure cookie
+- [x] Every API route needs a session (except login and health)
+- [x] User comes from the session; ignore any `userId` from the browser
+- [x] Server-side roles: Viewer cannot change anything; only Admin manages users and companies
+- [ ] Every request checked against the user's company and branch access (branch gap below)
+- [x] Failed-login limit and a way to create the first admin
+- [x] Tests: requests without login, with the wrong role or wrong company are refused
+
+Open branch gap: a user limited to one branch can still see other branches through lists and reports where the branch is
+optional or absent (for example ageing, outstanding, VAT register, audit trail). Records asked for by id are now checked.
+Decide: should such a user be refused these company-wide screens, or see them filtered to their branch?
 
 Later: fine-grained screen permissions, password reset by email, two-factor login.
 

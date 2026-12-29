@@ -59,6 +59,27 @@ describe.skipIf(!DB_READY)("access control", () => {
     expect((await call("POST", `/api/journal-vouchers?companyId=${coA}`, { companyId: coB })).status).toBe(403);
     expect((await call("POST", "/api/copy-masters", { sourceCompanyId: coB, targetCompanyId: coA })).status).toBe(403);
   });
+  it("keeps a branch user inside their branch", async () => {
+    const { db } = await import("../server/db");
+    const S = await import("../server/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [own] = await db.select().from(S.branch).where(eq(S.branch.companyId, coA));
+    const [other] = await db.insert(S.branch).values({ companyId: coA, code: `B${Date.now() % 100000}`, name: `Other ${Date.now()}` }).returning();
+    const [voucher] = await db.insert(S.journalVoucher)
+      .values({ companyId: coA, branchId: other.id, voucherNumber: `T${Date.now()}`, voucherDate: new Date(), fiscalYear: "x" }).returning();
+    await db.delete(S.userCompanyAccess).where(eq(S.userCompanyAccess.userId, userId));
+    await db.insert(S.userCompanyAccess).values({ userId, companyId: coA, branchId: own.id, role: "ACCOUNTANT" });
+    try {
+      // one allowed branch in the address must not carry a different one in the body
+      expect((await call("POST", `/api/journal-vouchers?branchId=${own.id}`, { companyId: coA, branchId: other.id })).status).toBe(403);
+      // another branch's record, asked for by id
+      expect((await call("GET", `/api/journal-vouchers/${voucher.id}?companyId=${coA}`)).status).toBe(403);
+      expect((await call("DELETE", `/api/journal-vouchers/${voucher.id}?companyId=${coA}`)).status).toBe(403);
+    } finally {
+      await db.delete(S.journalVoucher).where(eq(S.journalVoucher.id, voucher.id));
+      await db.delete(S.branch).where(eq(S.branch.id, other.id));
+    }
+  });
   it("keeps user accounts and companies for the owner", async () => {
     await grant("ADMIN");
     for (const [method, path] of [["GET", "/api/masters/users"], ["POST", "/api/masters/users"], ["GET", "/api/companies/trash"], ["DELETE", `/api/companies/${coA}/permanent`], ["POST", "/api/account/password"]])
