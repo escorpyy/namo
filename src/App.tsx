@@ -307,8 +307,8 @@ export default function App() {
             fyStart: currentFy?.startDate ?? "", fyEnd: currentFy?.endDate ?? "", calendar, setStatus, dirtyRef,
           };
           const k = `${screen}:${companyId}:${branchId}:${fyId}`;
-          if (screen === "inv-bom-actual") return <BomVarianceScreen key={k} {...rp} onOpenSource={openSource} />;
           const sp = { ...rp, branchId: reportBranch, branchName: branchLabel };
+          if (screen === "inv-bom-actual") return <BomVarianceScreen key={k} {...sp} onOpenSource={openSource} />;
           return screen === "inv-slow-fast-moving" ? <SlowFastScreen key={k} {...sp} /> : <StockAdjustmentScreen key={k} {...sp} onOpenSource={openSource} />;
         })() : screen === "inv-stock-aging" ? (
           <StockAgingScreen
@@ -385,13 +385,13 @@ export default function App() {
         ) : screen === "cheque-received" || screen === "cheque-issued" ? (
           <ChequeRegisterScreen
             key={`${screen}:${companyId}:${branchId}`} direction={screen === "cheque-received" ? "RECEIVED" : "ISSUED"}
-            companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
+            companyId={companyId} branchId={reportBranch} userId={ctx.user.id} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
           />
         ) : screen === "fixed-assets" ? (
           <FixedAssetScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id} calendar={calendar} setStatus={setStatus}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} userId={ctx.user.id} calendar={calendar} setStatus={setStatus}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
           />
         ) : screen === "tax-depreciation" ? (
           <TaxDepreciationScreen

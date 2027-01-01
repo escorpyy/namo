@@ -16,9 +16,9 @@ export async function bomPlan(tx: Tx, bomId: number, make: string | number) {
 }
 
 // One row per material per production run: a confirmed, not reversed issue loaded from a BOM. Actual = issued less returned.
-export async function bomVariance(companyId: number, branchId: number, from: string, to: string) {
+export async function bomVariance(companyId: number, branchId: number | number[] | undefined, from: string, to: string) {
   const E = S.stockEntry, L = S.stockEntryLine;
-  const stands = and(eq(E.companyId, companyId), eq(E.branchId, branchId), eq(E.isConfirmed, true), sql`${E.reversedAt} is null`);
+  const stands = and(eq(E.companyId, companyId), branchId === undefined ? undefined : inArray(E.branchId, [branchId].flat()), eq(E.isConfirmed, true), sql`${E.reversedAt} is null`);
   const issues = await db.select({ id: E.id, entryNumber: E.entryNumber, entryDate: E.entryDate, bomQty: E.bomQty, plan: E.bomPlan, bomId: E.bomId, bomName: S.bom.name, productId: S.bom.productId })
     .from(E).innerJoin(S.bom, eq(S.bom.id, E.bomId))
     .where(and(stands, eq(E.entryType, "ISSUE"), sql`${E.entryDate} between ${from} and ${to}`)).orderBy(asc(E.entryDate), asc(E.id));

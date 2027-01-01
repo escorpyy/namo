@@ -12,7 +12,7 @@ import { AssetDialog } from "./AssetDialog";
 import { FormDialog, download, fyFrom, input, money, num, td, th, total } from "./common";
 
 type Props = {
-  companyId: number; branchId: number; userId: number; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void;
+  companyId: number; branchId: number | "all"; userId: number; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void;
   branchName: string; fyCode: string; fyStart: string; fyEnd: string;
 };
 type Popup = { kind: "asset"; row: AssetRow | null; billLine?: number } | { kind: "dispose"; row: AssetRow } | { kind: "post" } | null;
@@ -42,10 +42,10 @@ export default function FixedAssetScreen(p: Props) {
   const due = total(data.rows.map((r) => r.due));
   useEffect(() => { p.setStatus({ mode: "new", count: data.rows.length, shown: data.rows.length, kind: "info", message: "Fixed assets" }); }, [data.rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (!popup && (e.key === "F3" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n"))) { e.preventDefault(); setPopup({ kind: "asset", row: null }); } };
+    const key = (e: KeyboardEvent) => { if (!popup && p.branchId !== "all" && (e.key === "F3" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n"))) { e.preventDefault(); setPopup({ kind: "asset", row: null }); } };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [popup]);
+  }, [popup, p.branchId]);
 
   const done = (message: string) => { setPopup(null); setNotice(message); void load(); };
   const act = async (work: () => Promise<string>) => { try { setError(""); done(await work()); } catch (e) { setError((e as Error).message); } };
@@ -82,12 +82,12 @@ export default function FixedAssetScreen(p: Props) {
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]">
       <DocHeader title="Fixed asset register" branchName={p.branchName} fyCode={p.fyCode}
-        right={<button type="button" className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 font-semibold text-white" onClick={() => setPopup({ kind: "asset", row: null })}><Plus size={15} /> Add asset <span className="kbd !text-slate-800">F3</span></button>} />
+        right={p.branchId === "all" ? <span className="text-slate-500">Choose a branch to add or post</span> : <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 font-semibold text-white" onClick={() => setPopup({ kind: "asset", row: null })}><Plus size={15} /> Add asset <span className="kbd !text-slate-800">F3</span></button>} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2">
         <label className="flex items-center gap-2">Depreciation up to
           <select className={`${input} !w-32`} value={month} onChange={(e) => setMonth(Number(e.target.value))}>{FY_MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
         </label>
-        <button type="button" className="btn btn-primary" onClick={() => setPopup({ kind: "post" })}>Post depreciation ({due})</button>
+        {p.branchId !== "all" && <button type="button" className="btn btn-primary" onClick={() => setPopup({ kind: "post" })}>Post depreciation ({due})</button>}
         <input aria-label="Search assets" className={`${input} !w-64`} placeholder="Search code or name" value={search} onChange={(e) => setSearch(e.target.value)} />
         <span className="flex-1" />
         <button type="button" className="btn" onClick={exportRows}><Download size={14} /> Export</button>
@@ -114,7 +114,7 @@ export default function FixedAssetScreen(p: Props) {
                 </tr>
                 {items.map((r) => (
                   <tr key={r.id} className={r.disposedDate ? "text-slate-400" : "hover:bg-blue-50"} onDoubleClick={() => setPopup({ kind: "asset", row: r })}>
-                    <td className={td}><span className="font-mono">{r.code}</span> <span className="ml-2">{r.name}</span>{r.disposedDate && <span className="ml-2 text-[11px]">disposed {date(r.disposedDate)}</span>}</td>
+                    <td className={td}><span className="font-mono">{r.code}</span> <span className="ml-2">{r.name}</span>{p.branchId === "all" && <span className="ml-2 text-[11px] text-slate-500">{r.branchName}</span>}{r.disposedDate && <span className="ml-2 text-[11px]">disposed {date(r.disposedDate)}</span>}</td>
                     <td className={`${td} text-center`}>{r.method === "WRITTEN_DOWN_VALUE" ? `${r.ratePercent}%` : life(r)}</td><td className={td}>{date(r.acquiredDate)}</td>
                     <td className={num}>{money(openingValue(r))}</td><td className={num}><span title="Tax depreciation fraction for the purchase period">{money(taxAddition(r))}</span>{taxThirds(r) && <span className="ml-1 text-[10px] text-slate-500">({additionLabel(r)})</span>}</td><td className={num}>{money(r.cost)}</td>
                     <td className={num}>{money(r.disposedDate ? r.proceeds : "0")}</td><td className={num}>{money(r.yearDepreciation)}</td><td className={num}>{money(r.closingValue)}</td>
@@ -153,7 +153,7 @@ export default function FixedAssetScreen(p: Props) {
           </table>
         </>}
       </div>
-      {popup?.kind === "asset" && <AssetDialog row={popup.row} billLine={popup.billLine} lookups={lookups} companyId={p.companyId} branchId={p.branchId} userId={p.userId} calendar={p.calendar} onClose={() => setPopup(null)} onDone={done} />}
+      {popup?.kind === "asset" && <AssetDialog row={popup.row} billLine={popup.billLine} lookups={lookups} companyId={p.companyId} branchId={popup.row?.branchId ?? Number(p.branchId)} userId={p.userId} calendar={p.calendar} onClose={() => setPopup(null)} onDone={done} />}
       {popup?.kind === "dispose" && <DisposeDialog row={popup.row} {...p} onClose={() => setPopup(null)} onDone={done} />}
       {popup?.kind === "post" && <PostDialog {...p} fy={fy} month={month} due={due} initialDate={inYear ? today : p.fyEnd.slice(0, 10)} onClose={() => setPopup(null)} onDone={done} />}
     </section>
@@ -186,7 +186,7 @@ function PostDialog(p: Props & { fy: number; month: number; due: string; initial
   const post = async () => {
     setBusy(true); setError("");
     try {
-      const done = await assetApi.post({ companyId: p.companyId, branchId: p.branchId, userId: p.userId, fy: p.fy, month: p.month, date });
+      const done = await assetApi.post({ companyId: p.companyId, branchId: Number(p.branchId), userId: p.userId, fy: p.fy, month: p.month, date });
       p.onDone(`Journal voucher ${done.voucherNumber} posted: ${money(done.amount)} for ${done.assets} asset(s).`);
     } catch (x) { setError((x as Error).message); setBusy(false); }
   };

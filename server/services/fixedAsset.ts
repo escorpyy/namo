@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql, inArray } from "drizzle-orm";
 import { db } from "../db";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
@@ -52,23 +52,25 @@ async function postedOf(tx: Pick<Tx, "execute">, companyId: number) {
   return new Map(rows.map((r) => [Number(r.id), { amount: paise(r.amount), upto: Number(r.upto) }]));
 }
 
-export async function listAssets(companyId: number, branchId: number, fy: number, month: number) {
-  await assertBranch(db as any, companyId, branchId);
+export async function listAssets(companyId: number, branchId: number | number[] | undefined, fy: number, month: number) {
+  if (typeof branchId === "number") await assertBranch(db as any, companyId, branchId);
+  const inScope = (column: typeof S.fixedAsset.branchId | typeof S.depreciationRun.branchId) => (branchId === undefined ? undefined : inArray(column, [branchId].flat()));
+  const names = new Map((await db.select({ id: S.branch.id, name: S.branch.name }).from(S.branch).where(eq(S.branch.companyId, companyId))).map((b) => [b.id, b.name]));
   const [assets, posted, runs] = await Promise.all([
-    db.select().from(S.fixedAsset).where(and(eq(S.fixedAsset.companyId, companyId), eq(S.fixedAsset.branchId, branchId))).orderBy(asc(S.fixedAsset.code)),
+    db.select().from(S.fixedAsset).where(and(eq(S.fixedAsset.companyId, companyId), inScope(S.fixedAsset.branchId))).orderBy(asc(S.fixedAsset.code)),
     postedOf(db as any, companyId),
     db.select({
       id: S.depreciationRun.id, fy: S.depreciationRun.fy, month: S.depreciationRun.month, amount: S.depreciationRun.amount,
       voucherNumber: S.journalVoucher.voucherNumber, voucherDate: S.journalVoucher.voucherDate, reversalVoucherId: S.depreciationRun.reversalVoucherId,
     }).from(S.depreciationRun).innerJoin(S.journalVoucher, eq(S.journalVoucher.id, S.depreciationRun.voucherId))
-      .where(and(eq(S.depreciationRun.companyId, companyId), eq(S.depreciationRun.branchId, branchId))).orderBy(desc(S.depreciationRun.id)),
+      .where(and(eq(S.depreciationRun.companyId, companyId), inScope(S.depreciationRun.branchId))).orderBy(desc(S.depreciationRun.id)),
   ]);
   const rows = assets.map((a) => {
     const book = bookOf(a);
     const start = accumulatedAt(book, fy - 1, 12), end = accumulatedAt(book, fy, 12), upto = accumulatedAt(book, fy, month);
     const done = book.priorAccumulated + (posted.get(a.id)?.amount ?? 0n);
     return {
-      ...a, cost: rs(book.cost), salvage: rs(paise(a.salvage)), priorAccumulated: rs(book.priorAccumulated), proceeds: rs(paise(a.proceeds)),
+      ...a, branchName: names.get(a.branchId) ?? "", cost: rs(book.cost), salvage: rs(paise(a.salvage)), priorAccumulated: rs(book.priorAccumulated), proceeds: rs(paise(a.proceeds)),
       openingAccumulated: rs(start), yearDepreciation: rs(end - start), closingValue: rs(book.cost - end),
       posted: rs(done), due: rs(upto > done ? upto - done : 0n), hasPostings: !!posted.get(a.id)?.amount,
     };

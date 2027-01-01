@@ -51,7 +51,8 @@ Later: fine-grained screen permissions, password reset by email, two-factor logi
 - [x] Ageing and outstanding: all branches or this branch
 - [x] "All branches" chosen in the header (no per-screen checkboxes); registers and VAT included
 - [x] All branches for stock ledger, summary, movement, valuation, aging, slow/fast and adjustments
-- [ ] All branches for BOM actual, cheque and fixed asset registers, bank report and audit trail
+- [x] All branches for BOM actual, cheque registers, fixed asset and tax registers
+- [ ] Bank reconciliation stays per branch; the audit trail has no screen yet
 - [ ] "All FY" and "All companies" in the header
 - [x] Ledger and day book: this branch or all branches
 - [x] Cash reports, cash flow, changes in equity and statement-template reports: this branch or all branches

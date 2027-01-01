@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db";
 import { setAuditContext } from "../db/audit";
@@ -25,12 +25,12 @@ const cashOrBankOf = (companyId: number) => and(eq(S.generalLedger.companyId, co
 const banksOf = (companyId: number) => and(eq(S.generalLedger.companyId, companyId), eq(S.generalLedger.isCashOrBank, true),
   eq(S.generalLedger.postsToCashBook, false), eq(S.generalLedger.isActive, true));
 
-export async function listCheques(companyId: number, branchId: number, direction: ChequeDirection) {
-  await assertBranch(db as any, companyId, branchId);
+export async function listCheques(companyId: number, branchId: number | number[] | undefined, direction: ChequeDirection) {
+  if (typeof branchId === "number") await assertBranch(db as any, companyId, branchId);
   const partyLedger = alias(S.generalLedger, "partyLedger"); // a party's name is its ledger's name
   const [rows, parties, banks] = await Promise.all([
     db.select({
-      id: S.cheque.id, partyId: S.cheque.partyId, party: partyLedger.name, bankLedgerId: S.cheque.bankLedgerId, bank: S.generalLedger.name,
+      id: S.cheque.id, branchId: S.cheque.branchId, branchName: sql<string>`(select name from "Branch" where id = "Cheque"."branchId")`, partyId: S.cheque.partyId, party: partyLedger.name, bankLedgerId: S.cheque.bankLedgerId, bank: S.generalLedger.name,
       drawerBank: S.cheque.drawerBank, chequeNumber: S.cheque.chequeNumber, chequeDate: S.cheque.chequeDate,
       amount: S.cheque.amount, refNo: S.cheque.refNo, issuerName: S.cheque.issuerName, issuerType: S.cheque.issuerType,
       agentId: S.cheque.agentId, agent: S.agent.name, instrument: S.cheque.instrument, fee: S.cheque.fee,
@@ -53,7 +53,7 @@ export async function listCheques(companyId: number, branchId: number, direction
       .innerJoin(partyLedger, eq(partyLedger.id, S.party.generalLedgerId))
       .leftJoin(S.generalLedger, eq(S.generalLedger.id, S.cheque.bankLedgerId))
       .leftJoin(S.agent, eq(S.agent.id, S.cheque.agentId))
-      .where(and(eq(S.cheque.companyId, companyId), eq(S.cheque.branchId, branchId), eq(S.cheque.direction, direction)))
+      .where(and(eq(S.cheque.companyId, companyId), branchId === undefined ? undefined : inArray(S.cheque.branchId, [branchId].flat()), eq(S.cheque.direction, direction)))
       .orderBy(asc(S.cheque.chequeDate), asc(S.cheque.id)),
     db.select({ id: S.party.id, code: S.generalLedger.code, name: S.generalLedger.name }).from(S.party)
       .innerJoin(S.generalLedger, eq(S.generalLedger.id, S.party.generalLedgerId))
@@ -83,12 +83,26 @@ export async function listCheques(companyId: number, branchId: number, direction
     rows: rows.map(({ linkedVoucher, paidVouchers, ...r }) => ({ ...r, voucherNo: paidVouchers ?? linkedVoucher ?? r.voucherNo ?? (r.reserved || null) })),
     payLedgers: await db.select({ id: S.generalLedger.id, code: S.generalLedger.code, name: S.generalLedger.name, cash: S.generalLedger.postsToCashBook, requiresSubLedger: S.generalLedger.requiresSubLedger })
       .from(S.generalLedger).where(cashOrBankOf(companyId)).orderBy(asc(S.generalLedger.name)),
-    positions: direction === "ISSUED" ? await bankPositions(companyId, branchId, banks.map((b) => b.id)) : [],
+    positions: direction === "ISSUED" ? await positionsOver(companyId, branchId, banks.map((b) => b.id)) : [],
     templates, parties, banks, agents, partyBanks, settings,
     books: books.map((b) => ({ bankLedgerId: b.bankLedgerId, ...leaves(b.startNo, b.endNo, used.filter((u) => u.bank === b.bankLedgerId).map((u) => u.no)) })),
     notes: reasons.map((x) => x.name),
     responses: responses.map((x) => x.name),
   };
+}
+
+// Over several branches, each branch's position is worked out on its own and the money added per bank.
+async function positionsOver(companyId: number, branchId: number | number[] | undefined, bankIds: number[]) {
+  const ids = branchId === undefined
+    ? (await db.select({ id: S.branch.id }).from(S.branch).where(eq(S.branch.companyId, companyId))).map((b) => b.id)
+    : [branchId].flat();
+  const byBank = new Map<number, { bankLedgerId: number; balance: string; pending: string }>();
+  for (const id of ids) for (const p of await bankPositions(companyId, id, bankIds)) {
+    const sum = byBank.get(p.bankLedgerId);
+    if (!sum) byBank.set(p.bankLedgerId, { ...p });
+    else for (const k of ["balance", "pending"] as const) sum[k] = (Number(sum[k]) + Number(p[k])).toFixed(2);
+  }
+  return [...byBank.values()];
 }
 
 // Money really free in each bank: the posted ledger balance, less cheques we have written that have not reached the ledger yet

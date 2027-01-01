@@ -83,7 +83,7 @@ const IGNORES_BRANCH = /^\/(audit|year-end-close|ledger-reassign|fixed-assets\/t
 // Needs no branch: masters and setup, pickers, and the open bills and advances of one account that voucher entry reads.
 const SHARED = /^\/(masters|code-rules|number-series|gl-setup|cash-flow-classes|entry-control|product-gl-defaults|period-lock|copy-masters)(\/|$)|^\/boms(?!\/variance)(\/|$)|^\/statement-templates(\/\d+)?(\/(copy|definition|default))?$|\/lookups$|^\/financial-notes\/open-documents$/;
 // These narrow their own rows to res.locals.branchLimit, so they may be asked without a branch.
-const SELF_FILTERED = /^\/stock\/(ledger|valuation|aging)$|^\/(sales\/invoices|purchase\/bills\/register|journal-vouchers\/register|cash-bank-vouchers\/register|financial-notes\/register|returns\/register|vat-registers|register-lines)$|^\/financial-reports\/|^\/(day-book|ledger-report)$|^\/statement-templates\/\d+\/(report|unmapped)$|^\/cash-bank-vouchers\/(ageing|outstanding|open-documents|advances)$/;
+const SELF_FILTERED = /^\/(boms\/variance|cheques|fixed-assets)$|^\/stock\/(ledger|valuation|aging)$|^\/(sales\/invoices|purchase\/bills\/register|journal-vouchers\/register|cash-bank-vouchers\/register|financial-notes\/register|returns\/register|vat-registers|register-lines)$|^\/financial-reports\/|^\/(day-book|ledger-report)$|^\/statement-templates\/\d+\/(report|unmapped)$|^\/cash-bank-vouchers\/(ageing|outstanding|open-documents|advances)$/;
 
 // Path (lower case) -> the table whose id it carries. A new route that takes a branch document's id belongs here.
 const RECORDS = [

@@ -803,6 +803,7 @@ export const yearEndCloseApi = {
 
 // ---- Cheque Management (register only; does not post to the ledger) ----
 export interface ChequeRow {
+  branchId: number; branchName: string;
   followUp: string; nextFollowUpDate: string | null; voucherId: number | null; phone: string;
   id: number; partyId: number; party: string; bankLedgerId: number | null; bank: string | null; drawerBank: string;
   chequeNumber: string; chequeDate: string; amount: string; status: ChequeStatus; statusDate: string; remarks: string;
@@ -816,7 +817,7 @@ export interface ChequeList {
   settings: { bankLedgerId: number; ipsCharge: string | null; minimumBalance: string | null }[]; books: { bankLedgerId: number; next: string | null; skipped: string[] }[]; notes: string[] }
 export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
 export const chequeApi = {
-  list: (p: { companyId: number; branchId: number | "all"; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all" | "all"; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
   voucherNumber: (p: { companyId: number; branchId: number; date: string; chequeId?: number }) => req<{ number: string }>(`/api/cheques/voucher-number?${qstr(p)}`),
   setStatusDate: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/status-date`, { method: "POST", body: JSON.stringify(body) }),
   history: (id: number, companyId: number) => req<ChequeEventRow[]>(`/api/cheques/${id}/history?companyId=${companyId}`),
@@ -832,7 +833,7 @@ export type BomProduct = { id: number; code: string; name: string; isActive: boo
 export type BomRow = { id: number; name: string; productId: number; productCode: string; productName: string; outputQty: string; unitCode: string; isDefault: boolean; isActive: boolean; lineCount: number };
 export type BomDoc = { id: number; productId: number; name: string; outputQty: string; isDefault: boolean; isActive: boolean; remarks: string | null; lines: { productId: number; qty: string }[] };
 export const bomApi = {
-  variance: (companyId: number, branchId: number, from: string, to: string) => req<BomVarianceRow[]>(`/api/boms/variance?companyId=${companyId}&branchId=${branchId}&from=${from}&to=${to}`),
+  variance: (companyId: number, branchId: number | "all", from: string, to: string) => req<BomVarianceRow[]>(`/api/boms/variance?companyId=${companyId}&branchId=${branchId}&from=${from}&to=${to}`),
   products: (companyId: number) => req<BomProduct[]>(`/api/boms/products?companyId=${companyId}`),
   list: (companyId: number) => req<BomRow[]>(`/api/boms?companyId=${companyId}`),
   get: (id: number, companyId: number) => req<BomDoc>(`/api/boms/${id}?companyId=${companyId}`),
@@ -842,6 +843,7 @@ export const bomApi = {
 };
 
 export type AssetRow = {
+  branchName: string; branchId: number;
   id: number; code: string; name: string; pool: "A" | "B" | "C" | "D" | "E"; productId: number | null; purchaseBillLineId: number | null;
   acquiredDate: string; startDate: string; cost: string; salvage: string; method: "STRAIGHT_LINE" | "WRITTEN_DOWN_VALUE";
   lifeMonths: number | null; ratePercent: string | null; priorAccumulated: string; inTaxOpening: boolean;
@@ -863,7 +865,7 @@ export type TaxRegister = {
 };
 const send = <T>(url: string, method: string, body: unknown) => req<T>(url, { method, body: JSON.stringify(body) });
 export const assetApi = {
-  list: (p: { companyId: number; branchId: number | "all"; fy: number; month: number }) => req<{ rows: AssetRow[]; runs: DepreciationRunRow[] }>(`/api/fixed-assets?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all" | "all"; fy: number; month: number }) => req<{ rows: AssetRow[]; runs: DepreciationRunRow[] }>(`/api/fixed-assets?${qstr(p)}`),
   lookups: (companyId: number) => req<AssetLookups>(`/api/fixed-assets/lookups?companyId=${companyId}`),
   save: (id: number | null, body: Record<string, unknown>) => send<{ id: number; code: string }>(id ? `/api/fixed-assets/${id}` : "/api/fixed-assets", id ? "PUT" : "POST", body),
   remove: (id: number, companyId: number, userId: number) => req<{ id: number }>(`/api/fixed-assets/${id}?companyId=${companyId}&userId=${userId}`, { method: "DELETE" }),

@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { actorOf, companyOf, idOf, optWhole, pick, q, whole } from "./_input";
 import { HttpError, wrap } from "./_util";
@@ -47,7 +48,7 @@ async function assetBody(req: Request): Promise<[AssetInput, Awaited<ReturnType<
 }
 
 fixedAssetRouter.get("/", wrap(async (req, res) => {
-  res.json(await listAssets(companyOf(req), whole(q(req, "branchId"), "branchId"), fyIn(q(req, "fy")), between(q(req, "month"), "month", 1, 12)));
+  res.json(await listAssets(companyOf(req), reportBranches(req), fyIn(q(req, "fy")), between(q(req, "month"), "month", 1, 12)));
 }));
 fixedAssetRouter.get("/lookups", wrap(async (req, res) => { res.json(await assetLookups(companyOf(req))); }));
 fixedAssetRouter.get("/tax", wrap(async (req, res) => { res.json(await taxRegister(companyOf(req), fyIn(q(req, "fy")))); }));

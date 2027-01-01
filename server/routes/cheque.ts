@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { actorOf, companyOf, idOf, optWhole, pick, q, whole } from "./_input";
 import { HttpError, wrap } from "./_util";
@@ -17,7 +18,7 @@ const text = (v: unknown, name: string, max: number, required = false) => {
 };
 
 chequeRouter.get("/", wrap(async (req, res) => {
-  res.json(await listCheques(companyOf(req), whole(q(req, "branchId"), "branchId"), directionOf(q(req, "direction"))));
+  res.json(await listCheques(companyOf(req), reportBranches(req), directionOf(q(req, "direction"))));
 }));
 chequeRouter.get("/voucher-number", wrap(async (req, res) => {
   const chequeId = optWhole(q(req, "chequeId"), "chequeId") ?? null;

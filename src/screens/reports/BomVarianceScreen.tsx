@@ -5,7 +5,7 @@ import { adToBs } from "../../lib/nepaliDate";
 import { Report, type Props } from "./StockAnalysisScreens";
 
 // BOM vs actual: for each production run, what the BOM asked for against what was issued less returned.
-export default function BomVarianceScreen(p: Props & { branchId: number; onOpenSource: (screen: string, id: number) => void }) {
+export default function BomVarianceScreen(p: Props & { onOpenSource: (screen: string, id: number) => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [from, setFrom] = useState(p.fyStart || today);
   const [to, setTo] = useState(p.fyEnd && p.fyEnd < today ? p.fyEnd : today);

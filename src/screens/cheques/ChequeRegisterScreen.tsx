@@ -24,7 +24,7 @@ import { ChequeStatusDialog } from "./ChequeStatusDialog";
 import { readGroupTotalsPlacement, writeGroupTotalsPlacement, type GroupTotalsPlacement } from "../../lib/reportGroupTotals";
 
 type Props = {
-  direction: ChequeDirection; companyId: number; branchId: number; userId: number; calendar: "BS" | "AD";
+  direction: ChequeDirection; companyId: number; branchId: number | "all"; userId: number; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   branchName: string; fyCode: string; fyStart: string; fyEnd: string;
 };
@@ -44,6 +44,8 @@ const input = "h-8 rounded border border-slate-300 bg-white px-2 text-[13px]";
 
 export default function ChequeRegisterScreen(p: Props) {
   const received = p.direction === "RECEIVED";
+  // Under "All branches" an existing cheque is handled in its own branch; a new one needs a branch chosen first.
+  const everyBranch = p.branchId === "all";
   const [data, setData] = useState<ChequeList>({ rows: [], parties: [], banks: [], agents: [], partyBanks: [], settings: [], books: [], notes: [], positions: [], templates: [], responses: [], subAccounts: [], payLedgers: [] });
   const [editId, setEditId] = useState<number | null>(null);
   // The one row whose panel is open: choosing the bank for a status change, a follow-up, or a message.
@@ -85,13 +87,18 @@ export default function ChequeRegisterScreen(p: Props) {
 
   const today = todayLocal();
   const dimensions = useMemo(() => chequeDimensions(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
-  const columns = useMemo(() => chequeColumns(p.direction, p.calendar, today), [p.direction, p.calendar, today]);
+  const columns = useMemo(() => {
+    const own = chequeColumns(p.direction, p.calendar, today);
+    return everyBranch ? [...own, { id: "branch", label: "Branch", kind: "text" as const, value: (r: ChequeRow) => r.branchName }] : own;
+  }, [p.direction, p.calendar, today, everyBranch]);
+  const [editBranch, setEditBranch] = useState(0);
+  const formBranch = p.branchId === "all" ? editBranch : p.branchId;
   const periodError = reportFilterError({ ...period, masters: {} });
   // the number a new cheque will get, shown until the person types their own
   useEffect(() => {
     if (!adding || editId) return;
-    chequeApi.voucherNumber({ companyId: p.companyId, branchId: p.branchId, date: todayLocal() }).then((x) => setSuggested(x.number)).catch(() => setSuggested(""));
-  }, [adding, editId, p.companyId, p.branchId]);
+    chequeApi.voucherNumber({ companyId: p.companyId, branchId: formBranch, date: todayLocal() }).then((x) => setSuggested(x.number)).catch(() => setSuggested(""));
+  }, [adding, editId, p.companyId, formBranch]);
   // screen keys, as on the voucher screens
   const keys = useRef({ add: () => {} });
   keys.current.add = () => { if (!adding && !changing) startAdd(); };
@@ -159,19 +166,19 @@ export default function ChequeRegisterScreen(p: Props) {
     const body = {
       ...form, partyId: Number(form.partyId), bankLedgerId: form.bankLedgerId ? Number(form.bankLedgerId) : null,
       agentId: form.agentId ? Number(form.agentId) : null,
-      companyId: p.companyId, branchId: p.branchId, direction: p.direction, userId: p.userId, entryDate: todayLocal(),
+      companyId: p.companyId, branchId: formBranch, direction: p.direction, userId: p.userId, entryDate: todayLocal(),
     };
     void run(() => (editId ? chequeApi.update(editId, body) : chequeApi.create(body)), reset, setFormError);
   }
   const reset = () => { setForm(blank()); setEditId(null); setAdding(false); setFormError(""); p.dirtyRef.current = false; };
-  const startAdd = () => { setForm(blank()); setEditId(null); setFormError(""); setNotice(""); setAdding(true); };
+  const startAdd = () => { if (everyBranch) return; setForm(blank()); setEditId(null); setFormError(""); setNotice(""); setAdding(true); };
   const close = async () => {
     if (p.dirtyRef.current && !(await dialog.confirm("Discard what you have typed?", { variant: "danger", confirmLabel: "Discard" }))) return;
     reset();
   };
   useEffect(() => { if (adding) dialogRef.current?.querySelector<HTMLElement>('[data-field="partyId"]')?.focus(); }, [adding]);
   const edit = (r: ChequeRow) => {
-    setEditId(r.id); setError(""); setFormError(""); setAdding(true);
+    setEditId(r.id); setEditBranch(r.branchId); setError(""); setFormError(""); setAdding(true);
     setForm({
       partyId: String(r.partyId), bankLedgerId: r.bankLedgerId ? String(r.bankLedgerId) : "", drawerBank: r.drawerBank, chequeNumber: r.chequeNumber,
       chequeDate: r.chequeDate, voucherNumber: r.reserved, amount: String(Number(r.amount)), remarks: r.remarks, refNo: r.refNo, issuerName: r.issuerName, issuerType: r.issuerType,
@@ -347,7 +354,7 @@ export default function ChequeRegisterScreen(p: Props) {
     <section className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]">
       <DocHeader title={received ? "Received cheques" : "Issued cheques"} branchName={p.branchName} fyCode={p.fyCode}
         pill={<span className="text-slate-400" title="Marking a cheque Cleared makes a draft Cash / Bank Voucher: check it and post it. Bouncing it afterwards deletes the draft or reverses the posted voucher."><Info size={15} aria-label="About clearing cheques" /></span>}
-        right={<button type="button" className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 font-semibold text-white" onClick={startAdd}><Plus size={15} /> Add entry</button>} />
+        right={everyBranch ? <span className="text-slate-500">Choose a branch to add a cheque</span> : <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 font-semibold text-white" onClick={startAdd}><Plus size={15} /> Add entry</button>} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2">
         <Menu label="Period" open={menu === "period"} onToggle={toggleMenu("period")}>
           <label className="block font-medium text-slate-600">From ({p.calendar})<DateInput fieldName="report.from" value={period.from} onChange={(from) => setPeriod((v) => ({ ...v, from }))} calendar={p.calendar} hasError={!!periodError} onBlurField={() => {}} /></label>
@@ -474,7 +481,7 @@ export default function ChequeRegisterScreen(p: Props) {
       </div>
 
       {changing && (
-        <ChequeStatusDialog row={changing.row} status={changing.status} direction={p.direction} data={data} companyId={p.companyId} branchId={p.branchId} userId={p.userId} calendar={p.calendar}
+        <ChequeStatusDialog row={changing.row} status={changing.status} direction={p.direction} data={data} companyId={p.companyId} branchId={changing.row.branchId} userId={p.userId} calendar={p.calendar}
           onClose={() => setChanging(null)} onDone={(text) => { setChanging(null); setNotice(text); void load(); }} />
       )}
       {adding && (

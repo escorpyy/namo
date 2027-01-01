@@ -72,6 +72,12 @@ describe.skipIf(!DB_READY)("all-branch reports", () => {
       expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
     }
   });
+  it("cheques, fixed assets and BOM variance accept all branches", async () => {
+    for (const path of ["cheques?direction=RECEIVED", "cheques?direction=ISSUED", "fixed-assets?fy=2083&month=1", `boms/variance?from=${from}&to=${to}`]) {
+      const r = await call("GET", `/api/${path}&companyId=${companyId}&branchId=all`);
+      expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
+    }
+  });
   it("ageing and outstanding can be narrowed to one branch", async () => {
     for (const report of ["ageing", "outstanding"]) {
       const r = await call("GET", `/api/cash-bank-vouchers/${report}?companyId=${companyId}&kind=SALES_INVOICE&branchId=${branches[0]}`);

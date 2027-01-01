@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router } from "express";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -34,7 +35,7 @@ bomRouter.get("/variance", wrap(async (req, res) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new HttpError(400, `${name}: enter a date as YYYY-MM-DD.`, name);
     return v;
   };
-  res.json(await bomVariance(companyOf(req), whole(q(req, "branchId"), "branchId"), date("from"), date("to")));
+  res.json(await bomVariance(companyOf(req), reportBranches(req), date("from"), date("to")));
 }));
 
 async function read(id: number, companyId: number) {
