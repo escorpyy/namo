@@ -69,8 +69,21 @@ export async function requireAccess(req: Request, res: Response, next: NextFunct
   const record = await branchOfRecord(path);
   if (record && grants.some((g) => g.companyId === record.companyId) && roleIn(record.companyId, record.branchId) < (write ? RANK.ACCOUNTANT : RANK.VIEWER))
     return deny();
+  // A one-branch user sees shared setup data, their own branch's records, and requests narrowed to that branch.
+  const limited = !record && named.some((x) => !x.source && !grants.some((g) => g.companyId === num(x.raw) && g.branchId === null));
+  if (limited && (IGNORES_BRANCH.test(path) || (branches[0] === null && !SHARED.test(path) && !SELF_FILTERED.test(path))))
+    return deny("Your access is limited to one branch, and this covers the whole company.");
+  // The branches a limited user may see, for the routes that filter by them.
+  if (limited) res.locals.branchLimit = grants.filter((g) => named.some((x) => num(x.raw) === g.companyId) && g.branchId !== null).map((g) => g.branchId);
   next();
 }
+
+// Company-wide data whatever branch is named, because the route does not filter by it.
+const IGNORES_BRANCH = /^\/(audit|year-end-close|ledger-reassign|fixed-assets\/tax|purchase\/product-history|cash-bank-vouchers\/advances\/applications)(\/|$)/;
+// Needs no branch: masters and setup, pickers, and the open bills and advances of one account that voucher entry reads.
+const SHARED = /^\/(masters|code-rules|number-series|gl-setup|cash-flow-classes|entry-control|product-gl-defaults|period-lock|copy-masters)(\/|$)|^\/boms(?!\/variance)(\/|$)|^\/statement-templates(\/\d+)?(\/(copy|definition|default))?$|\/lookups$|^\/financial-notes\/open-documents$/;
+// These narrow their own rows to res.locals.branchLimit, so they may be asked without a branch.
+const SELF_FILTERED = /^\/financial-reports\/|^\/cash-bank-vouchers\/(ageing|outstanding|open-documents|advances)$/;
 
 // Path (lower case) -> the table whose id it carries. A new route that takes a branch document's id belongs here.
 const RECORDS = [
@@ -92,6 +105,14 @@ const RECORDS = [
 ] as const;
 
 async function branchOfRecord(path: string) {
+  // An advance adjustment belongs to the branch of the voucher holding the advance.
+  const undo = Number(/^\/cash-bank-vouchers\/advances\/applications\/(\d+)\/undo$/.exec(path)?.[1]);
+  if (undo && undo <= 2_147_483_647) {
+    const v = S.cashBankVoucher;
+    const [row] = await db.select({ companyId: v.companyId, branchId: v.branchId }).from(S.advanceApplication)
+      .innerJoin(v, eq(v.id, S.advanceApplication.cashBankVoucherId)).where(eq(S.advanceApplication.id, undo));
+    return row;
+  }
   for (const [pattern, table] of RECORDS) {
     const id = Number(pattern.exec(path)?.[1]);
     if (!id || id > 2_147_483_647) continue;

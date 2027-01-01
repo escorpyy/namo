@@ -389,12 +389,12 @@ export default function App() {
           />
         ) : screen === "rpt-outstanding" ? (
           <OutstandingScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-ageing" ? (
           <AgeingScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "fs-ledgers" ? (

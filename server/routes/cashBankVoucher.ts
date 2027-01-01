@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import * as V from "../services/cashBankVoucher";
 import { receiptPaymentRegister, type ReceiptPaymentKind, type ReceiptPaymentStatus } from "../services/receiptPaymentRegister";
 import { db } from "../db";
@@ -48,7 +48,7 @@ cashBankVoucherRouter.get("/lookups", wrap(async (req, res) => {
 cashBankVoucherRouter.get("/open-documents", wrap(async (req, res) => {
   const kind = q(req, "kind");
   if (kind !== "SALES_INVOICE" && kind !== "PURCHASE_BILL") throw new HttpError(400, "kind must be SALES_INVOICE or PURCHASE_BILL.", "kind");
-  const o = { companyId: companyOf(req), kind: kind as SettlementKind, generalLedgerId: whole(q(req, "generalLedgerId"), "generalLedgerId"), all: q(req, "all") === "1" };
+  const o = { companyId: companyOf(req), kind: kind as SettlementKind, generalLedgerId: whole(q(req, "generalLedgerId"), "generalLedgerId"), all: q(req, "all") === "1", branchIds: branchesOf(req, res) };
   const rowsOut = await openDocuments(db, o);
   res.json({ rows: rowsOut, ...(await outstandingTotal(db, o)) });
 }));
@@ -67,22 +67,28 @@ cashBankVoucherRouter.get("/register", wrap(async (req, res) => {
   }));
 }));
 
+// The branch asked for, else the ones a limited user may see, else every branch.
+const branchesOf = (req: Request, res: Response): number[] | undefined => {
+  const one = optWhole(q(req, "branchId"), "branchId");
+  return one ? [one] : res.locals.branchLimit;
+};
+
 const kindOf = (v: unknown): SettlementKind => {
   if (v !== "SALES_INVOICE" && v !== "PURCHASE_BILL") throw new HttpError(400, "kind must be SALES_INVOICE or PURCHASE_BILL.", "kind");
   return v;
 };
 
 cashBankVoucherRouter.get("/ageing", wrap(async (req, res) => {
-  res.json(await ageingReport(db, { companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
+  res.json(await ageingReport(db, { branchIds: branchesOf(req, res), companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
 }));
 
 cashBankVoucherRouter.get("/outstanding", wrap(async (req, res) => {
-  res.json(await outstandingReport(db, { companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
+  res.json(await outstandingReport(db, { branchIds: branchesOf(req, res), companyId: companyOf(req), kind: kindOf(q(req, "kind")), asOf: q(req, "asOf") || undefined }));
 }));
 
 // Advances (receipts / payments not fully settled against bills) of one account, and what has been applied to one document.
 cashBankVoucherRouter.get("/advances", wrap(async (req, res) => {
-  const o = { companyId: companyOf(req), kind: kindOf(q(req, "kind")), generalLedgerId: whole(q(req, "generalLedgerId"), "generalLedgerId") };
+  const o = { companyId: companyOf(req), kind: kindOf(q(req, "kind")), generalLedgerId: whole(q(req, "generalLedgerId"), "generalLedgerId"), branchIds: branchesOf(req, res) };
   res.json({ rows: await openAdvances(db, o), ...(await advanceTotal(db, o)) });
 }));
 cashBankVoucherRouter.get("/advances/applications", wrap(async (req, res) => {

@@ -31,7 +31,11 @@ const live = (a: string) => {
 export const sideOf = (kind: SettlementKind) => (kind === "SALES_INVOICE" ? "RECEIVABLE" : "PAYABLE");
 
 // Documents of one customer / vendor ledger that still have something to pay, oldest first. `all` also lists settled ones.
-export async function openDocuments(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId?: number; subLedgerId?: number | null; all?: boolean; asOf?: string }): Promise<OpenDocument[]> {
+// Rows of these branches only; undefined means every branch, an empty list none.
+const inBranches = (alias: "d" | "v", ids?: number[]) =>
+  !ids ? sql`` : ids.length ? sql`and ${sql.raw(alias)}."branchId" in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})` : sql`and false`;
+
+export async function openDocuments(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; generalLedgerId?: number; subLedgerId?: number | null; all?: boolean; asOf?: string }): Promise<OpenDocument[]> {
   const sales = o.kind === "SALES_INVOICE";
   const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
   const rows = (await db_.execute(sales
@@ -40,7 +44,7 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
             (coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."salesInvoiceId" = d.id and ${live("bs")}), 0)
               + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."salesInvoiceId" = d.id and ${live("aa")}), 0))::text as settled,
             (${asOf}::date - coalesce(d."dueDate", d."invoiceDate")) as late
-          from "SalesInvoice" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."customerGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null
+          from "SalesInvoice" d where d."companyId" = ${o.companyId} ${inBranches("d", o.branchIds)} ${o.generalLedgerId ? sql`and d."customerGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null
             and not exists (select 1 from "SalesInvoice" r where r."reversalOfId" = d.id and r."isPosted") order by d."invoiceDate", d.id`
     : sql`select d.id, d."vendorGLId" as gl, d."invoiceNumber" as number, to_char(d."invoiceDate",'YYYY-MM-DD') as date, null::text as "dueDate",
             (d."totalAmount" - coalesce((select sum(rt."totalAmount") from "PurchaseBill" rt where rt."returnOfBillId" = d.id and rt."isPosted"
@@ -48,14 +52,14 @@ export async function openDocuments(db_: Reader, o: { companyId: number; kind: S
             (coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."purchaseBillId" = d.id and ${live("bs")}), 0)
               + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."purchaseBillId" = d.id and ${live("aa")}), 0))::text as settled,
             (${asOf}::date - d."invoiceDate") as late
-          from "PurchaseBill" d where d."companyId" = ${o.companyId} ${o.generalLedgerId ? sql`and d."vendorGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null and d."returnOfBillId" is null
+          from "PurchaseBill" d where d."companyId" = ${o.companyId} ${inBranches("d", o.branchIds)} ${o.generalLedgerId ? sql`and d."vendorGLId" = ${o.generalLedgerId}` : sql``} ${o.subLedgerId !== undefined ? sql`and d."subLedgerId" is not distinct from ${o.subLedgerId}` : sql``} and d."isPosted" and d."reversalOfId" is null and d."returnOfBillId" is null
             and not exists (select 1 from "PurchaseBill" r where r."reversalOfId" = d.id and r."isPosted") order by d."invoiceDate", d.id`)) as any[];
   const opening = (await db_.execute(sql`
     select d.id, d."generalLedgerId" as gl, d."billNumber" as number, to_char(d."billDate",'YYYY-MM-DD') as date,
            to_char(d."dueDate",'YYYY-MM-DD') as "dueDate", d.amount::text as total,
            coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."openingBillId" = d.id and ${live("bs")}), 0)::text as settled,
            (${asOf}::date - coalesce(d."dueDate", d."billDate")) as late, true as opening
-      from "OpeningBill" d where d."companyId" = ${o.companyId} and d.side = ${sideOf(o.kind)}
+      from "OpeningBill" d where d."companyId" = ${o.companyId} ${inBranches("d", o.branchIds)} and d.side = ${sideOf(o.kind)}
       ${o.generalLedgerId ? sql`and d."generalLedgerId" = ${o.generalLedgerId}` : sql``}
       ${o.subLedgerId != null ? sql`and false` : sql``}
       order by d."billDate", d.id`)) as any[];
@@ -70,7 +74,7 @@ export type OpenAdvance = { generalLedgerId: number; voucherId: number; voucherN
 
 // Receipts (customer) / payments (vendor) on one ledger that were not fully settled against bills, oldest first.
 //   available = what the voucher received / paid on that ledger - its settlements for that ledger's documents - applications taken from it
-export async function openAdvances(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId?: number }): Promise<OpenAdvance[]> {
+export async function openAdvances(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; generalLedgerId?: number }): Promise<OpenAdvance[]> {
   const sales = o.kind === "SALES_INVOICE";
   const rows = (await db_.execute(sql`
     select v.id, l."generalLedgerId" as gl, v."voucherNumber" as number, to_char(v."voucherDate",'YYYY-MM-DD') as date,
@@ -81,7 +85,7 @@ export async function openAdvances(db_: Reader, o: { companyId: number; kind: Se
                        where bs."cashBankVoucherId" = v.id), 0)
             + coalesce((select sum(aa.amount) from "AdvanceApplication" aa where aa."cashBankVoucherId" = v.id and aa."generalLedgerId" = l."generalLedgerId"), 0))::text as used
       from "CashBankVoucher" v join "CashBankVoucherLine" l on l."cashBankVoucherId" = v.id and not l."isCashBankLine" ${o.generalLedgerId ? sql`and l."generalLedgerId" = ${o.generalLedgerId}` : sql``}
-     where v."companyId" = ${o.companyId} and v."isPosted" and v."reversalOfId" is null
+     where v."companyId" = ${o.companyId} ${inBranches("v", o.branchIds)} and v."isPosted" and v."reversalOfId" is null
        and not exists (select 1 from "CashBankVoucher" r where r."reversalOfId" = v.id and r."isPosted")
      group by v.id, l."generalLedgerId" order by v."voucherDate", v.id`)) as any[];
   return rows.map((r) => ({ generalLedgerId: r.gl as number, voucherId: r.id as number, voucherNumber: r.number as string, date: r.date as string, amount: paise(r.amount), used: paise(r.used) }))
@@ -89,7 +93,7 @@ export async function openAdvances(db_: Reader, o: { companyId: number; kind: Se
     .map((r) => ({ generalLedgerId: r.generalLedgerId, voucherId: r.voucherId, voucherNumber: r.voucherNumber, date: r.date, amount: formatPaise(r.amount), used: formatPaise(r.used), available: formatPaise(r.amount - r.used) }));
 }
 
-export async function advanceTotal(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId: number }) {
+export async function advanceTotal(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; generalLedgerId: number }) {
   const list = await openAdvances(db_, o);
   return { count: list.length, total: formatPaise(list.reduce((a, r) => a + paise(r.available), 0n)) };
 }
@@ -148,7 +152,7 @@ export async function undoApplication(tx: Tx, o: { companyId: number; id: number
 }
 
 // Total still unpaid for a customer / vendor ledger (paise as a money string), for the panels.
-export async function outstandingTotal(db_: Reader, o: { companyId: number; kind: SettlementKind; generalLedgerId: number }) {
+export async function outstandingTotal(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; generalLedgerId: number }) {
   const docs = await openDocuments(db_, { ...o, all: false });
   return { count: docs.length, total: formatPaise(docs.reduce((a, d) => a + paise(d.outstanding), 0n)) };
 }
@@ -252,10 +256,10 @@ export type AgeingRow = { generalLedgerId: number; code: string; name: string; b
 
 // What each customer owes (invoices) or each vendor is owed (bills), by how late it is. Age counts from the due date (invoice) or the bill date
 // (bill) to `asOf`; "current" is not yet due. Advances are shown beside, not netted into the buckets. Payments are counted as of today.
-export async function ageingReport(db_: Reader, o: { companyId: number; kind: SettlementKind; asOf?: string }) {
+export async function ageingReport(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; asOf?: string }) {
   const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new HttpError(400, "The ageing date must look like 2026-11-30.", "asOf");
-  const [docs, advs] = await Promise.all([openDocuments(db_, { companyId: o.companyId, kind: o.kind, asOf }), openAdvances(db_, { companyId: o.companyId, kind: o.kind })]);
+  const [docs, advs] = await Promise.all([openDocuments(db_, { companyId: o.companyId, kind: o.kind, asOf, branchIds: o.branchIds }), openAdvances(db_, { companyId: o.companyId, kind: o.kind, branchIds: o.branchIds })]);
   const ids = [...new Set([...docs.map((d) => d.generalLedgerId), ...advs.map((a) => a.generalLedgerId)])];
   const names = new Map<number, { code: string; name: string }>();
   if (ids.length) for (const g of (await db_.execute(sql`select id, code, name from "GeneralLedger" where id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`)) as any[]) names.set(g.id, { code: g.code, name: g.name });
@@ -276,10 +280,10 @@ export async function ageingReport(db_: Reader, o: { companyId: number; kind: Se
 // ---------- outstanding (bill-wise) ----------
 // Every unpaid invoice / bill on its own row, party by party. `days` counts from the bill date to `asOf`; `overdueDays` from the due date.
 // Same documents as the ageing report, so the totals agree.
-export async function outstandingReport(db_: Reader, o: { companyId: number; kind: SettlementKind; asOf?: string }) {
+export async function outstandingReport(db_: Reader, o: { branchIds?: number[]; companyId: number; kind: SettlementKind; asOf?: string }) {
   const asOf = o.asOf ?? new Date().toISOString().slice(0, 10);
   const ageing = await ageingReport(db_, { ...o, asOf });
-  const docs = await openDocuments(db_, { companyId: o.companyId, kind: o.kind, asOf });
+  const docs = await openDocuments(db_, { companyId: o.companyId, kind: o.kind, asOf, branchIds: o.branchIds });
   const daysSince = (date: string) => Math.max(0, Math.round((Date.parse(asOf) - Date.parse(date)) / 86_400_000));
   const parties = ageing.rows.map((r) => ({
     generalLedgerId: r.generalLedgerId, code: r.code, name: r.name, total: r.total, advance: r.advance, net: r.net,

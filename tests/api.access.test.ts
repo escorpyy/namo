@@ -52,6 +52,22 @@ describe.skipIf(!DB_READY)("access control", () => {
     expect((await check(of(coB))).status).toBe(403);
     expect((await call("GET", "/api/copy-masters/kinds")).status).toBe(200);
   });
+  it("keeps a one-branch user inside that branch", async () => {
+    const { db } = await import("../server/db");
+    const S = await import("../server/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [branch] = await db.select().from(S.branch).where(eq(S.branch.companyId, coA));
+    await db.delete(S.userCompanyAccess).where(eq(S.userCompanyAccess.userId, userId));
+    await db.insert(S.userCompanyAccess).values({ userId, companyId: coA, branchId: branch.id, role: "ACCOUNTANT" });
+    const status = async (path: string) => (await call("GET", `/api${path}${path.includes("?") ? "&" : "?"}companyId=${coA}`)).status;
+    const own = `branchId=${branch.id}`;
+    for (const path of ["/audit", `/audit?${own}`, "/vat-registers", "/cash-bank-vouchers/advances/applications", "/purchase/bills", "/day-book"])
+      expect(await status(path), path).toBe(403);
+    for (const path of [`/purchase/bills?${own}`, `/sales/invoices?${own}`, "/cash-bank-vouchers/ageing?kind=SALES_INVOICE", "/masters/agents", "/journal-vouchers/lookups", "/code-rules"])
+      expect(await status(path), path).not.toBe(403);
+    await grant("ACCOUNTANT"); // every branch
+    expect(await status("/audit")).not.toBe(403);
+  });
   it("cannot reach another company by leaving the company out or naming two", async () => {
     await grant("ADMIN");
     expect((await call("DELETE", "/api/masters/agents/1")).status).toBe(403);

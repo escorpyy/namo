@@ -1,23 +1,31 @@
 # NamoErp: login, approvals, tasks and reporting plan
 
-Date: 28 December 2026. Status (29 December 2026): phase 1 is built except one branch-access gap (below). Phases 2-6 are not started.
+Updated 31 December 2026, checked against the code (type check passes, 1,426 tests pass).
+Phase 1 is built except the items under "Next". Phase 2 is partly built; phases 3-6 are not started.
 
-## Why now
-- There is no login (ERP-002). The server trusts the `userId` sent with each request.
-- Roles are recorded but not enforced, and the audit trail can name the wrong person.
-- Every new endpoint adds rework.
+## How access works now
+| Who | Can do |
+|---|---|
+| Owner | Everything, including user accounts and creating, restoring or erasing companies |
+| Admin | Data entry in their company, plus its user access and period lock |
+| Accountant | View and enter data in their company |
+| Viewer | View only |
 
-Do phase 1 **before the next feature**, and before real data goes in or a second person can reach the app.
+- Login uses Better Auth. `.env` needs `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
+- First owner or forgotten password: `pnpm auth:set-password <email>`.
+- The rules are in `server/access.ts`. A new route that takes a branch document's id must be added to `RECORDS` there.
 
-## What the code showed before phase 1 (main at b857454, docs not used)
-- `User` has name and email but no password column.
-- `GET /api/context` returns every company, and uses the first active user as the current user.
-- `UserCompanyAccess` (role, company, branch) is stored and editable, but I found nowhere that uses it to allow or refuse a request.
-- Users, access rows and permanent company deletion are reachable without a login check.
-- The `sameCompany` guard skips its check when a request sends no `companyId`.
-- Purchase orders already have Draft → Approved → Closed, and an `approvedBy` column.
-- Backup & Recovery is a sidebar entry only; I found no screen or backup code.
-- I found no task feature.
+## Next: finish phase 1
+- [x] A one-branch user is refused company-wide lists and reports (filtering them instead comes with phase 2)
+- [x] Undoing an advance adjustment checks the branch
+- [x] Open bills and advances show a one-branch user that branch only
+- [ ] Test that every route taking a record id refuses another company's and another branch's record
+- [ ] Click through login, password change, and a Viewer and a one-branch user in the browser
+
+## Before going live
+- [ ] HTTPS, with `BETTER_AUTH_URL` set to the real address
+- [ ] A new secret that has never been shared, and only the intended people marked as owner
+- [ ] Automatic backups with a tested restore
 
 ## Order of work
 | Phase | What | Depends on |
@@ -29,32 +37,20 @@ Do phase 1 **before the next feature**, and before real data goes in or a second
 | 5 | Multi-year reports | 2 |
 | 6 | All-company reports | 2, 5 |
 
-## Phase 1: login and access
-- [x] Migration: password hash and session tables
-- [x] Replace the "first active user" in `/api/context`; return only permitted companies and branches
-- [x] Records fetched or changed by id are checked against their own company, even with no `companyId`
-- [x] Protect users, access rows, company trash and permanent delete (Admin only)
-- [x] Existing period lock password stays as a second check
-- [x] Login and logout, hashed passwords, server-side session in a secure cookie
-- [x] Every API route needs a session (except login and health)
-- [x] User comes from the session; ignore any `userId` from the browser
-- [x] Server-side roles: Viewer cannot change anything; only Admin manages users and companies
-- [ ] Every request checked against the user's company and branch access (branch gap below)
-- [x] Failed-login limit and a way to create the first admin
-- [x] Tests: requests without login, with the wrong role or wrong company are refused
-
-Open branch gap: a user limited to one branch can still see other branches through lists and reports where the branch is
-optional or absent (for example ageing, outstanding, VAT register, audit trail). Records asked for by id are now checked.
-Decide: should such a user be refused these company-wide screens, or see them filtered to their branch?
+## Phase 1: done
+- [x] Login, logout, hashed passwords, server-side sessions, failed-login limit
+- [x] Every API route needs a session (except login and health); the user comes from the session
+- [x] Owner and per-company roles enforced on the server
+- [x] Company access checked on every request; records opened by id are branch-checked for the main documents
+- [x] First-owner command and password screen
 
 Later: fine-grained screen permissions, password reset by email, two-factor login.
 
-Also before going live: automatic backups with a tested restore.
-
 ## Phase 2: all-branch reports
-- [ ] Branch picker: one, several or all (only branches the user may see)
-- [ ] Trial balance, P&L, balance sheet, ledger, day book, ageing, cash
-- [ ] Combined total, with optional column per branch
+- [x] Trial balance, P&L, balance sheet: this branch or all branches, combined total
+- [x] Ageing and outstanding: all branches or this branch
+- [ ] Ledger, day book, cash reports, NFRS and statement-template reports for all branches
+- [ ] Choose several branches; column per branch
 
 ## Phase 3: hierarchy and approval
 - [ ] Custom levels (e.g. Staff, Supervisor, Manager, Director) and "reports to"

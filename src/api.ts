@@ -78,7 +78,7 @@ export interface FinancialNoteDocument extends FinancialNoteRow {
 }
 export const financialNoteApi = {
   lookups: (companyId: number, kind: FinancialNoteKind) => req<FinancialNoteLookups>(`/api/financial-notes/lookups?${qstr({ companyId, kind })}`),
-  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null }) =>
+  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null; branchId?: number }) =>
     req<{ rows: OpenDocument[] }>(`/api/financial-notes/open-documents?${qstr(p)}`),
   list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
   register: (p: { companyId: number; branchId: number; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<FinancialNoteRegisterResult>(`/api/financial-notes/register?${qstr(p)}`),
@@ -505,8 +505,8 @@ export const cashBankApi = {
   post: (id: number, companyId: number, userId: number) => req<CbWrite>(`/api/cash-bank-vouchers/${id}/post?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId }) }),
   reverse: (id: number, companyId: number, userId: number, reason: string, date?: string) =>
     req<CbWrite>(`/api/cash-bank-vouchers/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
-  ageing: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
-  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
+  ageing: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
+  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
   advances: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) =>
     req<{ rows: OpenAdvance[]; count: number; total: string }>(`/api/cash-bank-vouchers/advances?${qstr(p)}`),
   advanceApplications: (p: { companyId: number; kind: SettleKind; documentId: number }) =>
@@ -515,7 +515,7 @@ export const cashBankApi = {
     req<{ documentId: number; applied: string }>(`/api/cash-bank-vouchers/advances/apply?companyId=${body.companyId}`, { method: "POST", body: JSON.stringify(body) }),
   undoAdvance: (id: number, companyId: number, userId: number, reason: string) =>
     req<{ id: number }>(`/api/cash-bank-vouchers/advances/applications/${id}/undo?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason }) }),
-  openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean }) =>
+  openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean; branchId?: number }) =>
     req<{ rows: OpenDocument[]; count: number; total: string }>(`/api/cash-bank-vouchers/open-documents?${qstr({ ...p, all: p.all ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; date: string; excludeId?: number }) => req<CbBalance>(`/api/cash-bank-vouchers/balance?${qstr(p)}`),
   register: (p: { companyId: number; branchId: number; fiscalYear: string; from?: string; to?: string; kind?: ReceiptPaymentRegisterKind; status?: string; cashBankLedgerId?: number; generalLedgerId?: number; subLedgerId?: number; instrumentType?: string; search?: string; limit?: number; offset?: number }) =>
@@ -710,7 +710,7 @@ export interface FinancialReportResult {
   totals: { opening: number; debit: number; credit: number; closing: number; currentResult: string; balanced?: boolean };
 }
 export const financialReportsApi = {
-  get: (kind: FinancialReportKind, p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string }) =>
+  get: (kind: FinancialReportKind, p: { companyId: number; branchId: number | "all"; fiscalYear: string; from: string; to: string }) =>
     req<FinancialReportResult>(`/api/financial-reports/${kind}?${qstr(p)}`),
 };
 export type StatementTemplateStatement = "PL" | "BS" | "CFS" | "SCOE";

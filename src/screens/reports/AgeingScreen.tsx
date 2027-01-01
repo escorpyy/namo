@@ -16,9 +16,11 @@ const isZero = (v: string) => Number(v) === 0;
 const n = (v: string) => (isZero(v) ? <span className="text-slate-300">–</span> : groupIN(v));
 
 export default function AgeingScreen(p: {
-  companyId: number; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  companyId: number; branchId: number; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
   const [kind, setKind] = useState<SettleKind>("SALES_INVOICE");
+  const [oneBranch, setOneBranch] = useState(false);
+  const branchId = oneBranch ? p.branchId : undefined;
   const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [data, setData] = useState<AgeingReport | null>(null);
   const [err, setErr] = useState("");
@@ -30,8 +32,8 @@ export default function AgeingScreen(p: {
   const load = useCallback(() => {
     if (!valid) return;
     setErr(""); setData(null); setOpen(null);
-    cashBankApi.ageing({ companyId: p.companyId, kind, asOf }).then(setData).catch((e) => setErr(e.message ?? "Could not load the report."));
-  }, [p.companyId, kind, asOf, valid]);
+    cashBankApi.ageing({ companyId: p.companyId, kind, asOf, branchId }).then(setData).catch((e) => setErr(e.message ?? "Could not load the report."));
+  }, [p.companyId, kind, asOf, valid, branchId]);
   useEffect(load, [load]);
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
   useEffect(() => p.setStatus({ mode: "view", count: data?.rows.length ?? 0, shown: data?.rows.length ?? 0, message: err || (data ? "Ready" : "Loading…"), kind: err ? "err" : "info", hints: HINTS }), [data, err, p.setStatus]);
@@ -39,7 +41,7 @@ export default function AgeingScreen(p: {
   const toggle = (gl: number) => {
     if (open === gl) { setOpen(null); return; }
     setOpen(gl); setBills(null);
-    cashBankApi.openDocuments({ companyId: p.companyId, kind, generalLedgerId: gl }).then((r) => setBills(r.rows)).catch(() => setBills([]));
+    cashBankApi.openDocuments({ companyId: p.companyId, kind, generalLedgerId: gl, branchId }).then((r) => setBills(r.rows)).catch(() => setBills([]));
   };
   const date = (v: string) => (p.calendar === "BS" ? adToBs(v) ?? v : v);
   const th = "px-3 py-2 text-right text-[12px] font-semibold text-slate-600";
@@ -54,6 +56,7 @@ export default function AgeingScreen(p: {
             <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={`btn ${kind === k ? "btn-primary" : ""}`}>{label}</button>
           ))}
         </div>
+        <label className="text-[12px] text-slate-600"><input type="checkbox" className="mr-1" checked={oneBranch} onChange={(e) => setOneBranch(e.target.checked)} />This branch only</label>
         <label className="text-[12px] font-medium text-slate-600">Ageing date (AD)
           <input value={asOf} onChange={(e) => setAsOf(e.target.value)} placeholder="YYYY-MM-DD" aria-invalid={!valid}
             className={`ml-2 w-[120px] border px-2 py-1 text-[13px] tabular-nums ${valid ? "border-slate-300" : "border-rose-400 bg-rose-50"}`} />
