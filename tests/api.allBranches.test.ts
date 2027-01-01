@@ -66,6 +66,12 @@ describe.skipIf(!DB_READY)("all-branch reports", () => {
       expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
     }
   });
+  it("stock ledger, valuation and aging accept all branches", async () => {
+    for (const path of [`ledger?from=${from}&to=${to}&valued=1`, `valuation?asOf=${to}`, `aging?asOf=${to}`]) {
+      const r = await call("GET", `/api/stock/${path}&companyId=${companyId}&branchId=all`);
+      expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
+    }
+  });
   it("ageing and outstanding can be narrowed to one branch", async () => {
     for (const report of ["ageing", "outstanding"]) {
       const r = await call("GET", `/api/cash-bank-vouchers/${report}?companyId=${companyId}&kind=SALES_INVOICE&branchId=${branches[0]}`);

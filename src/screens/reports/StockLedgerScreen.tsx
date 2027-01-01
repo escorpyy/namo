@@ -43,7 +43,7 @@ function cellText(c: LedgerColumn, r: LedgerRow, calendar: "BS" | "AD"): string 
 }
 
 export default function StockLedgerScreen(p: {
-  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: number | "all"; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
   /** "summary": one line per product (under its product group) with opening, in, out and balance, values on. "movement": the same lines with the net quantity of each
    *  kind of movement (purchases, sales, transfers ..) between opening and closing. Default: the full ledger. */

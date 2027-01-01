@@ -8,7 +8,7 @@ import type { StatusInfo } from "../../types";
 import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 export type Props = {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string;
+  companyId: number; branchId: number | "all"; branchName: string; fyCode: string; fyStart: string; fyEnd: string;
   calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 };
 type Cell = string | number;

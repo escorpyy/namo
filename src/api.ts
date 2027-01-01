@@ -385,10 +385,10 @@ export interface StockLedgerRow {
 }
 export interface StockLedgerResult { from: string; to: string; valued: boolean; rows: StockLedgerRow[] }
 export const stockApi = {
-  ledger: (p: { companyId: number; branchId: number; from: string; to: string; valued?: boolean }) => req<StockLedgerResult>(`/api/stock/ledger?${qstr({ ...p, valued: p.valued ? 1 : undefined })}`),
+  ledger: (p: { companyId: number; branchId: number | "all"; from: string; to: string; valued?: boolean }) => req<StockLedgerResult>(`/api/stock/ledger?${qstr({ ...p, valued: p.valued ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId?: number; productId?: number }) => req<StockBalanceRow[]>(`/api/stock/balance?${qstr(p)}`),
-  valuation: (p: { companyId: number; branchId?: number; asOf?: string }) => req<{ asOf: string | null; rows: StockValuationRow[]; totalValue: string }>(`/api/stock/valuation?${qstr(p)}`),
-  aging: (p: { companyId: number; branchId: number; asOf: string; buckets?: string }) => req<StockAgingResult>(`/api/stock/aging?${qstr(p)}`),
+  valuation: (p: { companyId: number; branchId?: number | "all"; asOf?: string }) => req<{ asOf: string | null; rows: StockValuationRow[]; totalValue: string }>(`/api/stock/valuation?${qstr(p)}`),
+  aging: (p: { companyId: number; branchId: number | "all"; asOf: string; buckets?: string }) => req<StockAgingResult>(`/api/stock/aging?${qstr(p)}`),
 };
 /** Stock Aging: one row per product with its quantity and value in each age slab (`buckets` names the slabs, in the same order). */
 export interface StockAgingRow {

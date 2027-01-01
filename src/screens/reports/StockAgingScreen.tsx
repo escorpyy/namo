@@ -18,7 +18,7 @@ const money = (v: string | number) => groupIN(Number(v).toFixed(2));
 const add = (xs: number[]) => Math.round(xs.reduce((a, x) => a + Math.round(x * 100), 0)) / 100;
 
 export default function StockAgingScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  companyId: number; branchId: number | "all"; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
   const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [draft, setDraft] = useState(() => readStored<string>(SLAB_STORE, DEFAULT_SLABS));

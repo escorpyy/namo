@@ -13,7 +13,7 @@ const HINTS = ["Click a product to see stock by location and batch", "Date: valu
 const q = (v: string) => groupIN(String(Number(v)));
 
 export default function StockValuationScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  companyId: number; branchId: number | "all"; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
   const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [data, setData] = useState<{ rows: StockValuationRow[]; totalValue: string } | null>(null);

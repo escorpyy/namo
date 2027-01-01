@@ -296,8 +296,8 @@ export default function App() {
           <EntryControlScreen key={`${screen}:${companyId}`} companyId={companyId} userId={ctx.user.id} setStatus={setStatus} dirtyRef={dirtyRef} />
         ) : screen === "inv-stock-ledger" || screen === "inv-stock-summary" || screen === "inv-stock-movement" ? (
           <StockLedgerScreen mode={screen === "inv-stock-summary" ? "summary" : screen === "inv-stock-movement" ? "movement" : "ledger"}
-            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={reportBranch} userId={ctx.user.id}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
@@ -308,15 +308,16 @@ export default function App() {
           };
           const k = `${screen}:${companyId}:${branchId}:${fyId}`;
           if (screen === "inv-bom-actual") return <BomVarianceScreen key={k} {...rp} onOpenSource={openSource} />;
-          return screen === "inv-slow-fast-moving" ? <SlowFastScreen key={k} {...rp} /> : <StockAdjustmentScreen key={k} {...rp} onOpenSource={openSource} />;
+          const sp = { ...rp, branchId: reportBranch, branchName: branchLabel };
+          return screen === "inv-slow-fast-moving" ? <SlowFastScreen key={k} {...sp} /> : <StockAdjustmentScreen key={k} {...sp} onOpenSource={openSource} />;
         })() : screen === "inv-stock-aging" ? (
           <StockAgingScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "inv-stock-valuation" ? (
           <StockValuationScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-purchase" ? (
