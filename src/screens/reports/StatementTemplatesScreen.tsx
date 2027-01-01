@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ArrowLeft, Copy, Download, FilePlus2, FileUp, LoaderCircle, MoreHorizontal, Pencil, Save, Settings2, SlidersHorizontal, Star, Trash2, Undo2 } from "lucide-react";
 import {
@@ -35,10 +36,11 @@ function definitionFrom(template: StatementTemplate): StatementTemplateDefinitio
 function snapshot(name: string, description: string, definition: StatementTemplateDefinition) { return JSON.stringify({ name, description, definition }); }
 
 export default function StatementTemplatesScreen(p: {
-  companyId: number; branchId: number; branchName: string; userId: number; companyName: string; fyCode: string; fyStart: string; fyEnd: string;
+  companyId: number; branchId: BranchChoice; branchName: string; userId: number; companyName: string; fyCode: string; fyStart: string; fyEnd: string;
   calendar: "BS" | "AD"; previousFy?: { code: string; startDate: string; endDate: string };
   setStatus: (status: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
+  const branchId = p.branchId;
   const [templates, setTemplates] = useState<StatementTemplateSummary[]>([]);
   const [selectedId, setSelectedId] = useState(0);
   const [template, setTemplate] = useState<StatementTemplate | null>(null);
@@ -134,7 +136,7 @@ export default function StatementTemplatesScreen(p: {
     if (statement !== "PL" && statement !== "BS") { setValues({}); setValuesError(""); return; }
     setValuesBusy(true); setValuesError("");
     try {
-      const report = await statementTemplatesApi.report({ companyId: p.companyId, templateId, statement, branchId: p.branchId, fiscalYear: p.fyCode, from: p.fyStart, to: p.fyEnd });
+      const report = await statementTemplatesApi.report({ companyId: p.companyId, templateId, statement, branchId, fiscalYear: p.fyCode, from: p.fyStart, to: p.fyEnd });
       const next: Record<string, string | null> = {};
       const walk = (items: StatementEngineLineResult[]) => items.forEach((row) => { next[row.code] = row.amount; walk(row.children); });
       walk(report.rows);
@@ -147,7 +149,7 @@ export default function StatementTemplatesScreen(p: {
     void loadValues(template.id, activeStatement);
     // Amounts follow the saved layout; edits in progress do not refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template?.id, savedSnapshot, activeStatement, tab, editorMode, p.branchId, p.fyCode]);
+  }, [template?.id, savedSnapshot, activeStatement, tab, editorMode, branchId, p.fyCode]);
 
   const openTemplate = (id: number) => {
     if (id === selectedId) return;
@@ -308,6 +310,7 @@ export default function StatementTemplatesScreen(p: {
   return <main className="ledger statement-designer flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Statement Templates">
     <header className="statement-designer-top flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
       <div className="statement-designer-brand"><span className="statement-designer-mark" aria-hidden="true">ƒ</span><h1>Statement Designer</h1></div>
+      
       <select aria-label="Statement template" className="fld h-8 w-72 max-w-full" value={selectedId || ""} disabled={loading && !templates.length} onChange={(e) => openTemplate(Number(e.target.value))}>
         {!templates.length && <option value="">No templates</option>}
         {templates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.isSystem ? " · System" : ""}{row.isDefault ? " · Default" : ""}{!row.isActive ? " · Inactive" : ""}</option>)}
@@ -376,14 +379,14 @@ export default function StatementTemplatesScreen(p: {
                 : <div className="space-y-2">
                   <p className="rounded border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs text-cyan-900">Built automatically from your chart of accounts and posted entries, so there is nothing to set up. It is the same for every template.</p>
                   {activeStatement === "CFS"
-                    ? <CashFlowScreen embedded key={`cfs:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} previousFy={p.previousFy} setStatus={noStatus} dirtyRef={embeddedDirty} />
-                    : <ChangesInEquityScreen embedded key={`scoe:${p.branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} setStatus={noStatus} dirtyRef={embeddedDirty} />}
+                    ? <CashFlowScreen embedded key={`cfs:${branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} previousFy={p.previousFy} setStatus={noStatus} dirtyRef={embeddedDirty} />
+                    : <ChangesInEquityScreen embedded key={`scoe:${branchId}:${p.fyCode}`} companyName={p.companyName} companyId={p.companyId} branchId={p.branchId} fyCode={p.fyCode} fyStart={p.fyStart.slice(0, 10)} fyEnd={p.fyEnd.slice(0, 10)} calendar={p.calendar} setStatus={noStatus} dirtyRef={embeddedDirty} />}
                 </div>}
             </section>
             <section aria-label="Preview and print" className="border-t pt-3">
               <div className="mb-2 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-slate-800">Preview &amp; print</h2><span className="text-[11px] text-slate-500">Run the report, adjust columns, and export from the same workspace.</span></div>
               {template.isActive
-                ? <StatementTemplateReport key={`${template.id}:${p.branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
+                ? <StatementTemplateReport key={`${template.id}:${branchId}:${p.fyCode}`} companyId={p.companyId} templateId={template.id} branchId={p.branchId} branchName={p.branchName} fyCode={p.fyCode} fyStart={p.fyStart} fyEnd={p.fyEnd} />
                 : <div className="rounded border border-dashed bg-white p-8 text-center text-sm text-slate-500">Inactive templates cannot run new reports. Activate this template to preview it.</div>}
             </section>
           </div>}

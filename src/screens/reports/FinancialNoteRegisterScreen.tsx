@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download } from "lucide-react";
 import { financialNoteApi, type FinancialNoteKind, type FinancialNoteRegisterResult } from "../../api";
@@ -24,7 +25,7 @@ function exportPage(data: FinancialNoteRegisterResult, kind: FinancialNoteKind) 
 }
 
 export default function FinancialNoteRegisterScreen(p: {
-  kind: FinancialNoteKind; companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  kind: FinancialNoteKind; companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const isCredit = p.kind === "CREDIT", partyLabel = isCredit ? "Customer" : "Vendor";

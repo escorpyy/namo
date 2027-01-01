@@ -6,7 +6,7 @@ export type ReceiptPaymentStatus = "DRAFT" | "POSTED" | "REVERSED" | "ALL";
 
 export type ReceiptPaymentRegisterFilter = {
   companyId: number;
-  branchId?: number;
+  branchId?: number | number[];
   fiscalYear?: string;
   from?: string;
   to?: string;
@@ -31,7 +31,7 @@ export async function receiptPaymentRegister(f: ReceiptPaymentRegisterFilter) {
   const limit = Math.min(Math.max(f.limit ?? 100, 1), 500);
   const offset = Math.max(f.offset ?? 0, 0);
   const where: SQL[] = [sql`v."companyId" = ${f.companyId}`];
-  if (f.branchId) where.push(sql`v."branchId" = ${f.branchId}`);
+  if (f.branchId) where.push(sql`v."branchId" in (${sql.join([f.branchId].flat().map((b) => sql`${b}`), sql`, `)})`);
   if (f.fiscalYear) where.push(sql`v."fiscalYear" = ${f.fiscalYear}`);
   if (f.from) where.push(sql`v."voucherDate" >= ${f.from}::date`);
   if (f.to) where.push(sql`v."voucherDate" <= ${f.to}::date`);

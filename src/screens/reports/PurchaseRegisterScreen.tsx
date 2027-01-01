@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Bookmark, ChevronDown, Columns3, Download, Filter, GripVertical, Layers, Trash2, X } from "lucide-react";
 import { purchaseApi, type PRegister } from "../../api";
@@ -84,7 +85,7 @@ export function Menu({ label, icon, open, onToggle, wide, children }: { label: s
 }
 
 export default function PurchaseRegisterScreen(p: {
-  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [period, setPeriod] = useState({ from: p.fyStart, to: p.fyEnd });

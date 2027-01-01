@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { db } from "../db";
 import * as R from "../services/returnNotes";
@@ -36,7 +37,7 @@ returnsRouter.get("/register", wrap(async (req, res) => {
   const from = registerDate(req, "from"), to = registerDate(req, "to");
   if (from && to && from > to) throw new HttpError(400, "Start date must be on or before end date.", "from");
   res.json(await R.listReturnRegister({
-    companyId: companyOf(req), branchId: whole(q(req, "branchId"), "branchId"), kind: kindOf(q(req, "kind")), from, to,
+    companyId: companyOf(req), branchId: reportBranches(req), kind: kindOf(q(req, "kind")), from, to,
     partyGLId: optWhole(q(req, "partyGLId"), "partyGLId"), subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"),
     agentId: optWhole(q(req, "agentId"), "agentId"), productId: optWhole(q(req, "productId"), "productId"), locationId: optWhole(q(req, "locationId"), "locationId"),
     status: q(req, "status"), limit: optWhole(q(req, "limit"), "limit"), offset: registerOffset(req),

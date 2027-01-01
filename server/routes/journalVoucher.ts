@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
@@ -128,7 +129,7 @@ journalVoucherRouter.get("/register", wrap(async (req, res) => {
   const offset = rawOffset === undefined ? undefined : /^\d{1,10}$/.test(rawOffset) && Number(rawOffset) <= 1_000_000_000
     ? Number(rawOffset) : (() => { throw new HttpError(400, "offset must be a non-negative integer.", "offset"); })();
   res.json(await J.journalVoucherRegister({
-    companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), from: dateParam("from"), to: dateParam("to"),
+    companyId: companyOf(req), branchId: reportBranches(req), from: dateParam("from"), to: dateParam("to"),
     generalLedgerId: optWhole(q(req, "generalLedgerId"), "generalLedgerId"), subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"),
     agentId: optWhole(q(req, "agentId"), "agentId"), status: q(req, "status"), search: q(req, "search")?.slice(0, 60),
     limit: optWhole(q(req, "limit"), "limit"), offset,

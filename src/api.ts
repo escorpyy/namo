@@ -78,10 +78,10 @@ export interface FinancialNoteDocument extends FinancialNoteRow {
 }
 export const financialNoteApi = {
   lookups: (companyId: number, kind: FinancialNoteKind) => req<FinancialNoteLookups>(`/api/financial-notes/lookups?${qstr({ companyId, kind })}`),
-  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null; branchId?: number }) =>
+  openDocuments: (p: { companyId: number; kind: FinancialNoteKind; partyGLId: number; subLedgerId?: number | null; branchId?: number | "all" }) =>
     req<{ rows: OpenDocument[] }>(`/api/financial-notes/open-documents?${qstr(p)}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
-  register: (p: { companyId: number; branchId: number; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<FinancialNoteRegisterResult>(`/api/financial-notes/register?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; kind: FinancialNoteKind }) => req<{ rows: FinancialNoteRow[] }>(`/api/financial-notes?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number | "all"; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<FinancialNoteRegisterResult>(`/api/financial-notes/register?${qstr(p)}`),
   get: (id: number, companyId: number) => req<FinancialNoteDocument>(`/api/financial-notes/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ result: { id: number; noteNumber: string; totalAmount: string; voucherNumber: string }; document: FinancialNoteDocument }>("/api/financial-notes", { method: "POST", body: JSON.stringify(body) }),
   apply: (id: number, companyId: number, body: Record<string, unknown>) => req<{ result: Record<string, unknown>; document: FinancialNoteDocument }>(`/api/financial-notes/${id}/apply?companyId=${companyId}`, { method: "POST", body: JSON.stringify(body) }),
@@ -262,7 +262,7 @@ export interface PRegisterLine { id: number; productId: number; locationId: numb
 export interface PRegisterBill extends PListRow { branchName: string; accountGroup: string | null; accountSubGroup: string | null; area: string | null; subArea: string | null; sign: 1 | -1; pan: string | null; vendorInvoiceDate: string | null; lines: PRegisterLine[] }
 export interface PRegister { total: number; rows: PRegisterBill[]; termColumns: { id: number; name: string }[] }
 // A whole document as the server returns it (orders / challans / bills share the common header + lines + terms shape; extra fields differ).
-export interface PDoc { id: number; companyId: number; branchId: number; vendorGLId: number; fiscalYear: string; lines: Record<string, any>[]; terms?: Record<string, any>[]; [k: string]: any }
+export interface PDoc { id: number; companyId: number; branchId: number | "all"; vendorGLId: number; fiscalYear: string; lines: Record<string, any>[]; terms?: Record<string, any>[]; [k: string]: any }
 export interface PWrite<D = PDoc> { result: Record<string, any>; document: D }
 
 const qstr = (o: Record<string, string | number | undefined | null>) =>
@@ -309,13 +309,13 @@ export interface LedgerReportLookups {
 export interface LedgerReportGroupTotal { keys: (string | null)[]; debit: string; credit: string; count: number }
 export interface LedgerReportResult { rows: LedgerReportRow[]; summary: LedgerReportSummary[]; total: number; page: number; pageSize: number; fiscalYear: string; from: string; to: string; groupBy?: string[]; groupTotals?: LedgerReportGroupTotal[] }
 export const dayBookApi = {
-  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; type?: string; status?: string; search?: string; page?: number; pageSize?: number }) =>
+  get: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; from: string; to: string; type?: string; status?: string; search?: string; page?: number; pageSize?: number }) =>
     req<DayBookResult>(`/api/day-book?${qstr(p)}`),
 };
 
 export const ledgerReportApi = {
   lookups: (companyId: number) => req<LedgerReportLookups>(`/api/ledger-report/lookups?companyId=${companyId}`),
-  get: (p: { companyId: number; branchId: number; fiscalYear: string; from: string; to: string; ledgerIds?: string; /** one id or a comma list */ subLedgerId?: number | string; page?: number; pageSize?: number; /** POSTED, DRAFT, ALL or a comma list */ status?: string; voucherType?: string; /** one id or a comma list */ productId?: number | string; search?: string; groupBy?: string; monthBounds?: string }) =>
+  get: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; from: string; to: string; ledgerIds?: string; /** one id or a comma list */ subLedgerId?: number | string; page?: number; pageSize?: number; /** POSTED, DRAFT, ALL or a comma list */ status?: string; voucherType?: string; /** one id or a comma list */ productId?: number | string; search?: string; groupBy?: string; monthBounds?: string }) =>
     req<LedgerReportResult>(`/api/ledger-report?${qstr(p)}`),
 };
 
@@ -361,8 +361,8 @@ export interface JRegisterResult { total: number; limit: number; offset: number;
 export interface JWrite { result: Record<string, any>; document: JDoc }
 export const journalApi = {
   lookups: (companyId: number) => req<JLookups>(`/api/journal-vouchers/lookups?companyId=${companyId}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: JListRow[] }>(`/api/journal-vouchers?${qstr(p)}`),
-  register: (p: { companyId: number; branchId: number; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<JRegisterResult>(`/api/journal-vouchers/register?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: JListRow[] }>(`/api/journal-vouchers?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number | "all"; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number; status?: string; search?: string; limit?: number; offset?: number }) => req<JRegisterResult>(`/api/journal-vouchers/register?${qstr(p)}`),
   get: (id: number, companyId: number) => req<JDoc>(`/api/journal-vouchers/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers`, { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<JWrite>(`/api/journal-vouchers/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -401,7 +401,7 @@ export interface StockAgingResult { asOf: string; buckets: string[]; rows: Stock
 export const purchaseApi = {
   register: (p: Record<string, string | number | undefined>) => req<PRegister>(`/api/purchase/bills/register?${qstr(p)}`),
   lookups: (companyId: number) => req<PLookups>(`/api/purchase/lookups?companyId=${companyId}`),
-  list: (kind: PurchaseKind, p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; purchaseType?: string; invoiceType?: string; limit?: number; offset?: number }) =>
+  list: (kind: PurchaseKind, p: { companyId: number; branchId: number | "all"; fiscalYear: string; status?: string; search?: string; vendorGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; purchaseType?: string; invoiceType?: string; limit?: number; offset?: number }) =>
     req<PList>(`/api/purchase/${kind}?${qstr(p)}`),
   searchBills: (companyId: number, text: string, limit = 30) =>
     req<PList>(`/api/purchase/bills?${qstr({ companyId, search: text, limit })}`),
@@ -430,7 +430,7 @@ export interface ImportAssessmentPreview {
   [k: string]: any;
 }
 export const importAssessmentApi = {
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
     req<{ total: number; rows: Record<string, any>[] }>(`/api/purchase/import-assessments?${qstr(p)}`),
   eligibleImports: (p: { companyId: number; branchId: number; fiscalYear: string }) =>
     req<{ rows: Record<string, any>[] }>(`/api/purchase/import-assessments/eligible-imports?${qstr(p)}`),
@@ -484,7 +484,7 @@ export interface ReceiptPaymentRegisterResult {
 }
 
 export const vatApi = {
-  registers: (p: { companyId: number; branchId?: number; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
+  registers: (p: { companyId: number; branchId?: number | "all"; from: string; to: string }) => req<VatRegisterReport>(`/api/vat-registers?${qstr(p)}`),
 };
 
 export interface OpeningBillRow { id: number; number: string; date: string; dueDate: string | null; amount: string; used: boolean }
@@ -497,7 +497,7 @@ export const openingBillApi = {
 
 export const cashBankApi = {
   lookups: (companyId: number) => req<CbLookups>(`/api/cash-bank-vouchers/lookups?companyId=${companyId}`),
-  list: (p: { companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
+  list: (p: { companyId: number; branchId?: number | "all"; fiscalYear?: string; status?: string; search?: string; limit?: number }) => req<{ total: number; rows: CbListRow[] }>(`/api/cash-bank-vouchers?${qstr(p)}`),
   get: (id: number, companyId: number) => req<CbDoc>(`/api/cash-bank-vouchers/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<CbWrite>("/api/cash-bank-vouchers", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, companyId: number, body: Record<string, unknown>) => req<CbWrite>(`/api/cash-bank-vouchers/${id}?companyId=${companyId}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -505,8 +505,8 @@ export const cashBankApi = {
   post: (id: number, companyId: number, userId: number) => req<CbWrite>(`/api/cash-bank-vouchers/${id}/post?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId }) }),
   reverse: (id: number, companyId: number, userId: number, reason: string, date?: string) =>
     req<CbWrite>(`/api/cash-bank-vouchers/${id}/reverse?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason, date }) }),
-  ageing: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
-  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
+  ageing: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number | "all" }) => req<AgeingReport>(`/api/cash-bank-vouchers/ageing?${qstr(p)}`),
+  outstanding: (p: { companyId: number; kind: SettleKind; asOf?: string; branchId?: number | "all" }) => req<OutstandingReport>(`/api/cash-bank-vouchers/outstanding?${qstr(p)}`),
   advances: (p: { companyId: number; kind: SettleKind; generalLedgerId: number }) =>
     req<{ rows: OpenAdvance[]; count: number; total: string }>(`/api/cash-bank-vouchers/advances?${qstr(p)}`),
   advanceApplications: (p: { companyId: number; kind: SettleKind; documentId: number }) =>
@@ -515,10 +515,10 @@ export const cashBankApi = {
     req<{ documentId: number; applied: string }>(`/api/cash-bank-vouchers/advances/apply?companyId=${body.companyId}`, { method: "POST", body: JSON.stringify(body) }),
   undoAdvance: (id: number, companyId: number, userId: number, reason: string) =>
     req<{ id: number }>(`/api/cash-bank-vouchers/advances/applications/${id}/undo?companyId=${companyId}`, { method: "POST", body: JSON.stringify({ userId, reason }) }),
-  openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean; branchId?: number }) =>
+  openDocuments: (p: { companyId: number; kind: SettleKind; generalLedgerId: number; all?: boolean; branchId?: number | "all" }) =>
     req<{ rows: OpenDocument[]; count: number; total: string }>(`/api/cash-bank-vouchers/open-documents?${qstr({ ...p, all: p.all ? 1 : undefined })}`),
   balance: (p: { companyId: number; branchId: number; fiscalYear: string; generalLedgerId: number; date: string; excludeId?: number }) => req<CbBalance>(`/api/cash-bank-vouchers/balance?${qstr(p)}`),
-  register: (p: { companyId: number; branchId: number; fiscalYear: string; from?: string; to?: string; kind?: ReceiptPaymentRegisterKind; status?: string; cashBankLedgerId?: number; generalLedgerId?: number; subLedgerId?: number; instrumentType?: string; search?: string; limit?: number; offset?: number }) =>
+  register: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; from?: string; to?: string; kind?: ReceiptPaymentRegisterKind; status?: string; cashBankLedgerId?: number; generalLedgerId?: number; subLedgerId?: number; instrumentType?: string; search?: string; limit?: number; offset?: number }) =>
     req<ReceiptPaymentRegisterResult>(`/api/cash-bank-vouchers/register?${qstr(p)}`),
 };
 
@@ -593,13 +593,13 @@ export interface SalesInvoiceWrite { result: Record<string, any>; document: Sale
 export type RegisterLineSource = "SALES_INVOICE" | "PURCHASE_BILL" | "RETURN_NOTE";
 export interface RegisterLine { code: string; description: string; qty: string; unit: string; rate: string; amount: string }
 export const registerLinesApi = {
-  list: (p: { companyId: number; branchId: number; source: RegisterLineSource; ids: number[] }) =>
+  list: (p: { companyId: number; branchId: number | "all"; source: RegisterLineSource; ids: number[] }) =>
     req<Record<string, RegisterLine[]>>(`/api/register-lines?${qstr({ companyId: p.companyId, branchId: p.branchId, source: p.source, ids: p.ids.join(",") })}`),
 };
 
 export const salesInvoiceApi = {
   lookups: (p: { companyId: number; branchId: number; userId?: number }) => req<SalesLookups>(`/api/sales/invoices/lookups?${qstr(p)}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; invoiceType?: string; salesType?: string; limit?: number; offset?: number }) =>
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; status?: string; search?: string; customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number; from?: string; to?: string; invoiceType?: string; salesType?: string; limit?: number; offset?: number }) =>
     req<{ total: number; rows: SalesInvoiceRow[]; summary?: RegisterSummary }>(`/api/sales/invoices?${qstr(p)}`),
   get: (id: number, companyId: number) => req<SalesInvoiceDoc>(`/api/sales/invoices/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<SalesInvoiceWrite>("/api/sales/invoices", { method: "POST", body: JSON.stringify(body) }),
@@ -631,8 +631,8 @@ export interface ReturnNoteDoc extends ReturnTotals {
 }
 type ReturnWrite = { result: ReturnTotals & { id: number; noteNumber: string; voucherNumber: string }; document: ReturnNoteDoc };
 export const returnsApi = {
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; kind: ReturnKind; search?: string }) => req<ReturnRow[]>(`/api/returns?${qstr(p)}`),
-  register: (p: { companyId: number; branchId: number; kind: ReturnKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; status?: string; limit?: number; offset?: number }) =>
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; kind: ReturnKind; search?: string }) => req<ReturnRow[]>(`/api/returns?${qstr(p)}`),
+  register: (p: { companyId: number; branchId: number | "all"; kind: ReturnKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; status?: string; limit?: number; offset?: number }) =>
     req<{ total: number; rows: ReturnRegisterRow[]; summary: RegisterSummary }>(`/api/returns/register?${qstr(p)}`),
   documents: (p: { companyId: number; branchId: number; kind: ReturnKind; partyGLId: number }) => req<ReturnDocumentRow[]>(`/api/returns/documents?${qstr(p)}`),
   invoice: (id: number, companyId: number) => req<ReturnableInvoice>(`/api/returns/invoices/${id}?companyId=${companyId}`),
@@ -651,7 +651,7 @@ export interface SalesChallanInvoiceSeed {
 }
 export const salesChallanApi = {
   lookups: (p: { companyId: number; branchId: number; userId?: number }) => req<SalesLookups>(`/api/sales/challans/lookups?${qstr(p)}`),
-  list: (p: { companyId: number; branchId: number; fiscalYear: string; status?: string; search?: string; customerGLId?: number; limit?: number }) =>
+  list: (p: { companyId: number; branchId: number | "all"; fiscalYear: string; status?: string; search?: string; customerGLId?: number; limit?: number }) =>
     req<SalesChallanRow[]>(`/api/sales/challans?${qstr(p)}`).then((rows) => ({ total: rows.length, rows })),
   get: (id: number, companyId: number) => req<Record<string, any>>(`/api/sales/challans/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ result: Record<string, any>; document: Record<string, any> }>("/api/sales/challans", { method: "POST", body: JSON.stringify(body) }),
@@ -678,7 +678,7 @@ export const stockEntryApi = {
   costBills: (companyId: number, branchId: number, exceptId?: number) => req<CostBill[]>(`/api/stock-entries/cost-bills?${qstr({ companyId, branchId, exceptId })}`),
   costLedgers: (companyId: number) => req<{ id: number; code: string; name: string }[]>(`/api/stock-entries/cost-ledgers?${qstr({ companyId })}`),
   lookups: (p: { companyId: number; branchId: number; entryType: StockEntryType; userId?: number }) => req<SalesLookups>(`/api/stock-entries/lookups?${qstr(p)}`),
-  list: (p: { companyId: number; branchId: number; entryType: StockEntryType; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
+  list: (p: { companyId: number; branchId: number | "all"; entryType: StockEntryType; fiscalYear: string; status?: string; search?: string; limit?: number }) =>
     req<StockEntryRow[]>(`/api/stock-entries?${qstr(p)}`).then((rows) => ({ total: rows.length, rows })),
   get: (id: number, companyId: number) => req<Record<string, any>>(`/api/stock-entries/${id}?companyId=${companyId}`),
   create: (body: Record<string, unknown>) => req<{ result: Record<string, any>; document: Record<string, any> }>("/api/stock-entries", { method: "POST", body: JSON.stringify(body) }),
@@ -757,7 +757,7 @@ export interface StatementTemplateReport {
   warnings: string[]; stockOpeningMismatches?: { branchId: number; branch: string; ledger: string; stock: string; ledgerBalance: string }[];
   checks?: unknown[];
 }
-export type StatementTemplateReportQuery = { companyId: number; templateId: number; statement: "PL" | "BS"; branchId: number; fiscalYear: string; from: string; to: string };
+export type StatementTemplateReportQuery = { companyId: number; templateId: number; statement: "PL" | "BS"; branchId: number | "all"; fiscalYear: string; from: string; to: string };
 export type CashFlowAccount = { id: number; code: string; name: string; cashFlowClass: CashFlowClass | null };
 export type CashFlowAccounts = {
   groups: (CashFlowAccount & { type: string })[];
@@ -816,7 +816,7 @@ export interface ChequeList {
   settings: { bankLedgerId: number; ipsCharge: string | null; minimumBalance: string | null }[]; books: { bankLedgerId: number; next: string | null; skipped: string[] }[]; notes: string[] }
 export interface ChequeEventRow { status: ChequeStatus; eventDate: string; note: string }
 export const chequeApi = {
-  list: (p: { companyId: number; branchId: number; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all"; direction: ChequeDirection }) => req<ChequeList>(`/api/cheques?${qstr(p)}`),
   voucherNumber: (p: { companyId: number; branchId: number; date: string; chequeId?: number }) => req<{ number: string }>(`/api/cheques/voucher-number?${qstr(p)}`),
   setStatusDate: (id: number, body: Record<string, unknown>) => req<{ id: number }>(`/api/cheques/${id}/status-date`, { method: "POST", body: JSON.stringify(body) }),
   history: (id: number, companyId: number) => req<ChequeEventRow[]>(`/api/cheques/${id}/history?companyId=${companyId}`),
@@ -863,7 +863,7 @@ export type TaxRegister = {
 };
 const send = <T>(url: string, method: string, body: unknown) => req<T>(url, { method, body: JSON.stringify(body) });
 export const assetApi = {
-  list: (p: { companyId: number; branchId: number; fy: number; month: number }) => req<{ rows: AssetRow[]; runs: DepreciationRunRow[] }>(`/api/fixed-assets?${qstr(p)}`),
+  list: (p: { companyId: number; branchId: number | "all"; fy: number; month: number }) => req<{ rows: AssetRow[]; runs: DepreciationRunRow[] }>(`/api/fixed-assets?${qstr(p)}`),
   lookups: (companyId: number) => req<AssetLookups>(`/api/fixed-assets/lookups?companyId=${companyId}`),
   save: (id: number | null, body: Record<string, unknown>) => send<{ id: number; code: string }>(id ? `/api/fixed-assets/${id}` : "/api/fixed-assets", id ? "PUT" : "POST", body),
   remove: (id: number, companyId: number, userId: number) => req<{ id: number }>(`/api/fixed-assets/${id}?companyId=${companyId}&userId=${userId}`, { method: "DELETE" }),

@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download, Printer } from "lucide-react";
 import { vatApi } from "../../api";
@@ -21,7 +22,7 @@ function download(name: string, bytes: Uint8Array) {
 }
 
 export default function VatRegisterScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
   const periods = useMemo(() => vatPeriods(p.fyStart, p.fyEnd), [p.fyStart, p.fyEnd]);
   const [periodKey, setPeriodKey] = useState(() => {
@@ -30,7 +31,6 @@ export default function VatRegisterScreen(p: {
   });
   const period = periods.find((x) => x.key === periodKey);
   const [book, setBook] = useState<VatBook | "summary">("sales");
-  const [thisBranch, setThisBranch] = useState(false);
   const [report, setReport] = useState<VatRegisterReport | null>(null);
   const [err, setErr] = useState("");
   const [tick, setTick] = useState(0);
@@ -39,11 +39,11 @@ export default function VatRegisterScreen(p: {
     if (!period) return;
     let stale = false;
     setReport(null); setErr("");
-    vatApi.registers({ companyId: p.companyId, branchId: thisBranch ? p.branchId : undefined, from: period.from, to: period.to })
+    vatApi.registers({ companyId: p.companyId, branchId: p.branchId, from: period.from, to: period.to })
       .then((r) => { if (!stale) setReport(r); })
       .catch((e) => { if (!stale) setErr(e.message ?? "Could not load the registers."); });
     return () => { stale = true; };
-  }, [p.companyId, p.branchId, thisBranch, period?.from, period?.to, tick]);
+  }, [p.companyId, p.branchId, period?.from, period?.to, tick]);
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
   const data = report && book !== "summary" ? report.books[book] : null;
   useEffect(() => p.setStatus({ mode: "view", count: data?.rows.length ?? 0, shown: data?.rows.length ?? 0, message: err || (report ? "Ready" : "Loading…"), kind: err ? "err" : "info", hints: HINTS }), [report, data, err, p.setStatus]);
@@ -66,7 +66,7 @@ export default function VatRegisterScreen(p: {
   useScreenRefresh(() => setTick((t) => t + 1));
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DocHeader title="VAT registers" branchName={thisBranch ? p.branchName : "All branches"} fyCode={p.fyCode} />
+      <DocHeader title="VAT registers" branchName={p.branchName} fyCode={p.fyCode} />
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5">
         <div role="tablist" aria-label="Register" className="flex">
           {[...VAT_BOOKS, "summary" as const].map((b) => (
@@ -78,7 +78,6 @@ export default function VatRegisterScreen(p: {
             {periods.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-1.5 text-[12px] text-slate-600"><input type="checkbox" checked={thisBranch} onChange={(e) => setThisBranch(e.target.checked)} /> Only {p.branchName}</label>
         <div className="ml-auto flex gap-2">
           {book !== "summary" && <button type="button" className="btn" disabled={!report} onClick={() => exportBooks([book])}><Download size={13} /> This register</button>}
           <button type="button" className="btn btn-primary" disabled={!report} onClick={() => exportBooks(VAT_BOOKS)}><Download size={13} /> Excel (all four)</button>

@@ -189,7 +189,7 @@ export default function Shell() {
   const change = (part: { branchId?: number; fyId?: number }) => { setPick({ ...context, ...part }); activate("home"); };
   const where = (t: Tab) => {
     const c = ctx.companies.find((x) => x.id === t.companyId);
-    return `${c?.name ?? "?"} · ${c?.branches.find((b) => b.id === t.branchId)?.name ?? "-"} · FY ${c?.fiscalYears.find((y) => y.id === t.fyId)?.code ?? "-"}`;
+    return `${c?.name ?? "?"} · ${t.branchId === 0 ? "All branches" : c?.branches.find((b) => b.id === t.branchId)?.name ?? "-"} · FY ${c?.fiscalYears.find((y) => y.id === t.fyId)?.code ?? "-"}`;
   };
   const select = (item: PaletteItem) => {
     const n = Date.now();

@@ -33,6 +33,39 @@ describe.skipIf(!DB_READY)("all-branch reports", () => {
       expect(Number(all[k]), k).toBeCloseTo(each.reduce((t, x) => t + Number(x[k]), 0), 2);
     }
   });
+  it("day book and ledger over all branches hold every branch's entries", async () => {
+    const get = async (path: string, branchId: number | "all") => {
+      const r = await call("GET", `/api/${path}?companyId=${companyId}&branchId=${branchId}&fiscalYear=${code}&from=${from}&to=${to}`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    for (const path of ["day-book", "ledger-report"]) {
+      const all = await get(path, "all");
+      let total = 0;
+      for (const id of branches) total += Number((await get(path, id)).total);
+      // The day book counts vouchers, which belong to one branch each. Ledger rows can merge across branches.
+      if (path === "day-book") expect(all.total).toBe(total);
+      else expect(Number(all.total)).toBeLessThanOrEqual(total);
+    }
+  });
+  it("combined financial rows are each ledger's branches added up", async () => {
+    const { db } = await import("../server/db");
+    const { financialReportRows } = await import("../server/services/financialReportRows");
+    const read = (branchId: number | number[]) => financialReportRows(db, { companyId, branchId, fiscalYear: code, start: from, end: to, kind: "trial-balance" });
+    const all = await read(branches), each = (await Promise.all(branches.map(read))).flat();
+    for (const row of all) {
+      const sum = each.filter((r) => r.generalLedgerId === row.generalLedgerId).reduce((t, r) => t + Number(r.closing), 0);
+      expect(Number(row.closing), row.code).toBeCloseTo(sum, 2);
+    }
+  });
+  it("registers and VAT accept all branches", async () => {
+    const base = `companyId=${companyId}&branchId=all&fiscalYear=${code}&from=${from}&to=${to}`;
+    for (const path of ["sales/invoices", "purchase/bills/register", "journal-vouchers/register", "cash-bank-vouchers/register", "vat-registers",
+      "financial-notes/register?kind=DEBIT", "returns/register?kind=SALES", "financial-notes/register?kind=CREDIT", "returns/register?kind=PURCHASE"]) {
+      const r = await call("GET", `/api/${path}${path.includes("?") ? "&" : "?"}${base}`);
+      expect(r.status, `${path} ${JSON.stringify(r.body).slice(0, 200)}`).toBe(200);
+    }
+  });
   it("ageing and outstanding can be narrowed to one branch", async () => {
     for (const report of ["ageing", "outstanding"]) {
       const r = await call("GET", `/api/cash-bank-vouchers/${report}?companyId=${companyId}&kind=SALES_INVOICE&branchId=${branches[0]}`);

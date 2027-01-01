@@ -29,7 +29,7 @@ export type BillState = (typeof BILL_STATES)[number];
 
 export type DocListFilter = {
   companyId: number;
-  branchId?: number;
+  branchId?: number | number[];
   fiscalYear?: string;
   vendorGLId?: number;
   subLedgerId?: number;
@@ -54,7 +54,7 @@ const capLimit = (n?: number) => Math.min(Math.max(Math.trunc(n ?? 300), 1), 100
 export async function listPurchaseOrders(f: DocListFilter) {
   const O = S.purchaseOrder, G = S.generalLedger;
   const where: (SQL | undefined)[] = [eq(O.companyId, f.companyId)];
-  if (f.branchId) where.push(eq(O.branchId, f.branchId));
+  if (f.branchId) where.push(inArray(O.branchId, [f.branchId].flat()));
   if (f.fiscalYear) where.push(eq(O.fiscalYear, f.fiscalYear));
   if (f.vendorGLId) where.push(eq(O.vendorGLId, f.vendorGLId));
   if (f.status) {
@@ -125,7 +125,7 @@ export function getPurchaseOrder(id: number, companyId: number) {
 export async function listPurchaseChallans(f: DocListFilter) {
   const C = S.purchaseChallan, G = S.generalLedger, O = S.purchaseOrder;
   const where: (SQL | undefined)[] = [eq(C.companyId, f.companyId)];
-  if (f.branchId) where.push(eq(C.branchId, f.branchId));
+  if (f.branchId) where.push(inArray(C.branchId, [f.branchId].flat()));
   if (f.fiscalYear) where.push(eq(C.fiscalYear, f.fiscalYear));
   if (f.vendorGLId) where.push(eq(C.vendorGLId, f.vendorGLId));
   if (f.status) {
@@ -205,7 +205,7 @@ const reversedSql = (id: unknown) => sql<boolean>`exists (select 1 from "Purchas
 export async function listPurchaseBills(f: DocListFilter) {
   const B = S.purchaseBill, G = S.generalLedger, SL = S.subLedger, A = S.agent;
   const where: (SQL | undefined)[] = [eq(B.companyId, f.companyId)];
-  if (f.branchId) where.push(eq(B.branchId, f.branchId));
+  if (f.branchId) where.push(inArray(B.branchId, [f.branchId].flat()));
   if (f.fiscalYear) where.push(eq(B.fiscalYear, f.fiscalYear));
   if (f.vendorGLId) where.push(eq(B.vendorGLId, f.vendorGLId));
   if (f.subLedgerId) where.push(eq(B.subLedgerId, f.subLedgerId));

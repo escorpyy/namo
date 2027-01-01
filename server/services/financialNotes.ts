@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, or, sql, type SQL, inArray } from "drizzle-orm";
 import { db } from "../db";
 import * as S from "../db/schema";
 import { HttpError } from "../routes/_util";
@@ -158,7 +158,7 @@ export async function listFinancialNotes(f: { companyId: number; branchId?: numb
 }
 
 export type FinancialNoteRegisterFilter = {
-  companyId: number; branchId: number; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number;
+  companyId: number; branchId?: number | number[]; kind: FinancialNoteKind; from?: string; to?: string; partyGLId?: number; subLedgerId?: number;
   adjustmentGLId?: number; status?: string; search?: string; limit?: number; offset?: number;
 };
 
@@ -166,7 +166,7 @@ export async function financialNoteRegister(f: FinancialNoteRegisterFilter) {
   const N = S.financialNote;
   const reversed = sql<boolean>`exists (select 1 from "JournalVoucher" r where r."reversalOfId" = ${N.journalVoucherId} and r."isPosted")`;
   const applied = sql<string>`coalesce((select sum(bs.amount) from "BillSettlement" bs where bs."journalVoucherId" = ${N.journalVoucherId}), 0)::text`;
-  const where: (SQL | undefined)[] = [eq(N.companyId, f.companyId), eq(N.branchId, f.branchId), eq(N.kind, f.kind)];
+  const where: (SQL | undefined)[] = [eq(N.companyId, f.companyId), f.branchId ? inArray(N.branchId, [f.branchId].flat()) : undefined, eq(N.kind, f.kind)];
   if (f.from) where.push(sql`${N.noteDate} >= ${f.from}::date`);
   if (f.to) where.push(sql`${N.noteDate} <= ${f.to}::date`);
   if (f.partyGLId) where.push(eq(N.partyGLId, f.partyGLId));

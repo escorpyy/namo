@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router } from "express";
 import { vatRegisters } from "../services/vatRegister";
 import { parseDate } from "../services/purchase/common";
@@ -14,5 +15,5 @@ vatRegisterRouter.get("/", wrap(async (req, res) => {
   };
   const from = day("from"), to = day("to");
   if (from > to) throw new HttpError(400, "Start date must be on or before end date.", "from");
-  res.json(await vatRegisters({ companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), from, to }));
+  res.json(await vatRegisters({ companyId: companyOf(req), branchId: reportBranches(req), from, to }));
 }));

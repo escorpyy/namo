@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { VOUCHER_TYPES, VOUCHER_TYPE_LABELS, type DayBookResult, type DayBookRow, type DayBookStatus, type VoucherType } from "../../../shared/dayBook";
@@ -17,7 +18,7 @@ const th = "px-3 py-2 text-left text-[12px] font-semibold text-slate-600";
 const td = "px-3 py-1.5 align-middle";
 
 export default function DayBookScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   initialRange?: { from: string; to: string };
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, docId: number) => void;
 }) {
@@ -35,15 +36,17 @@ export default function DayBookScreen(p: {
   const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
   const problem = !isDate(from) || !isDate(to) ? "Enter both dates." : from > to ? "The start date must be on or before the end date." : "";
 
+    const [allBranches, setAllBranches] = useState(false);
+  const branchId = p.branchId;
   const load = useCallback(() => {
     const n = ++request.current; // a slower, older answer must not replace a newer one
     setData(null);
     if (problem) { setErr(problem); return; }
     setErr("");
-    dayBookApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from, to, type, status, search: search.trim(), page, pageSize: PAGE_SIZE })
+    dayBookApi.get({ companyId: p.companyId, branchId, fiscalYear: p.fyCode, from, to, type, status, search: search.trim(), page, pageSize: PAGE_SIZE })
       .then((r) => { if (n === request.current) setData(r); })
       .catch((e: Error) => { if (n === request.current) setErr(e.message); });
-  }, [problem, p.companyId, p.branchId, p.fyCode, from, to, type, status, search, page]);
+  }, [problem, p.companyId, branchId, p.fyCode, from, to, type, status, search, page]);
   useEffect(load, [load]);
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
   useEffect(() => p.setStatus({ mode: "view", count: data?.total ?? 0, shown: data?.rows.length ?? 0, message: err || (data ? "Ready" : "Loading…"), kind: err ? "err" : "info", hints: HINTS }), [data, err, p.setStatus]);
@@ -61,6 +64,7 @@ export default function DayBookScreen(p: {
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DocHeader title="Day Book" branchName={p.branchName} fyCode={p.fyCode} />
       <div className="flex shrink-0 flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5">
+        
         <label className="w-[130px] text-[12px] font-medium text-slate-600">From ({p.calendar})
           <DateInput fieldName="From" value={from} onChange={change(setFrom)} calendar={p.calendar} hasError={!isDate(from)} onBlurField={() => {}} />
         </label>

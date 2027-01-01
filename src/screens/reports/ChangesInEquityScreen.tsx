@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Printer } from "lucide-react";
 import { financialReportsApi, type FinancialReportResult } from "../../api";
@@ -15,9 +16,10 @@ export default function ChangesInEquityScreen(p: {
   embedded?: boolean;
   /** Small heading above the title; defaults to "NFRS for SMEs". */
   reportFamily?: string;
-  companyName?: string; companyId: number; branchId: number; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyName?: string; companyId: number; branchId: BranchChoice; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
+  const branchId = p.branchId;
   const [from, setFrom] = useState(p.fyStart), [to, setTo] = useState(p.fyEnd);
   const [bs, setBs] = useState<FinancialReportResult | null>(null), [pl, setPl] = useState<FinancialReportResult | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState("");
@@ -26,11 +28,11 @@ export default function ChangesInEquityScreen(p: {
   const load = () => {
     if (!from || !to || from > to || from < p.fyStart || to > p.fyEnd) { setError(`Choose dates within fiscal year ${p.fyCode} (${p.fyStart} to ${p.fyEnd}).`); return; }
     setLoading(true); setError("");
-    const q = { companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from, to };
+    const q = { companyId: p.companyId, branchId, fiscalYear: p.fyCode, from, to };
     Promise.all([financialReportsApi.get("balance-sheet", q), financialReportsApi.get("profit-loss", q)])
       .then(([b, l]) => { setBs(b); setPl(l); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
   };
-  useEffect(() => { p.dirtyRef.current = false; load(); }, [p.companyId, p.branchId, p.fyCode]);
+  useEffect(() => { p.dirtyRef.current = false; load(); }, [p.companyId, branchId, p.fyCode]);
   useEffect(() => { p.setStatus({ mode: "view", count: bs?.rows.length ?? 0, shown: bs?.rows.length ?? 0, message: error || (loading ? "Running report…" : bs ? "Report ready" : "Choose a period"), kind: error ? "err" : "info", hints: ["Posted transactions only", "Columns are your equity account groups"] }); }, [bs, loading, error]);
 
   const model = useMemo(() => {
@@ -73,6 +75,7 @@ export default function ChangesInEquityScreen(p: {
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       {!p.embedded && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">{p.reportFamily ?? "NFRS for SMEs"}</div><h1 className="text-lg font-semibold text-slate-800">Statement of Changes in Equity</h1><p className="text-xs text-slate-500">{p.fyCode} · columns follow your equity account groups</p></div>}
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
         {model && <button className="btn h-8" onClick={() => { document.body.classList.add("printing-fs"); window.addEventListener("afterprint", () => document.body.classList.remove("printing-fs"), { once: true }); window.print(); }}><Printer size={14} /> Print</button>}

@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { Fragment, useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download } from "lucide-react";
 import { returnsApi, type RegisterSummary, type ReturnKind, type ReturnRegisterRow } from "../../api";
@@ -24,7 +25,7 @@ function exportPage(rows: ReturnRegisterRow[], kind: ReturnKind) {
 }
 
 export default function ReturnRegisterScreen(p: {
-  kind: ReturnKind; companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  kind: ReturnKind; companyId: number; branchId: BranchChoice; /** A real branch, for pickers that need one. */ lookupBranch: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const isPurchase = p.kind === "PURCHASE", partyLabel = isPurchase ? "Vendor" : "Customer";
@@ -34,7 +35,7 @@ export default function ReturnRegisterScreen(p: {
   const [page, setPage] = useState(0), [data, setData] = useState<{ total: number; rows: ReturnRegisterRow[]; summary: RegisterSummary } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
 
-  useEffect(() => { let live = true; returnLookups(p.kind, p.companyId, p.branchId, p.userId).then((r) => { if (live) setLookups(r); }).catch((e: Error) => { if (live) setLookupError(e.message || "Could not load return masters."); }); return () => { live = false; }; }, [p.kind, p.companyId, p.branchId, p.userId]);
+  useEffect(() => { let live = true; returnLookups(p.kind, p.companyId, p.lookupBranch, p.userId).then((r) => { if (live) setLookups(r); }).catch((e: Error) => { if (live) setLookupError(e.message || "Could not load return masters."); }); return () => { live = false; }; }, [p.kind, p.companyId, p.branchId, p.userId]);
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
   const masters = useMemo<ReportMasterFilter[]>(() => !lookups ? [] : [
     { key: "partyGLId", label: partyLabel, options: opts(lookups.vendors) },

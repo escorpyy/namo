@@ -4,6 +4,7 @@ import { db } from "../db";
 import { HttpError, wrap } from "./_util";
 import { companyOf, q, whole } from "./_input";
 import { parseDate } from "../services/purchase/common";
+import { branchScope } from "./_branches";
 import { stockAutoRows, stockAutoSql } from "../services/stockLedgerAuto";
 
 export const ledgerReportRouter = Router();
@@ -41,7 +42,8 @@ ledgerReportRouter.get("/lookups", wrap(async (req, res) => {
 
 ledgerReportRouter.get("/", wrap(async (req, res) => {
   const companyId = companyOf(req);
-  const branchId = whole(q(req, "branchId"), "branchId");
+  const branchIds = await branchScope(req, res, companyId);
+  const inBranch = sql`IN (${inList(branchIds)})`;
   const fiscalYear = q(req, "fiscalYear");
   if (!fiscalYear) throw new HttpError(400, "fiscalYear is required.", "fiscalYear");
   const from = q(req, "from");
@@ -76,7 +78,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
   const subOnOpeningRows = subLedgerIds.length ? sql`AND ob."subLedgerId" IN (${inList(subLedgerIds)})` : sql``;
 
   // Stock ledgers move by themselves with the stock (see stockLedgerAuto); not for a sub-ledger statement.
-  const auto = subLedgerIds.length ? [] : await stockAutoRows(db, { companyId, branchId, fiscalYear, start, end });
+  const auto = subLedgerIds.length ? [] : (await Promise.all(branchIds.map((branchId) => stockAutoRows(db, { companyId, branchId, fiscalYear, start, end })))).flat();
   const autoSql = stockAutoSql(auto);
 
   // Summary grouping stays stable at the ledger/party-master level; transaction totals remain calculated independently below.
@@ -99,7 +101,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
       SELECT o."generalLedgerId" AS gl, SUM(o."debit" - o."credit") AS net
       FROM "OpeningBalance" o JOIN "FiscalYear" fy ON fy.id = o."fiscalYearId"
       JOIN chosen c ON c.id = o."generalLedgerId"
-      WHERE o."companyId" = ${companyId} AND o."branchId" = ${branchId} AND fy.code = ${fiscalYear} ${subOnOpening}
+      WHERE o."companyId" = ${companyId} AND o."branchId" ${inBranch} AND fy.code = ${fiscalYear} ${subOnOpening}
       GROUP BY o."generalLedgerId"
     ), tx AS (
       SELECT sa.gl, sa.d, sa.dr, sa.cr FROM ${autoSql} JOIN chosen c ON c.id = sa.gl
@@ -108,7 +110,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         GREATEST(SUM(l."debit" - l."credit"), 0) AS dr, GREATEST(SUM(l."credit" - l."debit"), 0) AS cr
       FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id = l."journalVoucherId"
       JOIN chosen c ON c.id = l."generalLedgerId"
-      WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear} AND v."isPosted" = true ${subOnLine}
+      WHERE v."companyId" = ${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear" = ${fiscalYear} AND v."isPosted" = true ${subOnLine}
         AND (v."voucherDate" < ${start}::date OR v."voucherDate" BETWEEN ${start}::date AND ${end}::date)
       GROUP BY v.id, v."voucherDate", l."generalLedgerId", l."subLedgerId",
         CASE WHEN ${billVoucher} THEN 0 ELSE l.id END
@@ -116,7 +118,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
       SELECT l."generalLedgerId", v."voucherDate", l."debit", l."credit"
       FROM "CashBankVoucherLine" l JOIN "CashBankVoucher" v ON v.id = l."cashBankVoucherId"
       JOIN chosen c ON c.id = l."generalLedgerId"
-      WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear} AND v."isPosted" = true ${subOnLine}
+      WHERE v."companyId" = ${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear" = ${fiscalYear} AND v."isPosted" = true ${subOnLine}
         AND (v."voucherDate" < ${start}::date OR v."voucherDate" BETWEEN ${start}::date AND ${end}::date)
     ), sums AS (
       SELECT c.id AS gl, c.code, c.name,
@@ -249,7 +251,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
         FROM (SELECT t."termName" AS name, t.nature, SUM(t.amount) AS amt, MIN(t.sequence) AS seq
           FROM "ReturnNoteTerm" t WHERE t."returnNoteId" = rn.id GROUP BY t."termName", t.nature HAVING SUM(t.amount) <> 0) n
       ) rtt ON true
-      WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear}
+      WHERE v."companyId" = ${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear" = ${fiscalYear}
         AND v."voucherDate" BETWEEN ${start}::date AND ${end}::date ${idsFilter(ledgerIds, sql`g.id`)} ${subOnLine}
       UNION ALL
       SELECT l.id, v.id, l."generalLedgerId", l."subLedgerId", v."voucherDate", v."voucherNumber", 'CASH_BANK'::text,
@@ -266,7 +268,7 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
       LEFT JOIN "Agent" a ON a.id = COALESCE(ledgerParty."agentId", g."agentId")
       LEFT JOIN "SubArea" sa ON sa.id = COALESCE(pt."subAreaId", g."subAreaId") LEFT JOIN "Area" ar ON ar.id = sa."areaId"` : sql``}
       LEFT JOIN "User" u ON u.id = v."postedBy" LEFT JOIN "CashBankVoucher" rv ON rv."reversalOfId" = v.id AND rv."isPosted" = true
-      WHERE v."companyId" = ${companyId} AND v."branchId" = ${branchId} AND v."fiscalYear" = ${fiscalYear}
+      WHERE v."companyId" = ${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear" = ${fiscalYear}
         AND v."voucherDate" BETWEEN ${start}::date AND ${end}::date ${idsFilter(ledgerIds, sql`g.id`)} ${subOnLine}
       UNION ALL
       -- the stock ledgers' automatic movement (see stockLedgerAuto): one line per ledger, dated the end of the period
@@ -301,12 +303,12 @@ ledgerReportRouter.get("/", wrap(async (req, res) => {
     ), opening AS (
       SELECT c.id AS gl, COALESCE(o.net,0) + COALESCE(p.net,0) AS amount
       FROM (SELECT g.id FROM "GeneralLedger" g WHERE g."companyId" = ${companyId} ${idsFilter(ledgerIds, sql`g.id`)}) c
-      LEFT JOIN (SELECT "generalLedgerId" gl, SUM("debit" - "credit") net FROM "OpeningBalance" ob JOIN "FiscalYear" fy ON fy.id=ob."fiscalYearId" WHERE ob."companyId"=${companyId} AND ob."branchId"=${branchId} AND fy.code=${fiscalYear} ${subOnOpeningRows} GROUP BY "generalLedgerId") o ON o.gl=c.id
+      LEFT JOIN (SELECT "generalLedgerId" gl, SUM("debit" - "credit") net FROM "OpeningBalance" ob JOIN "FiscalYear" fy ON fy.id=ob."fiscalYearId" WHERE ob."companyId"=${companyId} AND ob."branchId" ${inBranch} AND fy.code=${fiscalYear} ${subOnOpeningRows} GROUP BY "generalLedgerId") o ON o.gl=c.id
       LEFT JOIN (
         SELECT gl, SUM(dr-cr) net FROM (
-          SELECT l."generalLedgerId" gl, l.debit dr, l.credit cr FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id=l."journalVoucherId" WHERE v."companyId"=${companyId} AND v."branchId"=${branchId} AND v."fiscalYear"=${fiscalYear} AND v."isPosted"=true AND v."voucherDate" < ${start}::date ${subOnLine}
+          SELECT l."generalLedgerId" gl, l.debit dr, l.credit cr FROM "JournalVoucherLine" l JOIN "JournalVoucher" v ON v.id=l."journalVoucherId" WHERE v."companyId"=${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear"=${fiscalYear} AND v."isPosted"=true AND v."voucherDate" < ${start}::date ${subOnLine}
           UNION ALL
-          SELECT l."generalLedgerId", l.debit, l.credit FROM "CashBankVoucherLine" l JOIN "CashBankVoucher" v ON v.id=l."cashBankVoucherId" WHERE v."companyId"=${companyId} AND v."branchId"=${branchId} AND v."fiscalYear"=${fiscalYear} AND v."isPosted"=true AND v."voucherDate" < ${start}::date ${subOnLine}
+          SELECT l."generalLedgerId", l.debit, l.credit FROM "CashBankVoucherLine" l JOIN "CashBankVoucher" v ON v.id=l."cashBankVoucherId" WHERE v."companyId"=${companyId} AND v."branchId" ${inBranch} AND v."fiscalYear"=${fiscalYear} AND v."isPosted"=true AND v."voucherDate" < ${start}::date ${subOnLine}
           UNION ALL
           SELECT sa.gl, sa.dr, sa.cr FROM ${autoSql} WHERE sa.d < ${start}::date
         ) before_rows GROUP BY gl

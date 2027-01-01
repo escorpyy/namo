@@ -368,7 +368,7 @@ export async function listJournalVouchers(f: JvListFilter) {
 }
 
 export type JournalRegisterFilter = {
-  companyId: number; branchId?: number; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number;
+  companyId: number; branchId?: number | number[]; from?: string; to?: string; generalLedgerId?: number; subLedgerId?: number; agentId?: number;
   status?: string; search?: string; limit?: number; offset?: number;
 };
 
@@ -379,7 +379,7 @@ export async function journalVoucherRegister(f: JournalRegisterFilter) {
   const vid = sql.raw('"JournalVoucher"."id"');
   const reversedExists = sql`exists (select 1 from "JournalVoucher" r where r."reversalOfId" = ${vid} and r."isPosted")`;
   const where: (SQL | undefined)[] = [eq(V.companyId, f.companyId), sql`not exists (select 1 from ${voucherSourceSql(vid)} owner)`];
-  if (f.branchId) where.push(eq(V.branchId, f.branchId));
+  if (f.branchId) where.push(inArray(V.branchId, [f.branchId].flat()));
   if (f.from) where.push(sql`${V.voucherDate} >= ${f.from}::date`);
   if (f.to) where.push(sql`${V.voucherDate} <= ${f.to}::date`);
   if (f.status) {

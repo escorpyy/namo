@@ -93,7 +93,7 @@ export function returnableInvoice(invoiceId: number, companyId: number, opts: { 
 }
 
 /** The posted bills / invoices of one party that still have something that can be returned. */
-export function returnableDocuments(o: { companyId: number; branchId: number; kind: ReturnKind; partyGLId: number }, opts: { tx?: Tx } = {}) {
+export function returnableDocuments(o: { companyId: number; branchId?: number | number[]; kind: ReturnKind; partyGLId: number }, opts: { tx?: Tx } = {}) {
   return inTx(opts.tx, async (tx) => {
     const rows = (await tx.execute(o.kind === "SALES"
       ? sql`select d.id, d."invoiceNumber" as number, to_char(d."invoiceDate",'YYYY-MM-DD') as date, d."totalAmount"::text as total, d."fiscalYear"
@@ -401,14 +401,14 @@ export function listReturns(o: { companyId: number; branchId: number; fiscalYear
 }
 
 export type ReturnRegisterFilter = {
-  companyId: number; branchId: number; kind: ReturnKind; from?: string; to?: string; partyGLId?: number;
+  companyId: number; branchId?: number | number[]; kind: ReturnKind; from?: string; to?: string; partyGLId?: number;
   subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; status?: string; limit?: number; offset?: number;
 };
 
 /** One report list for sales returns and purchase returns (both standalone notes and bill-linked purchase returns). */
 export function listReturnRegister(f: ReturnRegisterFilter) {
-  const noteWhere: SQL[] = [sql`n."companyId" = ${f.companyId}`, sql`n."branchId" = ${f.branchId}`, sql`n."kind" = ${f.kind}`];
-  const billWhere: SQL[] = [sql`b."companyId" = ${f.companyId}`, sql`b."branchId" = ${f.branchId}`, sql`(
+  const noteWhere: SQL[] = [sql`n."companyId" = ${f.companyId}`, f.branchId ? sql`n."branchId" in (${sql.join([f.branchId].flat().map((x) => sql`${x}`), sql`, `)})` : sql`true`, sql`n."kind" = ${f.kind}`];
+  const billWhere: SQL[] = [sql`b."companyId" = ${f.companyId}`, f.branchId ? sql`b."branchId" in (${sql.join([f.branchId].flat().map((x) => sql`${x}`), sql`, `)})` : sql`true`, sql`(
     b."returnOfBillId" is not null or exists (
       select 1 from "PurchaseBill" original_return where original_return.id = b."reversalOfId" and original_return."returnOfBillId" is not null
     )

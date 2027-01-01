@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
@@ -101,7 +102,7 @@ financialNotesRouter.get("/register", wrap(async (req, res) => {
   const offset = rawOffset === undefined ? undefined : /^\d{1,10}$/.test(rawOffset) && Number(rawOffset) <= 1_000_000_000
     ? Number(rawOffset) : (() => { throw new HttpError(400, "offset must be a non-negative integer.", "offset"); })();
   res.json(await F.financialNoteRegister({
-    companyId: whole(q(req, "companyId"), "companyId"), branchId: whole(q(req, "branchId"), "branchId"), kind: kindOf(q(req, "kind")),
+    companyId: whole(q(req, "companyId"), "companyId"), branchId: reportBranches(req), kind: kindOf(q(req, "kind")),
     from: dateParam("from"), to: dateParam("to"), partyGLId: optWhole(q(req, "partyGLId"), "partyGLId"),
     subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), adjustmentGLId: optWhole(q(req, "adjustmentGLId"), "adjustmentGLId"),
     status: q(req, "status"), search: q(req, "search")?.slice(0, 60), limit: optWhole(q(req, "limit"), "limit"), offset,

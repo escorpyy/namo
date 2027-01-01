@@ -361,13 +361,14 @@ export async function deleteStatementTemplate(companyId: number, templateId: num
 }
 
 export async function reportFromStatementTemplate(input: {
-  companyId: number; templateId: number; statement: StatementCode; branchId: number; fiscalYear: string; from: string; to: string;
+  companyId: number; templateId: number; statement: StatementCode; branchId: number | number[]; fiscalYear: string; from: string; to: string;
 }) {
+  const branchIds = [input.branchId].flat();
   const template = await getStatementTemplate(input.companyId, input.templateId);
   const [fy] = await db.select().from(S.fiscalYear).where(and(eq(S.fiscalYear.companyId, input.companyId), eq(S.fiscalYear.code, input.fiscalYear))).limit(1);
   if (!fy) fail("Fiscal year not found for this company.", "fiscalYear", 404);
-  const [branch] = await db.select({ id: S.branch.id }).from(S.branch).where(and(eq(S.branch.id, input.branchId), eq(S.branch.companyId, input.companyId))).limit(1);
-  if (!branch) fail("Branch not found for this company.", "branchId", 404);
+  const found = await db.select({ id: S.branch.id }).from(S.branch).where(and(inArray(S.branch.id, branchIds), eq(S.branch.companyId, input.companyId)));
+  if (found.length !== branchIds.length) fail("Branch not found for this company.", "branchId", 404);
   const fromDate = parseDate(input.from, "from"), toDate = parseDate(input.to, "to");
   const from = fromDate.toISOString().slice(0, 10), to = toDate.toISOString().slice(0, 10);
   if (from > to) fail("A valid from/to date range is required.", "from");
@@ -406,7 +407,7 @@ export async function reportFromStatementTemplate(input: {
   }
   try {
     const output = buildStatement({ statement: input.statement, lines, mappings, formulas, ledgers, roleLedgerIds, ledgerAdjustments, roleAmounts });
-    const stockWarnings = input.statement === "BS" ? (await stockMismatches(input.companyId, fy.id)).filter((m) => m.branchId === input.branchId) : [];
+    const stockWarnings = input.statement === "BS" ? (await stockMismatches(input.companyId, fy.id)).filter((m) => branchIds.includes(m.branchId)) : [];
     const checks = input.statement === "BS" ? [balanceSheetCheck(output.roles)] : [];
     return {
       template: { id: template.id, name: template.name, isSystem: template.isSystem, isDefault: template.isDefault },

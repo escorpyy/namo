@@ -65,7 +65,7 @@ const negate = (row: VatRow, date: string): VatRow => {
 
 const sameBsMonth = (a: string, b: string) => (adToBs(a) ?? a).slice(0, 7) === (adToBs(b) ?? b).slice(0, 7);
 
-type Range = { companyId: number; branchId?: number; from: string; to: string };
+type Range = { companyId: number; branchId?: number | number[]; from: string; to: string };
 const inRange = (r: Range, d: string) => d >= r.from && d <= r.to;
 
 class Book {
@@ -101,7 +101,7 @@ const partyJoins = (glColumn: SQL) => sql`
   left join "Party" sp on sp.id = s."partyId"
   left join "GeneralLedger" sp_gl on sp_gl.id = sp."generalLedgerId"`;
 const scope = (r: Range, dateColumn: SQL, reversalDate: SQL) => sql`
-  d."companyId" = ${r.companyId} ${r.branchId ? sql`and d."branchId" = ${r.branchId}` : sql``}
+  d."companyId" = ${r.companyId} ${r.branchId ? sql`and d."branchId" in (${sql.join([r.branchId].flat().map((b) => sql`${b}`), sql`, `)})` : sql``}
   and (${dateColumn} between ${r.from}::date and ${r.to}::date or ${reversalDate} between ${r.from}::date and ${r.to}::date)`;
 const toDoc = (x: any): Doc & Record<string, any> => ({ ...x, id: Number(x.id), total: toMicro(x.total), declarationNo: x.declarationNo ?? "", reversedOn: x.reversedOn ?? null });
 
@@ -213,7 +213,7 @@ async function purchaseBook(tx: Tx, r: Range) {
       join "PurchaseBill" d on d.id = a."importBillId" ${partyJoins(sql`d."vendorGLId"`)}
       left join "PurchaseBillImportDetail" i on i."purchaseBillId" = d.id
       left join "PurchaseBill" rv on rv."reversalOfId" = d.id and rv."isPosted"
-     where a."companyId" = ${r.companyId} ${r.branchId ? sql`and a."branchId" = ${r.branchId}` : sql``} and a."isPosted" and a."reversedAt" is null
+     where a."companyId" = ${r.companyId} ${r.branchId ? sql`and a."branchId" in (${sql.join([r.branchId].flat().map((b) => sql`${b}`), sql`, `)})` : sql``} and a."isPosted" and a."reversedAt" is null
        and coalesce(i."customsDeclarationDate", a."assessmentDate") between ${r.from}::date and ${r.to}::date
      order by a.id`);
   if (assessments.length) {

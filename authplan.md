@@ -49,7 +49,11 @@ Later: fine-grained screen permissions, password reset by email, two-factor logi
 ## Phase 2: all-branch reports
 - [x] Trial balance, P&L, balance sheet: this branch or all branches, combined total
 - [x] Ageing and outstanding: all branches or this branch
-- [ ] Ledger, day book, cash reports, NFRS and statement-template reports for all branches
+- [x] "All branches" chosen in the header (no per-screen checkboxes); registers and VAT included
+- [ ] All branches for inventory reports, cheque and fixed asset registers, bank report and audit trail
+- [ ] "All FY" and "All companies" in the header
+- [x] Ledger and day book: this branch or all branches
+- [x] Cash reports, cash flow, changes in equity and statement-template reports: this branch or all branches
 - [ ] Choose several branches; column per branch
 
 ## Phase 3: hierarchy and approval

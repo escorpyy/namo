@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Printer } from "lucide-react";
 import { cashFlowClassesApi, financialReportsApi, type CashFlowAccounts, type FinancialReportResult } from "../../api";
@@ -14,9 +15,10 @@ export default function CashFlowScreen(p: {
   embedded?: boolean;
   /** Small heading above the title; defaults to "NFRS for SMEs". */
   reportFamily?: string;
-  companyName?: string; companyId: number; branchId: number; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyName?: string; companyId: number; branchId: BranchChoice; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   previousFy?: { code: string; startDate: string; endDate: string }; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
+  const branchId = p.branchId;
   const [from, setFrom] = useState(p.fyStart), [to, setTo] = useState(p.fyEnd);
   const [bs, setBs] = useState<FinancialReportResult | null>(null), [pl, setPl] = useState<FinancialReportResult | null>(null);
   const [priorReports, setPriorReports] = useState<[FinancialReportResult, FinancialReportResult] | null>(null);
@@ -27,14 +29,14 @@ export default function CashFlowScreen(p: {
   const load = () => {
     if (!from || !to || from > to || from < p.fyStart || to > p.fyEnd) { setError(`Choose dates within fiscal year ${p.fyCode} (${p.fyStart} to ${p.fyEnd}).`); return; }
     setLoading(true); setError("");
-    const q = { companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from, to };
+    const q = { companyId: p.companyId, branchId, fiscalYear: p.fyCode, from, to };
     const run = (query: typeof q) => Promise.all([financialReportsApi.get("balance-sheet", query), financialReportsApi.get("profit-loss", query)]);
     // The comparative is the whole previous fiscal year, as on the other statements.
     const prior = p.previousFy ? run({ ...q, fiscalYear: p.previousFy.code, from: p.previousFy.startDate, to: p.previousFy.endDate }) : Promise.resolve(null);
     Promise.all([run(q), prior, cashFlowClassesApi.get(p.companyId)])
       .then(([[b, l], old, classes]) => { setAccounts(classes); setBs(b); setPl(l); setPriorReports(old); }).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
   };
-  useEffect(() => { p.dirtyRef.current = false; load(); }, [p.companyId, p.branchId, p.fyCode]);
+  useEffect(() => { p.dirtyRef.current = false; load(); }, [p.companyId, branchId, p.fyCode]);
   useEffect(() => { p.setStatus({ mode: "view", count: bs?.rows.length ?? 0, shown: bs?.rows.length ?? 0, message: error || (loading ? "Running report…" : bs ? "Report ready" : "Choose a period"), kind: error ? "err" : "info", hints: ["Posted transactions only", "Indirect method", "Cash ledgers are those flagged Cash or bank"] }); }, [bs, loading, error]);
 
   const classOf = useMemo(() => (accounts ? classResolver(accounts) : undefined), [accounts]);
@@ -56,6 +58,7 @@ export default function CashFlowScreen(p: {
     <div className="border-b bg-white px-5 py-3 flex flex-wrap items-center gap-3">
       {!p.embedded && <div><div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">{p.reportFamily ?? "NFRS for SMEs"}</div><h1 className="text-lg font-semibold text-slate-800">Statement of Cash Flows</h1><p className="text-xs text-slate-500">{p.fyCode} · indirect method · lines follow your account groups and cash flow classes</p></div>}
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        
         <label className="text-xs text-slate-600">From <input className="input h-8 ml-1" type="date" value={from} min={p.fyStart} max={p.fyEnd} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-600">To <input className="input h-8 ml-1" type="date" value={to} min={p.fyStart} max={p.fyEnd} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn h-8" onClick={() => setShowClasses((v) => !v)}>{showClasses ? "Hide classes" : "Cash flow classes"}</button>

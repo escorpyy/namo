@@ -53,6 +53,7 @@ export function Header(p: Props) {
         {p.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </Sel>
       <Sel label="Branch" icon={<MapPin size={14} />} value={p.branchId} onChange={p.onBranch}>
+        {co.branches.length > 1 && <option value={0}>All branches</option>}
         {co.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
       </Sel>
       <Sel label="Fiscal year" icon={<CalendarDays size={14} />} value={p.fyId} onChange={p.onFy}>

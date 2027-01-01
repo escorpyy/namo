@@ -1,3 +1,4 @@
+import { reportBranches } from "./_branches";
 import { Router, type Request } from "express";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
@@ -65,7 +66,7 @@ const filterOf = (req: Request): P.DocListFilter => {
   const from = filterDate(req, "from"), to = filterDate(req, "to");
   if (from && to && from > to) throw new HttpError(400, "Start date must be on or before end date.", "from");
   return {
-    companyId: companyOf(req), branchId: optWhole(q(req, "branchId"), "branchId"), vendorGLId: optWhole(q(req, "vendorGLId"), "vendorGLId"),
+    companyId: companyOf(req), branchId: reportBranches(req), vendorGLId: optWhole(q(req, "vendorGLId"), "vendorGLId"),
     subLedgerId: optWhole(q(req, "subLedgerId"), "subLedgerId"), agentId: optWhole(q(req, "agentId"), "agentId"),
     productId: optWhole(q(req, "productId"), "productId"), locationId: optWhole(q(req, "locationId"), "locationId"), termId: optWhole(q(req, "termId"), "termId"),
     from, to, purchaseType: q(req, "purchaseType"), invoiceType: q(req, "invoiceType"),

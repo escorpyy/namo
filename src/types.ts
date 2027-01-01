@@ -22,3 +22,6 @@ export interface ContextData {
   user: { id: number; name: string; isOwner?: boolean };
   companies: CompanyCtx[];
 }
+
+/** One branch, or every branch the user may see (chosen in the header). */
+export type BranchChoice = number | "all";

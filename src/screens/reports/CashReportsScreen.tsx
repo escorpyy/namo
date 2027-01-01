@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { cashBankApi, ledgerReportApi, type CbLookups, type LedgerReportResult, type LedgerReportSummary } from "../../api";
@@ -10,13 +11,14 @@ import { useScreenRefresh } from "../../shell/useScreenRefresh";
 
 const PAGE_SIZE = 100;
 type Props = {
-  companyName?: string; companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyName?: string; companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   onOpenSource: (screen: string, docId: number) => void;
 };
 const dateLabel = (value: string, calendar: "BS" | "AD") => calendar === "BS" ? (adToBs(value) ?? value).replace(/-/g, ".") : value;
 
 export default function CashReportsScreen(p: Props) {
+  const branchId = p.branchId;
   const initial = pickInitialMonth(monthsOf(p.fyStart, p.fyEnd, p.calendar), todayLocal());
   const [from, setFrom] = useState(initial?.from ?? p.fyStart), [to, setTo] = useState(initial?.to ?? p.fyEnd);
   const [lookups, setLookups] = useState<CbLookups | null>(null);
@@ -44,12 +46,12 @@ export default function CashReportsScreen(p: Props) {
       if (!lookups) setLookups(lookup);
       const ids = lookup.cashBankLedgers.filter((l) => l.isActive).map((l) => l.id);
       if (!ids.length) { setSummary(null); setBook(null); setLoading(false); return; }
-      const result = await ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from, to,
+      const result = await ledgerReportApi.get({ companyId: p.companyId, branchId, fiscalYear: p.fyCode, from, to,
         ledgerIds: ids.join(","), page: 1, pageSize: 20, status: "POSTED", voucherType: "ALL" });
       if (current === requestNo.current) { setSummary(result); setBook(null); }
     } catch (e) { if (current === requestNo.current) setError((e as Error).message); }
     finally { if (current === requestNo.current) setLoading(false); }
-  }, [lookups, p.companyId, p.branchId, p.fyCode, p.fyStart, p.fyEnd, from, to]);
+  }, [lookups, p.companyId, branchId, p.fyCode, p.fyStart, p.fyEnd, from, to]);
 
   const loadBook = useCallback(async (ledgerId: number, pageNo = 1) => {
     const problem = validateRange();
@@ -57,14 +59,14 @@ export default function CashReportsScreen(p: Props) {
     const current = ++requestNo.current;
     setLoading(true); setError("");
     try {
-      const result = await ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from, to,
+      const result = await ledgerReportApi.get({ companyId: p.companyId, branchId, fiscalYear: p.fyCode, from, to,
         ledgerIds: String(ledgerId), page: pageNo, pageSize: PAGE_SIZE, status: "POSTED", voucherType: "ALL" });
       if (current === requestNo.current) { setBook(result); setPage(pageNo); }
     } catch (e) { if (current === requestNo.current) setError((e as Error).message); }
     finally { if (current === requestNo.current) setLoading(false); }
-  }, [p.companyId, p.branchId, p.fyCode, p.fyStart, p.fyEnd, from, to]);
+  }, [p.companyId, branchId, p.fyCode, p.fyStart, p.fyEnd, from, to]);
 
-  useEffect(() => { p.dirtyRef.current = false; void loadSummary(); }, [p.companyId, p.branchId, p.fyCode]);
+  useEffect(() => { p.dirtyRef.current = false; void loadSummary(); }, [p.companyId, branchId, p.fyCode]);
   useEffect(() => {
     const count = view === "book" ? book?.total ?? 0 : summary?.summary.length ?? 0;
     p.setStatus({ mode: "view", count, shown: count, message: error || (loading ? "Running cash report…" : (summary || book) ? "Cash report ready" : "Choose a period"), kind: error ? "err" : "info",
@@ -98,6 +100,7 @@ export default function CashReportsScreen(p: Props) {
         {activeLedgers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select></label>}
       <div className="ml-auto flex flex-wrap items-end gap-2">
+        
         <label className="text-xs text-slate-600">From <DateInput fieldName="cashReportFrom" value={from} onChange={setFrom} calendar={p.calendar} hasError={!!error} onBlurField={() => undefined} /></label>
         <label className="text-xs text-slate-600">To <DateInput fieldName="cashReportTo" value={to} onChange={setTo} calendar={p.calendar} hasError={!!error} onBlurField={() => undefined} /></label>
         {(summary || book) && <button className="btn h-8" onClick={print}><Printer size={14} /> Print</button>}

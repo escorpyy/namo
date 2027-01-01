@@ -174,14 +174,14 @@ export function salesInvoiceLookups(companyId: number, branchId: number, userId:
 }
 
 export type SalesListFilter = {
-  companyId: number; branchId?: number; fiscalYear?: string; status?: string; search?: string; limit?: number; offset?: number;
+  companyId: number; branchId?: number | number[]; fiscalYear?: string; status?: string; search?: string; limit?: number; offset?: number;
   customerGLId?: number; subLedgerId?: number; agentId?: number; productId?: number; locationId?: number; termId?: number;
   from?: string; to?: string; invoiceType?: string; salesType?: string; tx?: any;
 };
 export async function listSalesInvoices(f: SalesListFilter) {
   const I = S.salesInvoice, G = S.generalLedger, SL = S.subLedger, A = S.agent;
   const where: any[] = [eq(I.companyId, f.companyId)];
-  if (f.branchId) where.push(eq(I.branchId, f.branchId));
+  if (f.branchId) where.push(inArray(I.branchId, [f.branchId].flat()));
   if (f.fiscalYear) where.push(eq(I.fiscalYear, f.fiscalYear));
   if (f.customerGLId) where.push(eq(I.customerGLId, f.customerGLId));
   if (f.subLedgerId) where.push(eq(I.subLedgerId, f.subLedgerId));

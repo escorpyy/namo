@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { Fragment, useCallback, useEffect, useState, type MutableRefObject } from "react";
 import { cashBankApi, type OutstandingReport, type SettleKind } from "../../api";
 import { DocHeader, groupIN } from "../../components/purchase/Bits";
@@ -11,11 +12,10 @@ const HINTS = ["Outstanding days are counted from the bill date", "As on date: r
 const n = (v: string) => (Number(v) === 0 ? <span className="text-slate-300">–</span> : groupIN(v));
 
 export default function OutstandingScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
+  companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; calendar: "BS" | "AD"; setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
 }) {
   const [kind, setKind] = useState<SettleKind>("SALES_INVOICE");
-  const [oneBranch, setOneBranch] = useState(false);
-  const branchId = oneBranch ? p.branchId : undefined;
+  const branchId = p.branchId;
   const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [data, setData] = useState<OutstandingReport | null>(null);
   const [err, setErr] = useState("");
@@ -46,7 +46,7 @@ export default function OutstandingScreen(p: {
             <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={`btn ${kind === k ? "btn-primary" : ""}`}>{label}</button>
           ))}
         </div>
-        <label className="text-[12px] text-slate-600"><input type="checkbox" className="mr-1" checked={oneBranch} onChange={(e) => setOneBranch(e.target.checked)} />This branch only</label>
+        
         <label className="text-[12px] font-medium text-slate-600">As on date (AD)
           <input value={asOf} onChange={(e) => setAsOf(e.target.value)} placeholder="YYYY-MM-DD" aria-invalid={!valid}
             className={`ml-2 w-[120px] border px-2 py-1 text-[13px] tabular-nums ${valid ? "border-slate-300" : "border-rose-400 bg-rose-50"}`} />

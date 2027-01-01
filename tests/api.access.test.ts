@@ -61,9 +61,9 @@ describe.skipIf(!DB_READY)("access control", () => {
     await db.insert(S.userCompanyAccess).values({ userId, companyId: coA, branchId: branch.id, role: "ACCOUNTANT" });
     const status = async (path: string) => (await call("GET", `/api${path}${path.includes("?") ? "&" : "?"}companyId=${coA}`)).status;
     const own = `branchId=${branch.id}`;
-    for (const path of ["/audit", `/audit?${own}`, "/vat-registers", "/cash-bank-vouchers/advances/applications", "/purchase/bills", "/day-book"])
+    for (const path of ["/audit", `/audit?${own}`, "/cash-bank-vouchers/advances/applications", "/purchase/bills"])
       expect(await status(path), path).toBe(403);
-    for (const path of [`/purchase/bills?${own}`, `/sales/invoices?${own}`, "/cash-bank-vouchers/ageing?kind=SALES_INVOICE", "/masters/agents", "/journal-vouchers/lookups", "/code-rules"])
+    for (const path of [`/purchase/bills?${own}`, `/sales/invoices?${own}`, "/vat-registers?from=2026-01-01&to=2026-01-31", "/cash-bank-vouchers/ageing?kind=SALES_INVOICE", "/masters/agents", "/journal-vouchers/lookups", "/code-rules"])
       expect(await status(path), path).not.toBe(403);
     await grant("ACCOUNTANT"); // every branch
     expect(await status("/audit")).not.toBe(403);

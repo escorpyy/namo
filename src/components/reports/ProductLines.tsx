@@ -16,7 +16,7 @@ export function ProductLinesToggle({ show, onChange }: { show: boolean; onChange
 }
 
 /** Lines of the documents on screen, keyed "SOURCE:id". Fetched only while the toggle is on. */
-export function useProductLines(show: boolean, companyId: number, branchId: number, documents: { source: RegisterLineSource; id: number }[]) {
+export function useProductLines(show: boolean, companyId: number, branchId: number | "all", documents: { source: RegisterLineSource; id: number }[]) {
   const wanted = show ? documents.map((d) => `${d.source}:${d.id}`).join(",") : "";
   const [state, setState] = useState<{ key: string; lines: Record<string, RegisterLine[]>; error: string }>({ key: "", lines: {}, error: "" });
   const key = `${companyId}/${branchId}/${wanted}`;

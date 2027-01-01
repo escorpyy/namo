@@ -6,7 +6,8 @@ import { stockAutoRows, stockAutoSql } from "./stockLedgerAuto";
 export type FinancialRowsKind = "trial-balance" | "profit-loss" | "balance-sheet";
 export type FinancialRowsQuery = {
   companyId: number;
-  branchId: number;
+  /** One branch, or several to be added up. */
+  branchId: number | number[];
   fiscalYear: string;
   start: string;
   end: string;
@@ -32,7 +33,7 @@ export type FinancialLedgerRow = {
 };
 
 /** Posted balances used by financial reports and year-end close. Debit balances are positive. */
-export async function financialReportRows(tx: Tx | typeof db, q: FinancialRowsQuery): Promise<FinancialLedgerRow[]> {
+async function branchRows(tx: Tx | typeof db, q: FinancialRowsQuery & { branchId: number }): Promise<FinancialLedgerRow[]> {
   const auto = await stockAutoRows(tx, { companyId: q.companyId, branchId: q.branchId, fiscalYear: q.fiscalYear, start: q.start, end: q.end });
   const autoSql = stockAutoSql(auto);
   const typeFilter: SQL = q.kind === "profit-loss"
@@ -84,4 +85,21 @@ export async function financialReportRows(tx: Tx | typeof db, q: FinancialRowsQu
       (opening + debit - credit)::text AS closing
     FROM sums ORDER BY "accountGroupCode", "accountSubGroupCode" NULLS FIRST, code, name
   `) as unknown as FinancialLedgerRow[];
+}
+
+/** Several branches are read one at a time and added up per ledger, so combined figures follow the same rules as one branch's. */
+export async function financialReportRows(tx: Tx | typeof db, q: FinancialRowsQuery): Promise<FinancialLedgerRow[]> {
+  const ids = [q.branchId].flat();
+  if (ids.length === 1) return branchRows(tx, { ...q, branchId: ids[0] });
+  const byLedger = new Map<number, FinancialLedgerRow>();
+  for (const branchId of ids) {
+    for (const r of await branchRows(tx, { ...q, branchId })) {
+      const sum = byLedger.get(r.generalLedgerId);
+      if (!sum) byLedger.set(r.generalLedgerId, { ...r });
+      else for (const k of ["opening", "debit", "credit", "closing"] as const) sum[k] = (Number(sum[k]) + Number(r[k])).toFixed(2);
+    }
+  }
+  const text = (v: string | null) => v ?? "";
+  return [...byLedger.values()].sort((a, b) => a.accountGroupCode.localeCompare(b.accountGroupCode)
+    || text(a.accountSubGroupCode).localeCompare(text(b.accountSubGroupCode)) || a.code.localeCompare(b.code));
 }

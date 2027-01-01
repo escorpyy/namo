@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { Fragment, useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download } from "lucide-react";
 import { salesInvoiceApi, type SalesInvoiceRow, type RegisterSummary } from "../../api";
@@ -24,7 +25,7 @@ function exportPage(rows: SalesInvoiceRow[]) {
 }
 
 export default function SalesRegisterScreen(p: {
-  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; /** A real branch, for pickers that need one. */ lookupBranch: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [lookups, setLookups] = useState<Awaited<ReturnType<typeof salesInvoiceApi.lookups>> | null>(null);
@@ -34,7 +35,7 @@ export default function SalesRegisterScreen(p: {
   const [page, setPage] = useState(0), [data, setData] = useState<{ total: number; rows: SalesInvoiceRow[]; summary?: RegisterSummary } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
 
-  useEffect(() => { let live = true; salesInvoiceApi.lookups({ companyId: p.companyId, branchId: p.branchId, userId: p.userId }).then((r) => { if (live) setLookups(r); }).catch((e: Error) => { if (live) setLookupError(e.message || "Could not load sales masters."); }); return () => { live = false; }; }, [p.companyId, p.branchId, p.userId]);
+  useEffect(() => { let live = true; salesInvoiceApi.lookups({ companyId: p.companyId, branchId: p.lookupBranch, userId: p.userId }).then((r) => { if (live) setLookups(r); }).catch((e: Error) => { if (live) setLookupError(e.message || "Could not load sales masters."); }); return () => { live = false; }; }, [p.companyId, p.branchId, p.userId]);
   useEffect(() => { p.dirtyRef.current = false; }, [p.dirtyRef]);
   const masters = useMemo<ReportMasterFilter[]>(() => !lookups ? [] : [
     { key: "customerGLId", label: "Customer", options: opts(lookups.customers) },

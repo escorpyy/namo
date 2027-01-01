@@ -9,7 +9,7 @@ import { buildNotes, finalisationChecks, noteAnchor, notesHtml, type CheckItem }
 import { statementWorkbook } from "../../lib/statementExcel";
 import StatementLineLedgers, { type DrillContext } from "./StatementLineLedgers";
 
-type Props = { companyId: number; templateId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string };
+type Props = { companyId: number; templateId: number; branchId: number | "all"; branchName: string; fyCode: string; fyStart: string; fyEnd: string };
 const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lineVisible = (row: StatementEngineLineResult): boolean => row.visible || row.children.some(lineVisible);
 const openNote = (reference: string) => { const el = document.getElementById(noteAnchor(reference)); if (el instanceof HTMLDetailsElement) { el.open = true; el.scrollIntoView({ block: "center" }); } };

@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, Filter, ListTree, Search, X } from "lucide-react";
 import { ledgerReportApi, type LedgerReportLookups, type LedgerReportResult, type LedgerReportRow } from "../../api";
@@ -133,7 +134,7 @@ function EdgeRow({ label, balance, debit, credit, cols, strong, title }: { label
 }
 
 export default function LedgerReportScreen(p: {
-  companyId: number; branchId: number; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; userId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   initialLedgerId?: number;
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>;
   /** Ctrl+Enter on a line: open the source record (screen id of its module, record id) in that module's workspace, in view mode. */
@@ -208,6 +209,7 @@ export default function LedgerReportScreen(p: {
   const groupParams = useMemo(() => groupByFields.length ? { groupBy: groupByFields.join(","), monthBounds: groupByFields.includes("month") ? months.map((m) => m.from).join(",") : undefined } : {}, [groupByFields, months]);
   useEffect(() => { setPage(1); setExpanded(null); }, [groupByFields]);
   const monthLabel = useCallback((key: string) => months.find((m) => m.from === key)?.label, [months]);
+  const branchId = p.branchId;
   const load = useCallback(() => {
     if (!ready) return;
     if (!query.from || !query.to || query.from > query.to) { setError("Choose a valid date range."); return; }
@@ -215,12 +217,12 @@ export default function LedgerReportScreen(p: {
     focusAfterLoad.current = true;
     setLoading(true); setError("");
     if (resultScope.current !== scopeKey) setResult(null); // another ledger or filter: do not show the old rows; a new period or page keeps them, dimmed, until the new ones arrive
-    ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
+    ledgerReportApi.get({ companyId: p.companyId, branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
       ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, ...filterParams(query), search: query.search.trim(), page, pageSize: PAGE_SIZE, ...groupParams })
       .then((data) => { if (current === requestNo.current) { resultScope.current = scopeKey; setResult(data); } })
       .catch((e: Error) => { if (current === requestNo.current) setError(e.message || "Could not load the ledger."); })
       .finally(() => { if (current === requestNo.current) setLoading(false); });
-  }, [p.companyId, p.branchId, p.fyCode, query, page, ready, scopeKey, groupParams]);
+  }, [p.companyId, branchId, p.fyCode, query, page, ready, scopeKey, groupParams]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => () => { requestNo.current += 1; }, []);
   useEffect(() => {
@@ -366,7 +368,7 @@ export default function LedgerReportScreen(p: {
     try {
       const all: LedgerReportRow[] = [];
       for (let pg = 1; pg <= 100; pg++) {
-        const r = await ledgerReportApi.get({ companyId: p.companyId, branchId: p.branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
+        const r = await ledgerReportApi.get({ companyId: p.companyId, branchId, fiscalYear: p.fyCode, from: query.from, to: query.to,
           ledgerIds: query.ledgerIds.length ? query.ledgerIds.join(",") : undefined, ...filterParams(query), search: query.search.trim(), page: pg, pageSize: 200, ...groupParams });
         all.push(...r.rows);
         if (!r.rows.length || all.length >= r.total) break;
@@ -517,6 +519,7 @@ export default function LedgerReportScreen(p: {
       <div ref={barRef} className="lr-bar flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-1" role="toolbar" aria-label="Ledger report controls">
         <div className="w-full min-w-[12rem] sm:w-[17rem]">{combo(ledgerValue, ledgerOptions, "ledger-picker", chooseLedger, lookups ? "Select ledger — type code or name" : "Loading ledgers…", { onCommit: focusLines, disabled: !lookups })}</div>
         {subsOfLedger.length > 0 && <div className="w-full sm:w-[12rem]">{combo(query.subLedgerIds.length > 1 ? MULTI : query.subLedgerIds.length === 1 ? String(query.subLedgerIds[0]) : "", [{ value: "", label: "All sub-ledgers" }, ...(query.subLedgerIds.length > 1 ? [{ value: MULTI, label: `${query.subLedgerIds.length} sub-ledgers selected` }] : []), ...subsOfLedger.map((s) => ({ value: String(s.id), label: s.name }))], "ledger-sub-ledger", (v) => { if (v === MULTI) return; setQuery((q) => ({ ...q, subLedgerIds: v ? [Number(v)] : [] })); setPage(1); setExpanded(null); }, "All sub-ledgers", { onCommit: focusLines })}</div>}
+        
         <div className="flex items-center gap-1">
           <button type="button" className="btn px-1.5" onClick={() => stepMonth(-1)} disabled={monthIdx <= 0} aria-label="Previous month" title="Previous month"><ChevronLeft size={14} /></button>
           <div className="w-[9.5rem]" title={`${shownDate(query.from, p.calendar)} → ${shownDate(query.to, p.calendar)}`}>{combo(monthValue, monthOptions, "ledger-month", (v) => { if (v === "fy") setPeriod(p.fyStart, p.fyEnd); else if (v !== "custom") { const m = months[Number(v)]; if (m) setPeriod(m.from, m.to); } }, "Choose month", { required: true, onCommit: focusLines })}</div>

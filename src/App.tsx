@@ -1,3 +1,5 @@
+import type { BranchChoice } from "./types";
+import { coversAllBranches } from "./shell/allBranches";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { ContextData, StatusInfo } from "./types";
@@ -85,6 +87,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [companyId, setCompanyId] = useState(0);
   const [branchId, setBranchId] = useState(0);
+  // The header can say "All branches" (branch 0). Reports then cover them all; other screens ask for one branch first.
+  const [branchPicked, setBranchPicked] = useState(false);
   const [fyId, setFyId] = useState(0);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sb-collapsed") === "1");
   const [calendar, setCalendar] = useState<"BS" | "AD">(() => (localStorage.getItem("cal") as "BS" | "AD") ?? "BS");
@@ -124,7 +128,9 @@ export default function App() {
     setError(null);
     api.context().then((d) => {
       if (!d.companies.length) return setError("Database me koi company nahi hai. `npm run db:seed` chalao.");
-      setCtx(d); setCompanyId(TAB!.companyId); setBranchId(TAB!.branchId); setFyId(TAB!.fyId);
+      setCtx(d); setCompanyId(TAB!.companyId);
+      const branches = d.companies.find((c) => c.id === TAB!.companyId)?.branches ?? [];
+      setBranchId(TAB!.branchId || ((branches.find((b) => b.isHeadOffice) ?? branches[0])?.id ?? 0)); setFyId(TAB!.fyId);
     }).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => { start(); }, [start]);
@@ -199,6 +205,9 @@ export default function App() {
   );
 
   const co = ctx.companies.find((c) => c.id === companyId)!;
+  const allBranches = TAB!.branchId === 0 && !branchPicked;
+  const reportBranch: BranchChoice = allBranches ? "all" : branchId;
+  const branchLabel = allBranches ? "All branches" : co.branches.find((b) => b.id === branchId)?.name ?? "-";
   // Unsaved grid / form data is lost by switching screen, company, branch or year, so each of those asks first.
   const okToLeave = async (message: string, title: string, confirmLabel: string) =>
     !dirtyRef.current || dlg.confirm(message, { title, variant: "warning", confirmLabel, cancelLabel: "Stay here" });
@@ -235,7 +244,14 @@ export default function App() {
     <div className="h-full flex flex-col">
       <div className="app-body flex-1 min-h-0 flex">
         {/* key: screen ya company badalne par list reload + form reset */}
-        {screen === "set-shortcuts" ? (
+        {allBranches && !coversAllBranches(screen) ? (
+          <div className="p-6 text-[13px]">
+            <p className="mb-3">This screen works in one branch at a time. Choose the branch:</p>
+            <div className="flex flex-wrap gap-2">
+              {co.branches.map((b) => <button key={b.id} type="button" className="btn" onClick={() => { setBranchId(b.id); setBranchPicked(true); }}>{b.name}</button>)}
+            </div>
+          </div>
+        ) : screen === "set-shortcuts" ? (
           <KeyboardShortcutsScreen key={`${screen}:${ctx.user.id}`} userId={ctx.user.id} dirtyRef={dirtyRef} screens={READY_SCREEN_OPTIONS} />
         ) : screen === "debit-note" || screen === "credit-note" ? (
           <FinancialNoteWorkspace
@@ -305,63 +321,63 @@ export default function App() {
           />
         ) : screen === "rpt-purchase" ? (
           <PurchaseRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}`} companyId={companyId} branchId={reportBranch} userId={ctx.user.id}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-debit-note" || screen === "rpt-credit-note" ? (
           <FinancialNoteRegisterScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "rpt-credit-note" ? "CREDIT" : "DEBIT"}
-            companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
             calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-journal" ? (
           <JournalRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-receipt-payment" ? (
           <ReceiptPaymentRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-sales" ? (
           <SalesRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} lookupBranch={branchId} userId={ctx.user.id}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-purchase-return" || screen === "rpt-sales-return" ? (
           <ReturnRegisterScreen
             key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "rpt-purchase-return" ? "PURCHASE" : "SALES"}
-            companyId={companyId} branchId={branchId} userId={ctx.user.id} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            companyId={companyId} branchId={reportBranch} lookupBranch={branchId} userId={ctx.user.id} branchName={branchLabel}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-vat" ? (
           <VatRegisterScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={currentFy?.code ?? "-"} fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-day-book" ? (
           <DayBookScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={branchId}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={reportBranch}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             initialRange={reportIntent?.screenId === "rpt-day-book" && reportIntent.preset.kind === "day-book-today" ? todayInFiscalYear(currentFy?.startDate ?? "", currentFy?.endDate ?? "") : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "rpt-cash" ? (
           <CashReportsScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={reportBranch}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
@@ -389,46 +405,46 @@ export default function App() {
           />
         ) : screen === "rpt-outstanding" ? (
           <OutstandingScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "rpt-ageing" ? (
           <AgeingScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} branchName={branchLabel}
             fyCode={co.fiscalYears.find((y) => y.id === fyId)?.code ?? "-"} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "fs-ledgers" ? (
           <LedgerReportScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={branchId} userId={ctx.user.id}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}:${ctx.user.id}:${reportIntent?.n ?? 0}`} companyId={companyId} branchId={reportBranch} userId={ctx.user.id}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={co.fiscalYears.find((y) => y.id === fyId)?.startDate ?? ""} fyEnd={co.fiscalYears.find((y) => y.id === fyId)?.endDate ?? ""}
             calendar={calendar} initialLedgerId={reportIntent?.screenId === "fs-ledgers" && reportIntent.preset.kind === "ledger" ? reportIntent.preset.ledgerId : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} onOpenSource={openSource}
           />
         ) : screen === "fs-statement-templates" ? (
           <StatementTemplatesScreen
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={branchId} userId={ctx.user.id} companyName={co.name}
-            branchName={co.branches.find((b) => b.id === branchId)?.name ?? "-"} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyId={companyId} branchId={reportBranch} userId={ctx.user.id} companyName={co.name}
+            branchName={branchLabel} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} setStatus={setStatus} dirtyRef={dirtyRef} calendar={calendar}
             previousFy={previousFy ? { code: previousFy.code, startDate: previousFy.startDate, endDate: previousFy.endDate } : undefined}
           />
         ) : screen === "fs-trial-balance" || screen === "fs-profit-loss" || screen === "fs-balance-sheet" || screen === "nfrs-sme-trial-balance" || screen === "nfrs-sme-profit-loss" || screen === "nfrs-sme-balance-sheet" ? (
           <FinancialStatementScreen companyName={co.name} calendar={calendar}
             key={`${screen}:${companyId}:${branchId}:${fyId}`} kind={screen === "fs-trial-balance" || screen === "nfrs-sme-trial-balance" ? "trial-balance" : screen === "fs-profit-loss" || screen === "nfrs-sme-profit-loss" ? "profit-loss" : "balance-sheet"}
-            companyId={companyId} branchId={branchId} userId={ctx.user.id} fyCode={currentFy?.code ?? "-"}
+            companyId={companyId} branchId={reportBranch} userId={ctx.user.id} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""}
             previousFy={previousFy ? { code: previousFy.code, startDate: previousFy.startDate, endDate: previousFy.endDate } : undefined}
             setStatus={setStatus} dirtyRef={dirtyRef} reportFamily={screen.startsWith("nfrs-sme-") ? "NFRS for SMEs" : undefined}
           />
         ) : screen === "nfrs-sme-cash-flow" || screen === "fs-cash-flow" ? (
           <CashFlowScreen reportFamily={screen === "fs-cash-flow" ? "Financial Statements" : undefined}
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={reportBranch} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
             previousFy={previousFy ? { code: previousFy.code, startDate: previousFy.startDate, endDate: previousFy.endDate } : undefined}
           />
         ) : screen === "nfrs-sme-changes-equity" || screen === "fs-owners-equity" ? (
           <ChangesInEquityScreen reportFamily={screen === "fs-owners-equity" ? "Financial Statements" : undefined}
-            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={branchId} fyCode={currentFy?.code ?? "-"}
+            key={`${screen}:${companyId}:${branchId}:${fyId}`} companyName={co.name} companyId={companyId} branchId={reportBranch} fyCode={currentFy?.code ?? "-"}
             fyStart={currentFy?.startDate ?? ""} fyEnd={currentFy?.endDate ?? ""} calendar={calendar} setStatus={setStatus} dirtyRef={dirtyRef}
           />
         ) : screen === "nfrs-sme-reporting" ? (

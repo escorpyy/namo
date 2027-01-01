@@ -6,7 +6,7 @@ import { buildNotes, noteAnchor, numberNotes, type NoteItem } from "../../lib/st
 import { addAccountRow, addTargets, updateRow, type Chart } from "../../lib/statementTree";
 
 type Props = {
-  companyId: number; templateId: number; active: boolean; branchId: number; fyCode: string; fyStart: string; fyEnd: string;
+  companyId: number; templateId: number; active: boolean; branchId: number | "all"; fyCode: string; fyStart: string; fyEnd: string;
   definition: Def; chart: Chart; savedKey: string; dirty: boolean; readOnly: boolean; focus: string | null;
   onChange: (next: Def) => void; onGoToLine: (statement: StatementTemplateStatement, code: string) => void;
 };

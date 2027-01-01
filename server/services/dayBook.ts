@@ -5,12 +5,12 @@ import { voucherSourceSql } from "./voucherSource";
 
 // DAY BOOK: every voucher of a period, one line each, with its type. Read-only.
 export type DayBookFilter = {
-  companyId: number; branchId: number; fiscalYear: string; from: string; to: string;
+  companyId: number; branchIds: number[]; fiscalYear: string; from: string; to: string;
   type?: VoucherType; status: DayBookStatus; search?: string; page: number; pageSize: number;
 };
 
 export async function dayBook(f: DayBookFilter): Promise<DayBookResult> {
-  const scope = sql`v."companyId" = ${f.companyId} and v."branchId" = ${f.branchId} and v."fiscalYear" = ${f.fiscalYear}
+  const scope = sql`v."companyId" = ${f.companyId} and v."branchId" in (${sql.join(f.branchIds.map((id) => sql`${id}`), sql`, `)}) and v."fiscalYear" = ${f.fiscalYear}
     and v."voucherDate" between ${f.from}::date and ${f.to}::date`;
   const filters: SQL[] = [sql`true`];
   if (f.status !== "ALL") filters.push(sql`x.posted = ${f.status === "POSTED"}`);

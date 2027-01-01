@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download } from "lucide-react";
 import { cashBankApi, type ReceiptPaymentRegisterKind, type ReceiptPaymentRegisterResult } from "../../api";
@@ -24,7 +25,7 @@ function exportPage(data: ReceiptPaymentRegisterResult, kind: ReceiptPaymentRegi
 }
 
 export default function ReceiptPaymentRegisterScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [lookups, setLookups] = useState<Awaited<ReturnType<typeof cashBankApi.lookups>> | null>(null);

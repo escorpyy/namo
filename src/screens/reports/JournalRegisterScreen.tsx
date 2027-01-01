@@ -1,3 +1,4 @@
+import type { BranchChoice } from "../../types";
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Download } from "lucide-react";
 import { journalApi, type JRegisterResult } from "../../api";
@@ -23,7 +24,7 @@ function exportPage(data: JRegisterResult) {
 }
 
 export default function JournalRegisterScreen(p: {
-  companyId: number; branchId: number; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
+  companyId: number; branchId: BranchChoice; branchName: string; fyCode: string; fyStart: string; fyEnd: string; calendar: "BS" | "AD";
   setStatus: (s: StatusInfo) => void; dirtyRef: MutableRefObject<boolean>; onOpenSource: (screen: string, id: number) => void;
 }) {
   const [lookups, setLookups] = useState<Awaited<ReturnType<typeof journalApi.lookups>> | null>(null);

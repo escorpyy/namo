@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import {
   copyStatementTemplate,
   createStatementTemplate,
@@ -12,6 +12,7 @@ import {
   type TemplateDefinition,
 } from "../services/statementTemplates";
 import { actorOf, companyOf, idOf, q, whole } from "./_input";
+import { branchScope } from "./_branches";
 import { HttpError, wrap } from "./_util";
 
 export const statementTemplatesRouter = Router();
@@ -25,7 +26,7 @@ function requiredText(v: unknown, field: string, max: number): string {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, `${field} is required (maximum ${max} characters).`, field);
   return v;
 }
-function reportInput(req: Request) {
+async function reportInput(req: Request, res: Response) {
   const rawStatement = q(req, "statement");
   if (rawStatement !== "PL" && rawStatement !== "BS") throw new HttpError(400, "statement must be PL or BS.", "statement");
   const from = q(req, "from"), to = q(req, "to"), fiscalYear = q(req, "fiscalYear");
@@ -34,7 +35,7 @@ function reportInput(req: Request) {
   if (!fiscalYear) throw new HttpError(400, "fiscalYear is required.", "fiscalYear");
   return {
     companyId: companyOf(req), templateId: idOf(req), statement: rawStatement as StatementCode,
-    branchId: whole(q(req, "branchId"), "branchId"), fiscalYear, from, to,
+    branchId: await branchScope(req, res, companyOf(req)), fiscalYear, from, to,
   };
 }
 
@@ -70,11 +71,11 @@ statementTemplatesRouter.patch("/:id/default", wrap(async (req, res) => {
 }));
 
 statementTemplatesRouter.get("/:id/report", wrap(async (req, res) => {
-  res.json(await reportFromStatementTemplate(reportInput(req)));
+  res.json(await reportFromStatementTemplate(await reportInput(req, res)));
 }));
 
 statementTemplatesRouter.get("/:id/unmapped", wrap(async (req, res) => {
-  const report = await reportFromStatementTemplate(reportInput(req));
+  const report = await reportFromStatementTemplate(await reportInput(req, res));
   res.json({ statement: report.statement, fiscalYear: report.fiscalYear, from: report.from, to: report.to, unmapped: report.unmapped });
 }));
 

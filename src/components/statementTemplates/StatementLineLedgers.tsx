@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { ledgerReportApi, type LedgerReportRow, type StatementEngineLineResult } from "../../api";
 
-export type DrillContext = { companyId: number; branchId: number; fiscalYear: string; from: string; to: string };
+export type DrillContext = { companyId: number; branchId: number | "all"; fiscalYear: string; from: string; to: string };
 const money = (v: string | number) => Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Under an opened statement line: its ledgers, and under a ledger its posted vouchers. */
